@@ -1,4 +1,5 @@
-wbcraft/
+apps/wbcraft/
 downloads/
 artifacts/
-moneycraft*.zip
+*.zip
+node_modules/
