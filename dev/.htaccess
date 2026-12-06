@@ -1,0 +1,13 @@
+# The development tree is not part of the website and must not be downloadable:
+# it holds the Node server, the SQL schema and (once you create it) .env.
+#
+# Apache 2.4 (XAMPP, Laragon, MAMP all ship this):
+Require all denied
+
+# If you ever run Apache 2.2, use this instead of the line above:
+#   Order allow,deny
+#   Deny from all
+#
+# Nginx:   location ^~ /dev/ { deny all; }
+# Others:  do not deploy this folder at all — upload only the site files
+#          (index.html, selftest.html, app.css, js/) or use moneycraft-www.zip.

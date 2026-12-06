@@ -1,0 +1,19 @@
+# Moneycraft on Apache + PHP (XAMPP, Laragon, MAMP).
+#
+# Without PHP the site still works as static files, but then nothing is gated:
+# use the website-only zip on such hosts.
+
+DirectoryIndex index.php index.html
+
+# Credentials must never be downloadable.
+<FilesMatch "^moneycraft\.account.*\.php$">
+  Require all denied
+</FilesMatch>
+
+# The app shell is only served through index.php, which checks the session.
+<Files "index.html">
+  Require all denied
+</Files>
+
+# Never serve the development tree (belt and braces: dev/.htaccess does this too).
+RedirectMatch 404 ^/dev(/|$)

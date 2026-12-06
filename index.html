@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Moneycraft</title>
+    <meta name="description" content="Local-first personal finance and small-business invoicing." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0f1115" />
+    <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./assets/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <!-- Relative paths: the same folder works at /, /moneycraft/ or any static host. -->
+    <link rel="stylesheet" href="./app.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#view">Skip to content</a>
+
+    <div class="shell">
+      <header class="appbar">
+        <div class="brand">
+          <span class="dot" aria-hidden="true"></span>
+          <h1>Moneycraft</h1>
+          <span class="section-name" id="section-name">Dashboard</span>
+        </div>
+
+        <div class="pill" id="sync-pill" data-state="idle" role="status" aria-live="polite">
+          <strong id="sync-text">Starting…</strong>
+          <span id="sync-sub">Opening local cache</span>
+        </div>
+      </header>
+
+      <nav class="ribbon" id="ribbon" aria-label="Ribbon">
+        <div class="ribbon-tabs" id="ribbon-tabs"></div>
+        <div class="ribbon-groups" id="ribbon-groups" hidden></div>
+      </nav>
+
+      <div class="banner danger" id="sync-alert" hidden>
+        <strong>Not everything reached the server.</strong>
+        <span id="sync-alert-text"></span>
+        <button type="button" class="btn ghost" id="sync-retry">Retry them</button>
+        <button
+          type="button"
+          class="btn ghost"
+          id="sync-dismiss"
+          title="Stop showing these. They are not sent again; the local copies keep your edit."
+        >
+          Dismiss
+        </button>
+      </div>
+
+      <div class="banner info" id="setup-banner" hidden>
+        <strong>Browser only.</strong> Everything is saved in this browser. To sync with MariaDB
+        and reach the same data from other devices, <a href="#/settings">connect a server</a>.
+      </div>
+
+      <main class="view" id="view">
+        <div class="card">
+          <h2>Loading</h2>
+          <p class="muted">Reading your local cache, then asking the server for changes…</p>
+        </div>
+      </main>
+
+      <footer class="foot no-print">
+        <p>
+          Everything is saved in this browser first. With a server connected it also syncs to
+          your local MariaDB, and the app keeps working when the server is off.
+        </p>
+        <div class="foot-actions">
+          <a href="./selftest.html">Self test</a>
+          <a href="./api/health">API health</a>
+          <a href="./index.php?logout=1">Sign out</a>
+        </div>
+      </footer>
+    </div>
+
+    <noscript>
+      <div class="shell">
+        <div class="banner danger">
+          Moneycraft runs entirely in this browser, so JavaScript has to be enabled. Nothing here
+          needs an internet connection.
+        </div>
+      </div>
+    </noscript>
+
+    <script>
+      // The offline shell is only meaningful over HTTP(S); file:// pages cannot
+      // register a service worker or load ES modules.
+      if (['http:', 'https:'].includes(location.protocol) && 'serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./sw.js').catch(function (error) {
+            console.warn('Offline shell not registered:', error.message);
+          });
+        });
+      }
+
+      // Opening the file directly cannot load ES modules in any modern browser.
+      if (location.protocol === 'file:') {
+        document.addEventListener('DOMContentLoaded', function () {
+          var view = document.getElementById('view');
+          if (!view) return;
+          view.innerHTML =
+            '<div class="card"><h2>Serve this folder over HTTP</h2>' +
+            '<p class="muted">Browsers block ES modules on <code>file://</code> pages, so the app ' +
+            'cannot start from a double-clicked file. Any static server works, and no Node or ' +
+            'database is needed for browser-only mode:</p>' +
+            '<pre style="margin:0;padding:10px;border:1px solid #262b36;border-radius:8px;overflow:auto">' +
+            'python3 -m http.server 8080\n# then open http://localhost:8080' +
+            '</pre></div>';
+        });
+      }
+    </script>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

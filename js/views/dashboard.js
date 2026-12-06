@@ -1,0 +1,776 @@
+// Home: the landing page. A configurable set of cards that answers "where does
+// the money stand, and what needs a look next?" — every account and its
+// balance, the accounts that need attention, this month's numbers, and the
+// close, trend, budget, schedule, activity and invoice cards. The layout is
+// saved in this browser (see home.js).
+
+import {
+  currencyProblem,
+  el,
+  fmtDate,
+  fmtMoney,
+  monthKey,
+  monthLabel,
+  parseMoney,
+  todayISO,
+  uid,
+} from '../lib.js';
+import * as state from '../state.js';
+import * as model from '../model.js';
+import { bars, donut, meter } from '../charts.js';
+import { scheduleSync } from '../sync.js';
+import { downloadBackup } from '../backup.js';
+import { dueRules } from '../recurring.js';
+import * as accounting from '../accounting.js';
+import {
+  HOME_WIDGETS,
+  attentionList,
+  loadHomeConfig,
+  resetHomeConfig,
+  saveHomeConfig,
+} from '../home.js';
+import { accountTypeClassLabel, accountTypeLabel } from '../accountTypes.js';
+import { accountFields, accountProblem, accountRow } from '../accountForm.js';
+import {
+  CONNECTION_MODES,
+  getConnection,
+  normalizeUrl,
+  probeBase,
+  saveConnection,
+} from '../connection.js';
+import {
+  banner,
+  button,
+  card,
+  chip,
+  emptyMessage,
+  field,
+  input,
+  kpi,
+  pageHead,
+  select,
+  table,
+} from '../ui.js';
+
+const MODE_HINTS = {
+  auto: 'Uses the server that served this page. With none, everything stays in this browser.',
+  server: 'Talks to a Moneycraft server you name, so MariaDB holds the data and other devices see it.',
+  local: 'No network at all. Data lives in this browser; a server can be connected later.',
+};
+
+// Survives re-renders, so nothing typed here is lost when the view repaints.
+const setup = {
+  // A create is in flight: a second click must not make two first accounts.
+  saving: false,
+  mode: null,
+  serverUrl: '',
+  test: null,
+  name: '',
+  code: '',
+  type: 'checking',
+  currency: 'USD',
+  openingBalance: 0,
+  overdraftLimit: 0,
+  error: '',
+};
+
+const ui = { customising: false };
+
+const WIDGETS = {
+  accounts: accountsCard,
+  attention: attentionCard,
+  month: monthCard,
+  close: closeCard,
+  charts: chartsCard,
+  budgets: budgetsCard,
+  scheduled: scheduledCard,
+  recent: recentCard,
+  invoices: invoicesCard,
+};
+
+export function render(root, ctx) {
+  const { data } = state;
+
+  if (!data.accounts.length) {
+    root.append(setupPanel(ctx));
+    return;
+  }
+
+  const config = loadHomeConfig();
+
+  root.append(
+    pageHead(
+      'Home',
+      button(
+        ui.customising ? 'Done' : 'Customise',
+        () => {
+          ui.customising = !ui.customising;
+          ctx.refresh();
+        },
+        ui.customising ? 'primary' : 'ghost',
+      ),
+      button('Reports', () => ctx.navigate('reports'), 'ghost'),
+    ),
+  );
+  root.append(
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('New transaction', () => ctx.navigate('transactions'), 'primary'),
+      button('New invoice', () => ctx.navigate('invoices'), 'ghost'),
+      button('Import statement', () => ctx.navigate('import'), 'ghost'),
+      el('span', { class: 'muted' }, `Balances as of ${fmtDate(todayISO())}`),
+    ),
+  );
+
+  for (const id of config.order) {
+    if (config.hidden.includes(id)) continue;
+    const widget = WIDGETS[id];
+    const node = widget ? widget(ctx) : null;
+    if (node) root.append(node);
+  }
+
+  if (ui.customising) root.append(customiseCard(ctx, config));
+}
+
+/* -------------------------------------------------------------- widgets */
+
+function accountsCard(ctx) {
+  const accounts = [...state.data.accounts]
+    .filter((account) => !account.deleted)
+    .sort(
+      (a, b) =>
+        Number(Boolean(a.archived)) - Number(Boolean(b.archived)) ||
+        String(a.name).localeCompare(String(b.name)),
+    );
+  if (!accounts.length) {
+    return card(
+      'Account snapshot',
+      emptyMessage('No accounts yet.', 'Add an account', () => ctx.navigate('settings')),
+    );
+  }
+
+  const totals = new Map();
+  for (const account of accounts) {
+    if (account.archived) continue;
+    const currency = account.currency || 'USD';
+    totals.set(
+      currency,
+      (totals.get(currency) || 0) + model.accountBalance(account, state.data.transactions),
+    );
+  }
+  const totalText =
+    [...totals.entries()].map(([currency, value]) => fmtMoney(value, currency)).join(' · ') || '—';
+  const active = accounts.filter((account) => !account.archived).length;
+  const archived = accounts.length - active;
+
+  return card(
+    'Account snapshot',
+    el(
+      'p',
+      { class: 'muted' },
+      `Total ${totalText} across ${active} account${active === 1 ? '' : 's'}${
+        archived ? ` · ${archived} archived` : ''
+      }. Balances include everything cleared and uncleared.`,
+    ),
+    table(
+      ['Account', 'Type', 'Balance', 'Last reconciled', ''],
+      accounts.map((account) => {
+        const currency = account.currency || 'USD';
+        const balance = model.accountBalance(account, state.data.transactions);
+        return [
+          el(
+            'div',
+            {},
+            el('a', { href: `#/account?account=${account.id}` }, account.name),
+            account.archived ? chip('Archived') : null,
+            el('div', { class: 'muted' }, account.code ? `Code ${account.code}` : ''),
+          ),
+          `${accountTypeLabel(account.type)} · ${accountTypeClassLabel(account.type)} · ${currency}`,
+          el(
+            'span',
+            { class: `num ${balance < 0 ? 'amount-neg' : ''}` },
+            fmtMoney(balance, currency),
+          ),
+          account.reconciledThrough
+            ? fmtDate(account.reconciledThrough)
+            : el('span', { class: 'muted' }, 'Never'),
+          button(
+            'Reconcile',
+            () => ctx.navigate(`transactions?reconcile=1&account=${account.id}`),
+            'ghost',
+          ),
+        ];
+      }),
+    ),
+  );
+}
+
+function attentionCard(ctx) {
+  const rows = attentionList(state.data);
+
+  if (!rows.length) {
+    return card(
+      'Needs attention',
+      banner(
+        'Nothing needs attention: no account is overdrawn, behind on reconciliation or holding old uncleared rows.',
+        'info',
+      ),
+      el(
+        'div',
+        { class: 'row-actions' },
+        button('Open reports', () => ctx.navigate('reports'), 'ghost'),
+      ),
+    );
+  }
+
+  return card(
+    'Needs attention',
+    el(
+      'p',
+      { class: 'muted' },
+      'The five accounts to look at first, worst first. Open the register for the rows, or reconcile the account against its statement.',
+    ),
+    table(
+      ['Account', 'Balance', 'Why', ''],
+      rows.map((row) => [
+        el(
+          'div',
+          {},
+          el('strong', {}, row.account.name),
+          el(
+            'div',
+            { class: 'muted' },
+            `${accountTypeLabel(row.account.type)} · ${accountTypeClassLabel(row.account.type)} · ${row.currency}`,
+          ),
+        ),
+        el(
+          'span',
+          { class: `num ${row.balance < 0 ? 'amount-neg' : ''}` },
+          fmtMoney(row.balance, row.currency),
+        ),
+        el(
+          'div',
+          { class: 'row-actions' },
+          ...row.reasons.map((reason) => chip(reason.text, reason.tone)),
+        ),
+        el(
+          'div',
+          { class: 'row-actions' },
+          button(
+            'Register',
+            () => ctx.navigate(`transactions?account=${row.account.id}`),
+            'ghost',
+          ),
+          row.reasons.some((reason) => /reconcil/i.test(reason.text))
+            ? button(
+                'Reconcile',
+                () => ctx.navigate(`transactions?reconcile=1&account=${row.account.id}`),
+                'ghost',
+              )
+            : null,
+        ),
+      ]),
+    ),
+  );
+}
+
+function monthCard() {
+  const data = state.data;
+  const currency = data.accounts[0]?.currency || 'USD';
+  const month = monthKey(todayISO());
+  const monthRows = model.inMonth(data.transactions, month);
+  const income = model.incomeOf(monthRows);
+  const expenses = model.expenseOf(monthRows);
+
+  const openInvoices = data.invoices
+    .map((invoice) => ({
+      invoice,
+      totals: model.invoiceTotals(invoice, data.invoiceLines, data.payments),
+    }))
+    .map((row) => ({
+      ...row,
+      state: model.invoiceState(
+        row.invoice,
+        row.totals,
+        model.refundState(row.invoice, data.invoiceLines),
+      ),
+    }))
+    .filter(
+      (row) => !['paid', 'void', 'draft', 'refunded', 'partrefund', 'credit'].includes(row.state.key),
+    );
+  const outstanding = openInvoices.reduce((total, row) => total + Math.max(row.totals.due, 0), 0);
+
+  const openBills = data.bills
+    .map((bill) => ({ bill, totals: model.billTotals(bill, data.billLines, data.billPayments) }))
+    .map((row) => ({ ...row, state: model.billState(row.bill, row.totals) }))
+    .filter((row) => !['draft', 'void', 'paid'].includes(row.state.key));
+  const payable = openBills.reduce((total, row) => total + Math.max(row.totals.due, 0), 0);
+  // Credit held with vendors can pay those bills, so the KPI shows what is
+  // really left to send rather than the gross payable.
+  const supplierCredit = model
+    .supplierCredits(data)
+    .reduce((total, row) => total + row.remaining, 0);
+  const payableNet = Math.max(0, payable - supplierCredit);
+
+  return el(
+    'div',
+    { class: 'grid cols-4' },
+    kpi(
+      'Total balance',
+      fmtMoney(model.totalBalance(data.accounts, data.transactions), currency),
+      `${data.accounts.filter((account) => !account.archived).length} accounts`,
+    ),
+    kpi('Income this month', fmtMoney(income, currency), monthLabel(month), 'ok'),
+    kpi('Spending this month', fmtMoney(expenses, currency), monthLabel(month)),
+    kpi(
+      'Profit this month',
+      fmtMoney(income - expenses, currency),
+      income - expenses < 0 ? 'Spending is ahead' : 'Income less spending',
+      income - expenses < 0 ? 'warn' : 'ok',
+    ),
+    kpi('Owed to you', fmtMoney(outstanding, currency), `${openInvoices.length} open invoices`, outstanding ? 'warn' : ''),
+    kpi(
+      'You owe',
+      fmtMoney(payableNet, currency),
+      supplierCredit
+        ? `${openBills.length} open bills · ${fmtMoney(supplierCredit, currency)} credit held`
+        : `${openBills.length} open bills`,
+      payableNet ? 'warn' : '',
+    ),
+  );
+}
+
+function closeCard(ctx) {
+  const data = state.data;
+  const close = accounting.closeChecklist(data, todayISO());
+
+  return card(
+    'Month-end close',
+    close.top.length
+      ? table(
+          ['Check', 'Status', 'What to do'],
+          close.top.map((item) => [
+            item.label,
+            chip(
+              item.status,
+              item.severity === 'danger' ? 'danger' : item.severity === 'warn' ? 'warn' : 'info',
+            ),
+            item.detail,
+          ]),
+        )
+      : el(
+          'p',
+          { class: 'muted' },
+          'No close issues found. Bank rows, drafts, overdue invoices, categories, stock and reconciliations all look clear.',
+        ),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('Open reports', () => ctx.navigate('reports'), 'primary'),
+      close.issues.length > close.top.length
+        ? el('span', { class: 'muted' }, `${close.issues.length - close.top.length} more issues in Reports`)
+        : null,
+    ),
+  );
+}
+
+function chartsCard() {
+  const data = state.data;
+  const currency = data.accounts[0]?.currency || 'USD';
+  const month = monthKey(todayISO());
+  const spend = model.spendingByCategory(model.inMonth(data.transactions, month), data.categories);
+  const trend = model.monthlyTotals(data.transactions, 6);
+
+  return el(
+    'div',
+    { class: 'grid cols-2' },
+    card(`Spending by category · ${monthLabel(month)}`, donut(spend, { currency })),
+    card(
+      'Last six months',
+      bars(
+        trend.map((row) => row.month),
+        [
+          { label: 'Income', color: '#4ecb8b', values: trend.map((row) => row.income) },
+          { label: 'Spending', color: '#6aa9ff', values: trend.map((row) => row.expense) },
+        ],
+        { currency },
+      ),
+    ),
+  );
+}
+
+function budgetsCard(ctx) {
+  const data = state.data;
+  const currency = data.accounts[0]?.currency || 'USD';
+  const month = monthKey(todayISO());
+  const budgets = model.budgetProgress(data.budgets, data.transactions, data.categories, month);
+  const shown = budgets.filter((row) => row.amount || row.carry).slice(0, 6);
+  if (!shown.length) return null;
+  const withCarry = shown.some((row) => row.carry);
+
+  return card(
+    `Budgets · ${monthLabel(month)}`,
+    table(
+      withCarry
+        ? ['Category', 'Available', 'Carried in', 'Spent', 'Left', '']
+        : ['Category', 'Budget', 'Spent', 'Left', ''],
+      shown.map((row) => [
+        row.category?.name || 'Deleted category',
+        el(
+          'span',
+          { class: 'num' },
+          fmtMoney(withCarry ? row.available : row.amount, currency),
+        ),
+        ...(withCarry
+          ? [
+              row.carry
+                ? el('span', { class: 'num amount-pos' }, fmtMoney(row.carry, currency))
+                : el('span', { class: 'muted' }, '—'),
+            ]
+          : []),
+        el('span', { class: 'num' }, fmtMoney(row.spent, currency)),
+        el(
+          'span',
+          { class: `num ${row.remaining < 0 ? 'amount-neg' : ''}` },
+          fmtMoney(row.remaining, currency),
+        ),
+        meter(row.ratio, row.ratio > 1 ? 'danger' : row.ratio > 0.85 ? 'warn' : 'ok'),
+      ]),
+    ),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('Edit budgets', () => ctx.navigate('settings'), 'ghost'),
+    ),
+  );
+}
+
+function scheduledCard(ctx) {
+  const data = state.data;
+  const currency = data.accounts[0]?.currency || 'USD';
+  const dueScheduled = dueRules(data.recurring, todayISO());
+  if (!dueScheduled.length) return null;
+
+  return card(
+    `Scheduled · ${dueScheduled.length} due`,
+    table(
+      ['Payee', 'Amount', 'Due'],
+      dueScheduled.slice(0, 6).map((rule) => [
+        rule.payee || '—',
+        el(
+          'span',
+          { class: `num ${rule.amount > 0 ? 'amount-pos' : ''}` },
+          fmtMoney(rule.amount, currency),
+        ),
+        fmtDate(rule.nextDate),
+      ]),
+    ),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('Open schedules', () => ctx.navigate('recurring'), 'primary'),
+    ),
+  );
+}
+
+function recentCard(ctx) {
+  const data = state.data;
+  const currency = data.accounts[0]?.currency || 'USD';
+  const recent = data.transactions
+    .filter((tx) => !tx.deleted)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, 6);
+
+  return card(
+    'Recent activity',
+    recent.length
+      ? table(
+          ['Date', 'Payee', 'Category', 'Account', 'Amount'],
+          recent.map((tx) => [
+            fmtDate(tx.date),
+            tx.payee || '—',
+            tx.transferId ? 'Transfer' : state.categoryName(tx.categoryId),
+            state.accountLabel(tx.accountId),
+            el(
+              'span',
+              { class: `num ${tx.amount > 0 ? 'amount-pos' : ''}` },
+              fmtMoney(tx.amount, currency),
+            ),
+          ]),
+        )
+      : emptyMessage('No transactions yet.', 'Open the register', () => ctx.navigate('transactions')),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('Open register', () => ctx.navigate('transactions'), 'ghost'),
+    ),
+  );
+}
+
+function invoicesCard(ctx) {
+  const data = state.data;
+  const currency = data.accounts[0]?.currency || 'USD';
+  const openInvoices = data.invoices
+    .map((invoice) => ({
+      invoice,
+      totals: model.invoiceTotals(invoice, data.invoiceLines, data.payments),
+    }))
+    .map((row) => ({
+      ...row,
+      state: model.invoiceState(
+        row.invoice,
+        row.totals,
+        model.refundState(row.invoice, data.invoiceLines),
+      ),
+    }))
+    .filter(
+      (row) => !['paid', 'void', 'draft', 'refunded', 'partrefund', 'credit'].includes(row.state.key),
+    );
+  if (!openInvoices.length) return null;
+
+  return card(
+    'Invoices waiting for payment',
+    table(
+      ['Number', 'Client', 'Due', 'Status', 'Outstanding'],
+      openInvoices.slice(0, 6).map((row) => [
+        row.invoice.number,
+        state.clientName(row.invoice.clientId) || '—',
+        fmtDate(row.invoice.dueDate),
+        chip(row.state.label, row.state.tone),
+        el('span', { class: 'num' }, fmtMoney(row.totals.due, currency)),
+      ]),
+    ),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('Open invoices', () => ctx.navigate('invoices'), 'ghost'),
+    ),
+  );
+}
+
+/* ------------------------------------------------------------ customise */
+
+function move(ctx, config, index, delta) {
+  const order = [...config.order];
+  const at = index + delta;
+  if (at < 0 || at >= order.length) return;
+  [order[index], order[at]] = [order[at], order[index]];
+  saveHomeConfig({ order, hidden: config.hidden });
+  ctx.refresh();
+}
+
+function customiseCard(ctx, config) {
+  const rows = config.order.map((id, index) => {
+    const widget = HOME_WIDGETS.find((row) => row.id === id) || { title: id, description: '' };
+    const hidden = config.hidden.includes(id);
+    return el(
+      'div',
+      { class: 'home-widget-row' },
+      el(
+        'label',
+        { class: 'home-widget-toggle' },
+        el('input', {
+          type: 'checkbox',
+          checked: !hidden,
+          onchange: (event) => {
+            const hiddenNow = new Set(config.hidden);
+            if (event.target.checked) hiddenNow.delete(id);
+            else hiddenNow.add(id);
+            saveHomeConfig({ order: config.order, hidden: [...hiddenNow] });
+            ctx.refresh();
+          },
+        }),
+        el(
+          'span',
+          {},
+          el('strong', {}, widget.title),
+          el('small', { class: 'muted' }, widget.description),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'row-actions' },
+        button('↑', () => move(ctx, config, index, -1), 'ghost'),
+        button('↓', () => move(ctx, config, index, 1), 'ghost'),
+      ),
+    );
+  });
+
+  return card(
+    'Customise home',
+    el(
+      'p',
+      { class: 'muted' },
+      'Choose what appears on Home and in what order. The layout is saved in this browser only.',
+    ),
+    el('div', { class: 'home-widgets' }, ...rows),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button(
+        'Reset to defaults',
+        () => {
+          resetHomeConfig();
+          ctx.refresh();
+        },
+        'ghost',
+      ),
+      button(
+        'Done',
+        () => {
+          ui.customising = false;
+          ctx.refresh();
+        },
+        'primary',
+      ),
+    ),
+  );
+}
+
+/* ---------------------------------------------------------- first run */
+
+function setupPanel(ctx) {
+  if (!setup.mode) {
+    const connection = getConnection();
+    setup.mode = connection.mode;
+    setup.serverUrl = connection.serverUrl;
+  }
+
+  return card(
+    'Set up Moneycraft',
+    el('p', { class: 'muted' }, 'Two things, then you are in. Both can be changed later in Settings.'),
+    setup.error ? banner(setup.error, 'danger') : null,
+    el(
+      'div',
+      { class: 'grid cols-2' },
+      el(
+        'div',
+        { class: 'setup-block' },
+        el('h3', {}, '1 · Where should the data live?'),
+        field(
+          'Mode',
+          select(CONNECTION_MODES, setup.mode, (value) => {
+            setup.mode = value;
+            setup.test = null;
+            ctx.refresh();
+          }),
+        ),
+        setup.mode === 'server'
+          ? field(
+              'Server address',
+              input({
+                value: setup.serverUrl,
+                placeholder: '192.168.1.20:3000',
+                oninput: (event) => (setup.serverUrl = event.target.value),
+              }),
+              'http:// is added if you leave it out.',
+            )
+          : null,
+        setup.mode === 'server'
+          ? el(
+              'div',
+              { class: 'row-actions' },
+              button('Test connection', async () => {
+                const result = await probeBase(normalizeUrl(setup.serverUrl));
+                setup.test = { ok: result.ok, error: result.error, database: result.database };
+                ctx.refresh();
+              }),
+            )
+          : null,
+        setup.test
+          ? banner(
+              setup.test.ok
+                ? `Connected${setup.test.database ? ` to “${setup.test.database}”` : ''}.`
+                : `Not connected: ${setup.test.error}`,
+              setup.test.ok ? 'info' : 'warn',
+            )
+          : null,
+        el('p', { class: 'muted' }, MODE_HINTS[setup.mode]),
+      ),
+      el(
+        'div',
+        { class: 'setup-block' },
+        el('h3', {}, '2 · Your first account'),
+        // The same form Settings uses: name, code, type, currency, opening
+        // balance and overdraft, with one rule for the liability sign.
+        el(
+          'div',
+          { class: 'form-grid setup-grid' },
+          ...accountFields(setup, { currency: setup.currency, onRefresh: () => ctx.refresh() }),
+        ),
+      ),
+    ),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button('Create account', () => void createAccount(ctx), 'primary'),
+    ),
+  );
+}
+
+async function createAccount(ctx) {
+  const problem = accountProblem(setup);
+  if (problem) {
+    setup.error = problem;
+    ctx.refresh();
+    return;
+  }
+
+  if (setup.saving) return;
+  setup.saving = true;
+  saveConnection({ mode: setup.mode, serverUrl: normalizeUrl(setup.serverUrl) });
+  try {
+    await state.commit('account', accountRow(setup), 'create');
+  } finally {
+    setup.saving = false;
+  }
+
+  setup.error = '';
+  scheduleSync();
+  ctx.refresh();
+}
+
+/* ------------------------------------------------------------- ribbon */
+
+export function commands(ctx) {
+  return [
+    {
+      label: 'Create',
+      items: [
+        { label: 'New transaction', run: () => ctx.navigate('transactions?new=1') },
+        { label: 'New invoice', run: () => ctx.navigate('invoices?new=1') },
+        { label: 'New bill', run: () => ctx.navigate('bills?new=1') },
+        { label: 'New estimate', run: () => ctx.navigate('estimates?new=1') },
+        { label: 'Import statement', run: () => ctx.navigate('import') },
+      ],
+    },
+    {
+      label: 'Home',
+      items: [
+        {
+          label: ui.customising ? 'Finish customising' : 'Customise',
+          run: () => {
+            ui.customising = !ui.customising;
+            ctx.refresh();
+          },
+        },
+        { label: 'Reports', run: () => ctx.navigate('reports') },
+        { label: 'Search', run: () => ctx.navigate('search') },
+        { label: 'Starting balances', run: () => ctx.navigate('opening') },
+      ],
+    },
+    {
+      label: 'Data',
+      items: [
+        { label: 'Download backup', run: () => downloadBackup() },
+        { label: 'Scheduled items', run: () => ctx.navigate('recurring') },
+        { label: 'Recently deleted', run: () => ctx.navigate('trash') },
+      ],
+    },
+    {
+      label: 'Server',
+      items: [{ label: 'Sync now', run: () => ctx.sync() }],
+    },
+  ];
+}

@@ -1,0 +1,14 @@
+node_modules/
+.env
+*.log
+.DS_Store
+
+# Real credentials: keep the .example.php, never the live file.
+moneycraft.account.php
+moneycraft.account.backup.php
+
+dev/backups/
+
+# Generated release packages and scratch screenshots (rebuild, do not commit).
+moneycraft*.zip
+artifacts/

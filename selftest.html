@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Moneycraft · self test</title>
+    <link rel="stylesheet" href="./app.css" />
+    <style>
+      .result {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 13px;
+        padding: 3px 0;
+      }
+
+      .result .chip {
+        flex: none;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .group-title {
+        margin: 14px 0 2px;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #5f6779;
+      }
+
+      .summary-line {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        font-size: 15px;
+      }
+
+      .summary-line strong {
+        font-size: 24px;
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot" aria-hidden="true"></span>
+          <h1>Moneycraft self test</h1>
+        </div>
+        <nav class="nav">
+          <a href="./">← Back to the app</a>
+        </nav>
+      </header>
+
+      <main class="view">
+        <div class="card">
+          <h2>Status</h2>
+          <div id="summary" class="summary-line"><span class="muted">Running checks…</span></div>
+          <p class="muted" id="intro">
+            Three groups: browser logic, browser storage, and a full API + database round trip.
+            The last one writes a few test rows and removes them again.
+          </p>
+          <div class="row-actions">
+            <button class="btn primary" id="rerun" type="button">Run again</button>
+            <a class="btn" href="./api/health" target="_blank" rel="noreferrer">Open /api/health</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Browser logic</h2>
+          <p class="muted">Money, CSV and date parsing, invoice totals, project profit, budgets.</p>
+          <div id="logic"></div>
+        </div>
+
+        <div class="card">
+          <h2>Browser storage</h2>
+          <p class="muted">IndexedDB, the cache that keeps the app working while the server is off.</p>
+          <div id="storage"></div>
+        </div>
+
+        <div class="card">
+          <h2>Server &amp; database</h2>
+          <p class="muted">Needs <code>npm start</code> and MariaDB running.</p>
+          <div id="server"></div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module">
+      const summary = document.getElementById('summary');
+      const intro = document.getElementById('intro');
+
+      function row(result) {
+        const wrap = document.createElement('div');
+        wrap.className = 'result';
+
+        const badge = document.createElement('span');
+        badge.className = result.ok ? 'chip ok' : 'chip danger';
+        badge.textContent = result.ok ? 'PASS' : 'FAIL';
+
+        const name = document.createElement('span');
+        name.textContent = result.name;
+
+        wrap.append(badge, name);
+
+        if (!result.ok && result.detail) {
+          const detail = document.createElement('span');
+          detail.className = 'muted';
+          detail.textContent = `— ${result.detail}`;
+          wrap.append(detail);
+        }
+        return wrap;
+      }
+
+      function paint(container, results, groupBy = false) {
+        container.replaceChildren();
+        if (!results.length) {
+          const note = document.createElement('p');
+          note.className = 'muted';
+          note.textContent = 'Not run.';
+          container.append(note);
+          return;
+        }
+
+        let currentGroup = null;
+        for (const result of results) {
+          if (groupBy && result.group && result.group !== currentGroup) {
+            currentGroup = result.group;
+            const heading = document.createElement('h3');
+            heading.className = 'group-title';
+            heading.textContent = currentGroup;
+            container.append(heading);
+          }
+          container.append(row(result));
+        }
+      }
+
+      function paintSummary(all) {
+        const passed = all.filter((result) => result.ok).length;
+        const failed = all.length - passed;
+        summary.replaceChildren();
+
+        const strong = document.createElement('strong');
+        strong.textContent = `${passed}/${all.length}`;
+        const label = document.createElement('span');
+        label.className = 'muted';
+        label.textContent = failed ? `${failed} failed` : 'all checks passed';
+
+        summary.append(strong, label);
+
+        if (failed) {
+          const badge = document.createElement('span');
+          badge.className = 'chip danger';
+          badge.textContent = 'Something needs fixing';
+          summary.append(badge);
+        } else {
+          const badge = document.createElement('span');
+          badge.className = 'chip ok';
+          badge.textContent = 'Ready to use';
+          summary.append(badge);
+        }
+      }
+
+      async function run() {
+        summary.replaceChildren(Object.assign(document.createElement('span'), {
+          className: 'muted',
+          textContent: 'Running checks…',
+        }));
+
+        let selftest;
+        try {
+          selftest = await import('./js/selftest.js');
+        } catch (err) {
+          intro.textContent =
+            'This page has to be served by the app. Start Moneycraft (start.sh, start.bat or npm start), then open http://localhost:3000/selftest.html — opening the file directly blocks module imports.';
+          paint(document.getElementById('logic'), []);
+          paint(document.getElementById('storage'), []);
+          paint(document.getElementById('server'), []);
+          summary.replaceChildren(Object.assign(document.createElement('span'), {
+            className: 'muted',
+            textContent: 'Not run.',
+          }));
+          return;
+        }
+
+        const logic = selftest.runLogicChecks();
+        paint(document.getElementById('logic'), logic, true);
+
+        const storage = await selftest.storageCheck();
+        paint(document.getElementById('storage'), [storage]);
+
+        const connection = await import('./js/connection.js');
+        const configured = connection.getConnection();
+        let server = [];
+
+        if (configured.mode === 'local') {
+          const note = document.createElement('p');
+          note.className = 'muted';
+          note.textContent =
+            'Browser-only mode: no server configured, so these checks are skipped. Choose “Connect to a server” in Settings → Connection to test the API and database.';
+          document.getElementById('server').replaceChildren(note);
+        } else {
+          server = await selftest.serverChecks(connection.apiBase());
+          paint(document.getElementById('server'), server);
+        }
+
+        paintSummary([...logic, storage, ...server]);
+      }
+
+      document.getElementById('rerun').addEventListener('click', () => void run());
+      await run();
+    </script>
+  </body>
+</html>
