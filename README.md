@@ -140,10 +140,3 @@ data** removes exactly what that file added. Regenerate it with `npm run test-da
 - **The server is optional and not a hosted service.** MariaDB is the source of truth only when you
   connect one.
 - **Not tax filing software.** The tax views gather what was recorded; they do not file returns.
-
-## Credits
-
-The model — accounts, register, categories, budgets, project reporting — follows
-[kenlasko/monize](https://github.com/kenlasko/monize) (AGPL-3.0), and the statement-import approach
-follows [kevinschaich/mintable](https://github.com/kevinschaich/mintable) (MIT). No code was copied
-from either; see `dev/README.md` for why.

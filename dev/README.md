@@ -44,16 +44,6 @@ moneycraft/                  ← drop this folder into htdocs / www / any static
 `dev/.htaccess` denies it under Apache; the Node server returns 404 for `/dev`; other hosts
 should simply not upload `dev/` (use the website-only zip).
 
-## Where the ideas came from
-
-| Project | License | Contribution |
-| --- | --- | --- |
-| [kenlasko/monize](https://github.com/kenlasko/monize) | AGPL-3.0 | The model: accounts, register, categories, budgets, project reporting. |
-| [kevinschaich/mintable](https://github.com/kevinschaich/mintable) | MIT | The import path: statements in via CSV, no data collection. |
-
-No code was copied from either. Monize is a NestJS + PostgreSQL + Next.js monolith, so its code
-does not fit a MariaDB app, and its AGPL licence would relicense everything it touched.
-
 ## Requirements
 
 - **Node.js 18+** — only for the optional server (`node -v`)
