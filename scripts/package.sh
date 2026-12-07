@@ -22,6 +22,8 @@ pack() {
     --exclude '*.zip' \
     --exclude '.DS_Store' \
     --exclude 'moneycraft.account.php' \
+    --exclude 'data' \
+    --exclude 'build' \
     "$root/apps/$app/" "$stage/$app/"
   rm -f "$out/$app.zip"
   (cd "$stage" && zip -qr "$out/$app.zip" "$app")
