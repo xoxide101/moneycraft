@@ -20,6 +20,7 @@ import { summaryCards } from './reports/summary.js';
 import { managementCards } from './reports/management.js';
 import { netWorthCard } from './reports/networth.js';
 import { taxCard } from './reports/tax.js';
+import { doubleEntryCards } from './reports/doubleentry.js';
 
 export function render(root, ctx) {
   const { data } = state;
@@ -53,6 +54,7 @@ export function render(root, ctx) {
   root.append(taxCard(ctx, currency, range));
   managementCards(root, ctx, currency, range);
   netWorthCard(root, ctx, currency);
+  doubleEntryCards(root, currency, range);
 }
 
 function exportCsv(pl) {

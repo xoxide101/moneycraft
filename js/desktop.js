@@ -188,6 +188,7 @@ function buildMenuBar(host, { ctx, openCommand }) {
       label: 'Reports',
       items: [
         ['Profit & Loss & Reports', 'Alt+5', () => ctx.navigate('reports')],
+        ['Double-Entry Trial Balance & Proofs', '', () => ctx.navigate('reports')],
         ['Search & Spending Trends', '', () => ctx.navigate('search')],
         ['Audit Log', '', () => ctx.navigate('audit')],
       ],

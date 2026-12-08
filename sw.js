@@ -1,5 +1,5 @@
 // Offline app shell. Never cache the API or the server's PHP gate.
-const CACHE = 'moneycraft-shell-v49';
+const CACHE = 'moneycraft-shell-v50';
 
 const SHELL = [
   './',
@@ -24,6 +24,7 @@ const SHELL = [
   './js/inventory.js',
   './js/delivery.js',
   './js/accounting.js',
+  './js/doubleEntry.js',
   './js/attachments.js',
   './js/audit.js',
   './js/accountTypes.js',
@@ -100,6 +101,7 @@ const SHELL = [
   './js/views/reports/statement.js',
   './js/views/reports/summary.js',
   './js/views/reports/tax.js',
+  './js/views/reports/doubleentry.js',
   './js/views/search.js',
   './js/views/settings.js',
   './js/views/settings/accounts.js',
