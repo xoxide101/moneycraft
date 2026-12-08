@@ -6,6 +6,7 @@ import { el, fmtMoney, parseMoney, todayISO, uid } from './lib.js';
 import * as state from './state.js';
 import { scheduleSync } from './sync.js';
 import { matchRuleForPayee } from './rules.js';
+import { trialTransaction } from './trial.js';
 
 let drawer = null;
 let ctxRef = null;
@@ -18,6 +19,7 @@ let draft = {
   date: todayISO(),
   notes: '',
   ruleHint: '',
+  trialResult: null,
 };
 
 function resetDraft() {
@@ -31,6 +33,7 @@ function resetDraft() {
     date: todayISO(),
     notes: '',
     ruleHint: '',
+    trialResult: null,
   };
 }
 
@@ -50,14 +53,12 @@ export function closeQuickAdd() {
 
 async function saveQuickAdd(errEl) {
   const cents = Math.abs(parseMoney(draft.amount) || 0);
-  if (!cents) {
-    errEl.textContent = 'Enter an amount above $0.00.';
+  const check = trialTransaction({ ...draft, cents }, state.data);
+  if (!check.ok) {
+    draft.trialResult = check;
+    errEl.textContent = check.errors[0];
     errEl.hidden = false;
-    return;
-  }
-  if (!draft.accountId) {
-    errEl.textContent = 'Create an account first in Settings or Home.';
-    errEl.hidden = false;
+    renderDrawer();
     return;
   }
   const signed = draft.kind === 'income' ? cents : -cents;
@@ -256,15 +257,78 @@ function renderDrawer() {
       ),
     ),
     ruleBadge,
+    draft.trialResult ? renderTrialBox(draft.trialResult) : null,
     el(
       'div',
       { class: 'row-actions qa-actions' },
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn ghost',
+          title: 'Validate double-entry Dr/Cr, account balance, and budget impact before committing',
+          onclick: () => {
+            const cents = Math.abs(parseMoney(draft.amount) || 0);
+            draft.trialResult = trialTransaction({ ...draft, cents }, state.data);
+            renderDrawer();
+          },
+        },
+        '⚖ Trial / Validate',
+      ),
       el('button', { type: 'button', class: 'btn ghost', onclick: () => closeQuickAdd() }, 'Cancel'),
-      el('button', { type: 'submit', class: 'btn primary' }, draft.kind === 'income' ? 'Save Income' : 'Save Expense'),
+      el(
+        'button',
+        { type: 'submit', class: 'btn primary' },
+        draft.trialResult?.ok
+          ? '✓ Commit & Post'
+          : draft.kind === 'income'
+            ? 'Save Income'
+            : 'Save Expense',
+      ),
     ),
   );
 
   drawer.replaceChildren(form);
+}
+
+function renderTrialBox(res) {
+  const c = res.currency;
+  return el(
+    'div',
+    { class: `qa-trial-box ${res.ok ? 'is-ok' : 'is-err'}` },
+    el(
+      'div',
+      { class: 'qa-trial-head' },
+      el('strong', {}, res.ok ? '✓ Trial Validation Passed (Dry Run — Not Committed Yet)' : '✕ Trial Validation Blocked'),
+      el('span', { class: 'muted num' }, `Dr = Cr (${fmtMoney(res.cents, c)})`),
+    ),
+    el(
+      'div',
+      { class: 'qa-trial-grid' },
+      el('div', {}, el('span', { class: 'muted' }, 'Debit (Dr): '), el('strong', {}, res.journal.debit)),
+      el('div', {}, el('span', { class: 'muted' }, 'Credit (Cr): '), el('strong', {}, res.journal.credit)),
+      el(
+        'div',
+        {},
+        el('span', { class: 'muted' }, `${res.accountName}: `),
+        el('strong', { class: 'num' }, `${fmtMoney(res.beforeBalance, c)} → ${fmtMoney(res.afterBalance, c)}`),
+      ),
+      res.budgetImpact
+        ? el(
+            'div',
+            {},
+            el('span', { class: 'muted' }, `Budget (${res.budgetImpact.categoryName}): `),
+            el(
+              'strong',
+              { class: `num ${res.budgetImpact.nextRemaining < 0 ? 'amount-neg' : 'amount-pos'}` },
+              `${fmtMoney(res.budgetImpact.afterSpent, c)} / ${fmtMoney(res.budgetImpact.limit, c)}`,
+            ),
+          )
+        : null,
+    ),
+    ...res.errors.map((e) => el('div', { class: 'qa-trial-msg is-err' }, `✕ ${e}`)),
+    ...res.warnings.map((w) => el('div', { class: 'qa-trial-msg is-warn' }, `⚠ ${w}`)),
+  );
 }
 
 export function initQuickAdd({ ctx }) {

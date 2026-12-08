@@ -10,6 +10,7 @@ import { downloadBackup } from './backup.js';
 import { toggleTheme, toggleTouchMode } from './qat.js';
 import { toggleRail } from './rail.js';
 import { openQuickAdd } from './quickadd.js';
+import { onHistoryChange, redo, undo } from './history.js';
 
 const ZOOM_KEY = 'moneycraft.zoom.v1';
 const MIN_ZOOM = 75;
@@ -52,7 +53,8 @@ export function openShortcutsModal() {
   if (!shortcutsDialog) {
     const rows = [
       ['Ctrl + K  /  Alt + Q', 'Open Tell Me & Command Line'],
-      ['Alt + A', 'Open Fast Quick Entry (Expense / Income)'],
+      ['Alt + A', 'Open Fast Quick Entry & Trial Validation'],
+      ['Ctrl + Z  /  Ctrl + Y', 'Undo / Redo last ledger change'],
       ['/  or  Ctrl + Shift + F', 'Focus Top Global Search'],
       ['Alt + 1 … 6', 'Switch Ribbon Tabs (Home, Money, Invoices, Business, Reports, Tools)'],
       ['Alt + N', 'Open New Record menu'],
@@ -148,6 +150,9 @@ function buildMenuBar(host, { ctx, openCommand }) {
     {
       label: 'Edit',
       items: [
+        ['Undo', 'Ctrl+Z', () => void undo(ctx)],
+        ['Redo', 'Ctrl+Y', () => void redo(ctx)],
+        ['---'],
         ['Global Search…', 'Ctrl+Shift+F', () => focusTopSearch()],
         ['Tell Me / Command Line', 'Ctrl+K', () => openCommand?.()],
         ['---'],
@@ -292,6 +297,7 @@ function buildStatusBar(host, { ctx }) {
   const sectionEl = el('span', { class: 'sb-item sb-section' }, 'Overview');
   const statsEl = el('span', { class: 'sb-item sb-stats' }, '0 accounts · 0 entries');
   const nwEl = el('span', { class: 'sb-item sb-nw num' }, 'Net Worth $0.00');
+  const toastEl = el('span', { class: 'sb-toast', hidden: true });
 
   const railPill = el(
     'button',
@@ -374,10 +380,10 @@ function buildStatusBar(host, { ctx }) {
     '? Shortcuts',
   );
 
-  statusEls = { sectionEl, statsEl, nwEl, railPill, themePill, touchPill, zoomSlider, zoomPct };
+  statusEls = { sectionEl, statsEl, nwEl, toastEl, railPill, themePill, touchPill, zoomSlider, zoomPct };
 
   host.replaceChildren(
-    el('div', { class: 'sb-left' }, sectionEl, statsEl, nwEl),
+    el('div', { class: 'sb-left' }, sectionEl, statsEl, nwEl, toastEl),
     el('div', { class: 'sb-center' }, railPill, themePill, touchPill),
     el(
       'div',
@@ -436,6 +442,17 @@ export function initDesktopChrome({ ctx, openCommand }) {
   buildStatusBar(document.getElementById('mc-statusbar'), { ctx });
   applyZoom(currentZoom);
 
+  let toastTimer = null;
+  onHistoryChange(({ notice }) => {
+    if (!notice || !statusEls.toastEl) return;
+    statusEls.toastEl.textContent = notice;
+    statusEls.toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (statusEls.toastEl) statusEls.toastEl.hidden = true;
+    }, 3500);
+  });
+
   // Close menus on outside click or Escape
   document.addEventListener('click', (e) => {
     if (!e.target.closest?.('#mc-menubar')) closeAllMenus();
@@ -466,6 +483,21 @@ export function initDesktopChrome({ ctx, openCommand }) {
       e.preventDefault();
       openShortcutsModal();
       return;
+    }
+
+    // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z global ledger Undo/Redo (outside text fields)
+    if (!inField && (e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        void undo(ctx);
+        return;
+      }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        void redo(ctx);
+        return;
+      }
     }
 
     // Ctrl + = / - / 0 for workspace zoom

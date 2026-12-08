@@ -2063,6 +2063,60 @@ body[data-till='touch'] .shell {
   border-color: var(--line);
 }
 
+.qat-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sb-toast {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(24 197 132 / 0.18);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.qa-trial-box {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 9px;
+  background: var(--panel-2);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qa-trial-box.is-err {
+  border-left-color: var(--err);
+  background: rgb(242 109 97 / 0.08);
+}
+
+.qa-trial-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qa-trial-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 12px;
+}
+
+.qa-trial-msg.is-err {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.qa-trial-msg.is-warn {
+  color: var(--warn);
+}
+
 .qat-customize {
   position: relative;
 }

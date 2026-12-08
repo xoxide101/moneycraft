@@ -4,12 +4,14 @@
 
 import { el } from './lib.js';
 import { downloadBackup } from './backup.js';
+import { canRedo, canUndo, onHistoryChange, redo, redoLabel, undo, undoLabel } from './history.js';
+import { openQuickAdd } from './quickadd.js';
 
-const QAT_KEY = 'moneycraft.qat.v1';
+const QAT_KEY = 'moneycraft.qat.v2';
 const TOUCH_KEY = 'moneycraft.touch.v1';
 const THEME_KEY = 'moneycraft.theme.v1';
 
-const DEFAULT_PINS = ['new-tx', 'new-inv', 'planning', 'reports', 'backup', 'print'];
+const DEFAULT_PINS = ['undo', 'redo', 'quick-add', 'new-inv', 'planning', 'reports', 'backup', 'print'];
 
 let currentCtx = null;
 let currentOpenCommand = null;
@@ -17,6 +19,29 @@ let qatHost = null;
 
 export function buildActionCatalog(ctx, openCommand) {
   return [
+    {
+      id: 'undo',
+      icon: '↶',
+      label: undoLabel() ? `Undo: ${undoLabel()} (Ctrl+Z)` : 'Undo (Ctrl+Z)',
+      keywords: 'undo revert back ctrl z mistake',
+      disabled: () => !canUndo(),
+      run: () => void undo(ctx),
+    },
+    {
+      id: 'redo',
+      icon: '↷',
+      label: redoLabel() ? `Redo: ${redoLabel()} (Ctrl+Y)` : 'Redo (Ctrl+Y)',
+      keywords: 'redo reapply forward ctrl y',
+      disabled: () => !canRedo(),
+      run: () => void redo(ctx),
+    },
+    {
+      id: 'quick-add',
+      icon: '⚡',
+      label: 'Quick Entry & Trial (Alt+A)',
+      keywords: 'quick add spend expense income trial validate fast',
+      run: () => openQuickAdd('expense'),
+    },
     {
       id: 'new-tx',
       icon: '＋',
@@ -227,19 +252,21 @@ export function renderQat() {
   const buttons = pinned
     .map((id) => byId.get(id))
     .filter(Boolean)
-    .map((item) =>
-      el(
+    .map((item) => {
+      const isDisabled = typeof item.disabled === 'function' && item.disabled();
+      return el(
         'button',
         {
           type: 'button',
           class: 'qat-btn',
           title: item.label,
           'aria-label': item.label,
+          disabled: isDisabled,
           onclick: () => item.run(),
         },
         item.icon,
-      ),
-    );
+      );
+    });
 
   const menu = el(
     'details',
@@ -326,5 +353,6 @@ export function initChrome({ ctx, openCommand }) {
     }
   });
 
+  onHistoryChange(() => renderQat());
   renderQat();
 }

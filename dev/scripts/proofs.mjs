@@ -10,6 +10,7 @@ import * as model from '../../js/model.js';
 import * as accounting from '../../js/accounting.js';
 import { splitEvenly, splitProblem, splitTotal } from '../../js/splits.js';
 import { auditBooksIntegrity, buildDoubleEntryTrialBalance } from '../../js/doubleEntry.js';
+import { trialTransaction } from '../../js/trial.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '../..');
@@ -147,6 +148,28 @@ proof('7. Invoice multi-line discount & tax-inclusive arithmetic proof (netSubto
   assert.equal(Number.isInteger(t.netSubtotal), true);
   assert.equal(Number.isInteger(t.tax), true);
   assert.equal(Number.isInteger(t.total), true);
+});
+
+proof('8. Pre-commit Trial Transaction validator blocks overdraft/reconciled lock and previews exact Dr=Cr', () => {
+  const book = {
+    accounts: [
+      { id: 'a1', name: 'Checking', type: 'checking', openingBalance: 5000, overdraftLimit: 0, reconciledThrough: '2026-05-31' },
+    ],
+    categories: [{ id: 'c1', name: 'Meals', kind: 'expense', code: '5100' }],
+    transactions: [],
+    budgets: [],
+  };
+  const okTrial = trialTransaction({ kind: 'expense', cents: 2500, accountId: 'a1', categoryId: 'c1', date: '2026-06-15', payee: 'Cafe' }, book);
+  assert.equal(okTrial.ok, true);
+  assert.equal(okTrial.beforeBalance, 5000);
+  assert.equal(okTrial.afterBalance, 2500);
+  assert.equal(okTrial.journal.amount, 2500);
+
+  const lockedTrial = trialTransaction({ kind: 'expense', cents: 1000, accountId: 'a1', categoryId: 'c1', date: '2026-05-20', payee: 'Old' }, book);
+  assert.equal(lockedTrial.ok, false);
+
+  const overdraftTrial = trialTransaction({ kind: 'expense', cents: 9000, accountId: 'a1', categoryId: 'c1', date: '2026-06-15', payee: 'Too Big' }, book);
+  assert.equal(overdraftTrial.ok, false);
 });
 
 console.log(`\nALL ${passed} ACCOUNTING PROOFS PASSED`);
