@@ -29,7 +29,9 @@ import {
   resetHomeConfig,
   saveHomeConfig,
 } from '../home.js';
-import { accountTypeClassLabel, accountTypeLabel } from '../accountTypes.js';
+import { accountTypeClassLabel, accountTypeLabel, isDebtType } from '../accountTypes.js';
+import { planSummary } from '../planning.js';
+import { TEST_DATA_URL, importTestData } from '../testdata.js';
 import { accountFields, accountProblem, accountRow } from '../accountForm.js';
 import {
   CONNECTION_MODES,
@@ -92,6 +94,7 @@ export function render(root, ctx) {
   const { data } = state;
 
   if (!data.accounts.length) {
+    root.append(peachtreeNavCenter(ctx));
     root.append(setupPanel(ctx));
     return;
   }
@@ -100,7 +103,7 @@ export function render(root, ctx) {
 
   root.append(
     pageHead(
-      'Home',
+      'Overview',
       button(
         ui.customising ? 'Done' : 'Customise',
         () => {
@@ -112,12 +115,15 @@ export function render(root, ctx) {
       button('Reports', () => ctx.navigate('reports'), 'ghost'),
     ),
   );
+  root.append(mintHeroStrip(ctx));
+  root.append(peachtreeNavCenter(ctx));
   root.append(
     el(
       'div',
       { class: 'row-actions' },
-      button('New transaction', () => ctx.navigate('transactions'), 'primary'),
-      button('New invoice', () => ctx.navigate('invoices'), 'ghost'),
+      button('+ New transaction', () => ctx.navigate('transactions?new=1'), 'primary'),
+      button('New invoice', () => ctx.navigate('invoices?new=1'), 'ghost'),
+      button('Pay / plan bills', () => ctx.navigate('planning'), 'ghost'),
       button('Import statement', () => ctx.navigate('import'), 'ghost'),
       el('span', { class: 'muted' }, `Balances as of ${fmtDate(todayISO())}`),
     ),
@@ -131,6 +137,139 @@ export function render(root, ctx) {
   }
 
   if (ui.customising) root.append(customiseCard(ctx, config));
+}
+
+/* ------------------------------------------- Mint Hero & Peachtree Hub */
+
+function mintHeroStrip(ctx) {
+  const data = state.data;
+  const activeAccounts = data.accounts.filter((a) => !a.deleted && !a.archived);
+  const currency = activeAccounts[0]?.currency || 'USD';
+  let assets = 0;
+  let debts = 0;
+  let cash = 0;
+  for (const acc of activeAccounts) {
+    const bal = model.accountBalance(acc, data.transactions);
+    if (isDebtType(acc.type) || bal < 0) {
+      debts += Math.abs(Math.min(0, bal));
+    } else {
+      assets += bal;
+      if (!acc.type || ['checking', 'savings', 'cash', 'wallet', 'bank'].includes(acc.type)) {
+        cash += bal;
+      }
+    }
+  }
+  const netWorth = assets - debts;
+  const month = monthKey(todayISO());
+  const monthRows = model.inMonth(data.transactions, month);
+  const income = model.incomeOf(monthRows);
+  const expenses = model.expenseOf(monthRows);
+  const netFlow = income - expenses;
+  const plans = planSummary(data.plans || []);
+
+  const heroTile = (tone, label, value, sub, onClick) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        class: `mint-tile mint-tile-${tone}`,
+        onclick: onClick,
+      },
+      el('span', { class: 'mint-tile-label' }, label),
+      el('strong', { class: 'mint-tile-val num' }, value),
+      el('span', { class: 'mint-tile-sub' }, sub),
+    );
+
+  return el(
+    'section',
+    { class: 'mint-hero', 'aria-label': 'Financial overview' },
+    heroTile(
+      netWorth < 0 ? 'coral' : 'emerald',
+      'NET WORTH',
+      fmtMoney(netWorth, currency),
+      `Assets ${fmtMoney(assets, currency)} · Debts ${fmtMoney(debts, currency)}`,
+      () => ctx.navigate('reports'),
+    ),
+    heroTile(
+      'blue',
+      'CASH AVAILABLE',
+      fmtMoney(cash, currency),
+      `${activeAccounts.length} active account${activeAccounts.length === 1 ? '' : 's'}`,
+      () => ctx.navigate('transactions'),
+    ),
+    heroTile(
+      netFlow < 0 ? 'amber' : 'emerald',
+      `${monthLabel(month).toUpperCase()} CASH FLOW`,
+      `${netFlow >= 0 ? '+' : ''}${fmtMoney(netFlow, currency)}`,
+      `In ${fmtMoney(income, currency)} · Out ${fmtMoney(expenses, currency)}`,
+      () => ctx.navigate('reports'),
+    ),
+    heroTile(
+      plans.overdueCount > 0 ? 'coral' : 'gold',
+      'BILLS DUE (30 DAYS)',
+      fmtMoney(plans.next30, currency),
+      plans.overdueCount > 0
+        ? `${plans.overdueCount} overdue · ${plans.next30Count} upcoming`
+        : `${plans.next30Count} planned bill${plans.next30Count === 1 ? '' : 's'}`,
+      () => ctx.navigate('planning'),
+    ),
+  );
+}
+
+function peachtreeNavCenter(ctx) {
+  const step = (ico, title, sub, route) =>
+    el(
+      'button',
+      { type: 'button', class: 'pt-node', onclick: () => ctx.navigate(route) },
+      el('span', { class: 'pt-node-ico' }, ico),
+      el('span', { class: 'pt-node-txt' }, el('strong', {}, title), el('small', {}, sub)),
+    );
+  const arrow = () => el('span', { class: 'pt-arrow', 'aria-hidden': 'true' }, '→');
+
+  const lane = (badge, tone, nodes) =>
+    el(
+      'div',
+      { class: `pt-lane pt-lane-${tone}` },
+      el('div', { class: 'pt-lane-label' }, badge),
+      el(
+        'div',
+        { class: 'pt-lane-flow' },
+        ...nodes.flatMap((n, i) => (i ? [arrow(), n] : [n])),
+      ),
+    );
+
+  return el(
+    'details',
+    { class: 'card peachtree-hub', open: true },
+    el(
+      'summary',
+      { class: 'pt-hub-head' },
+      el('strong', {}, 'Accounting & Money Navigation Center'),
+      el('span', { class: 'muted' }, 'Peachtree workflow map · click any step to jump straight in'),
+    ),
+    el(
+      'div',
+      { class: 'pt-lanes' },
+      lane('Customers & Sales', 'emerald', [
+        step('📝', 'Estimates', 'Quotes & bids', 'estimates'),
+        step('📄', 'Invoices', 'Bill customers', 'invoices'),
+        step('🛒', 'POS / Till', 'Counter sales', 'pos'),
+        step('📊', 'P&L & Aging', 'Receivables', 'reports'),
+      ]),
+      lane('Vendors & Expenses', 'gold', [
+        step('🧾', 'Vendor Bills', 'Accounts payable', 'bills'),
+        step('📷', 'Scan Receipt', 'Attach & OCR', 'scan'),
+        step('📒', 'Checkbook', 'Register & splits', 'transactions'),
+        step('✓', 'Reconcile', 'Match bank', 'transactions?reconcile=1'),
+      ]),
+      lane('Banking & Mint Planning', 'blue', [
+        step('📥', 'Import CSV', 'Bank statements', 'import'),
+        step('🎯', 'Budgets', 'Monthly limits', 'settings'),
+        step('📅', 'What-If Plan', '12-mo cashflow', 'planning'),
+        step('🏛', 'Tax & Net Worth', 'Year-end close', 'reports'),
+      ]),
+    ),
+  );
 }
 
 /* -------------------------------------------------------------- widgets */
@@ -405,43 +544,53 @@ function budgetsCard(ctx) {
   const currency = data.accounts[0]?.currency || 'USD';
   const month = monthKey(todayISO());
   const budgets = model.budgetProgress(data.budgets, data.transactions, data.categories, month);
-  const shown = budgets.filter((row) => row.amount || row.carry).slice(0, 6);
+  const shown = budgets.filter((row) => row.amount || row.carry).slice(0, 8);
   if (!shown.length) return null;
-  const withCarry = shown.some((row) => row.carry);
 
   return card(
-    `Budgets · ${monthLabel(month)}`,
-    table(
-      withCarry
-        ? ['Category', 'Available', 'Carried in', 'Spent', 'Left', '']
-        : ['Category', 'Budget', 'Spent', 'Left', ''],
-      shown.map((row) => [
-        row.category?.name || 'Deleted category',
-        el(
-          'span',
-          { class: 'num' },
-          fmtMoney(withCarry ? row.available : row.amount, currency),
-        ),
-        ...(withCarry
-          ? [
-              row.carry
-                ? el('span', { class: 'num amount-pos' }, fmtMoney(row.carry, currency))
-                : el('span', { class: 'muted' }, '—'),
-            ]
-          : []),
-        el('span', { class: 'num' }, fmtMoney(row.spent, currency)),
-        el(
-          'span',
-          { class: `num ${row.remaining < 0 ? 'amount-neg' : ''}` },
-          fmtMoney(row.remaining, currency),
-        ),
-        meter(row.ratio, row.ratio > 1 ? 'danger' : row.ratio > 0.85 ? 'warn' : 'ok'),
-      ]),
+    `Mint Budgets · ${monthLabel(month)}`,
+    el(
+      'div',
+      { class: 'mint-budgets' },
+      ...shown.map((row) => {
+        const limit = row.available || row.amount || 0;
+        const pct = limit > 0 ? Math.min(100, Math.round((row.spent / limit) * 100)) : 0;
+        const tone = row.ratio > 1 ? 'coral' : row.ratio > 0.78 ? 'amber' : 'emerald';
+        const statusText =
+          row.remaining < 0
+            ? `${fmtMoney(Math.abs(row.remaining), currency)} over`
+            : `${fmtMoney(row.remaining, currency)} left`;
+        return el(
+          'div',
+          { class: 'mint-budget-row' },
+          el(
+            'div',
+            { class: 'mint-budget-head' },
+            el('strong', {}, row.category?.name || 'Deleted category'),
+            el(
+              'span',
+              { class: 'muted num' },
+              `${fmtMoney(row.spent, currency)} of ${fmtMoney(limit, currency)}`,
+            ),
+            el(
+              'strong',
+              { class: `mint-budget-rem num mint-tone-${tone}` },
+              statusText,
+            ),
+          ),
+          el(
+            'div',
+            { class: 'mint-budget-track' },
+            el('div', { class: `mint-budget-fill mint-fill-${tone}`, style: { width: `${pct}%` } }),
+          ),
+        );
+      }),
     ),
     el(
       'div',
       { class: 'row-actions' },
       button('Edit budgets', () => ctx.navigate('settings'), 'ghost'),
+      button('Annual budget & What-If', () => ctx.navigate('planning'), 'ghost'),
     ),
   );
 }
@@ -705,8 +854,27 @@ function setupPanel(ctx) {
       'div',
       { class: 'row-actions' },
       button('Create account', () => void createAccount(ctx), 'primary'),
+      button('Load sample company (preview Mint & Peachtree)', () => void loadDemoBooks(ctx), 'ghost'),
     ),
   );
+}
+
+async function loadDemoBooks(ctx) {
+  if (setup.saving) return;
+  setup.saving = true;
+  try {
+    const res = await fetch(TEST_DATA_URL, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Could not load sample data (HTTP ${res.status})`);
+    const text = await res.text();
+    await importTestData(text);
+    scheduleSync();
+    ctx.refresh();
+  } catch (err) {
+    setup.error = err.message;
+    ctx.refresh();
+  } finally {
+    setup.saving = false;
+  }
 }
 
 async function createAccount(ctx) {

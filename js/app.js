@@ -29,6 +29,7 @@ import { runHealthCheck } from './health.js';
 import { initPwa } from './pwa.js';
 import { createCommandBar } from './commandbar.js';
 import { initChrome } from './qat.js';
+import { initRailChrome, paintRail } from './rail.js';
 
 const routes = {
   dashboard,
@@ -55,6 +56,7 @@ const routes = {
 
 const els = {
   view: document.getElementById('view'),
+  rail: document.getElementById('money-rail'),
   pill: document.getElementById('sync-pill'),
   pillText: document.getElementById('sync-text'),
   pillSub: document.getElementById('sync-sub'),
@@ -88,6 +90,7 @@ const ctx = {
 const commandBar = createCommandBar({ refresh: () => paint() });
 ctx.openCommand = () => commandBar.open();
 initChrome({ ctx, openCommand: ctx.openCommand });
+initRailChrome();
 
 function routeName() {
   const name = (location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0];
@@ -114,6 +117,7 @@ async function paint() {
       groups: routes[route].commands?.(ctx) || [],
       ctx,
     });
+    paintRail(els.rail, { route, ctx });
 
     clear(els.view);
     delete document.body.dataset.till;
