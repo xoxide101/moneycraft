@@ -165,6 +165,7 @@ function mintHeroStrip(ctx) {
   const income = model.incomeOf(monthRows);
   const expenses = model.expenseOf(monthRows);
   const netFlow = income - expenses;
+  const savingsRate = income > 0 ? Math.round((netFlow / income) * 100) : null;
   const plans = planSummary(data.plans || []);
 
   const heroTile = (tone, label, value, sub, onClick) =>
@@ -201,7 +202,9 @@ function mintHeroStrip(ctx) {
       netFlow < 0 ? 'amber' : 'emerald',
       `${monthLabel(month).toUpperCase()} CASH FLOW`,
       `${netFlow >= 0 ? '+' : ''}${fmtMoney(netFlow, currency)}`,
-      `In ${fmtMoney(income, currency)} · Out ${fmtMoney(expenses, currency)}`,
+      `In ${fmtMoney(income, currency)} · Out ${fmtMoney(expenses, currency)}${
+        savingsRate !== null ? ` · ${savingsRate}% saved` : ''
+      }`,
       () => ctx.navigate('reports'),
     ),
     heroTile(

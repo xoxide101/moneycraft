@@ -9,6 +9,7 @@ import { isDebtType } from './accountTypes.js';
 import { downloadBackup } from './backup.js';
 import { toggleTheme, toggleTouchMode } from './qat.js';
 import { toggleRail } from './rail.js';
+import { openQuickAdd } from './quickadd.js';
 
 const ZOOM_KEY = 'moneycraft.zoom.v1';
 const MIN_ZOOM = 75;
@@ -51,6 +52,7 @@ export function openShortcutsModal() {
   if (!shortcutsDialog) {
     const rows = [
       ['Ctrl + K  /  Alt + Q', 'Open Tell Me & Command Line'],
+      ['Alt + A', 'Open Fast Quick Entry (Expense / Income)'],
       ['/  or  Ctrl + Shift + F', 'Focus Top Global Search'],
       ['Alt + 1 … 6', 'Switch Ribbon Tabs (Home, Money, Invoices, Business, Reports, Tools)'],
       ['Alt + N', 'Open New Record menu'],
@@ -177,9 +179,10 @@ function buildMenuBar(host, { ctx, openCommand }) {
     {
       label: 'Transactions',
       items: [
+        ['Quick Entry (Expense / Income)', 'Alt+A', () => openQuickAdd('expense')],
         ['Checkbook Register', 'Alt+2', () => ctx.navigate('transactions')],
         ['Record New Transaction', '', () => ctx.navigate('transactions?new=1')],
-        ['Planned Bills & What-If', '', () => ctx.navigate('planning')],
+        ['Calendar, Goals & What-If', '', () => ctx.navigate('planning')],
         ['POS / Counter Till', '', () => ctx.navigate('pos')],
         ['Scan Receipt / Document', '', () => ctx.navigate('scan')],
       ],

@@ -19,6 +19,8 @@ import {
   planSummary,
   skipForPlan,
 } from '../planning.js';
+import { GOAL_ICONS, contributeGoal, deleteGoal, goalMetrics, loadGoals, upsertGoal } from '../goals.js';
+import { deleteRule, findRuleMatches, loadRules, upsertRule } from '../rules.js';
 
 const ui = {
   draft: null,
@@ -27,6 +29,12 @@ const ui = {
   whatIfIncomePct: 0,
   whatIfExpensePct: 0,
   whatIfOneOff: 0,
+  calMonth: todayISO().slice(0, 7),
+  goalFormOpen: false,
+  goalDraft: null,
+  ruleMatch: '',
+  ruleCategoryId: '',
+  ruleRename: '',
 };
 
 function openForm(ctx, plan = null) {
@@ -535,6 +543,338 @@ function whatIfAndChartCard(ctx) {
   );
 }
 
+function pocketSmithCalendarCard(ctx) {
+  const currency = state.data.accounts[0]?.currency || 'USD';
+  const [year, month] = ui.calMonth.split('-').map(Number);
+  const firstDay = new Date(year, month - 1, 1);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const startDow = firstDay.getDay();
+  const monthTitle = firstDay.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const today = todayISO();
+
+  const shiftCal = (delta) => {
+    const d = new Date(year, month - 1 + delta, 1);
+    ui.calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    ctx.refresh();
+  };
+
+  // Map planned bills & recurring rules onto days of this month
+  const eventsByDay = new Map();
+  const addEv = (dayNum, item) => {
+    if (dayNum < 1 || dayNum > daysInMonth) return;
+    if (!eventsByDay.has(dayNum)) eventsByDay.set(dayNum, []);
+    eventsByDay.get(dayNum).push(item);
+  };
+
+  for (const plan of state.data.plans || []) {
+    if (plan.deleted || plan.status !== 'planned') continue;
+    const due = String(plan.dueDate || '').slice(0, 10);
+    if (due.startsWith(ui.calMonth)) {
+      addEv(Number(due.slice(8, 10)), {
+        label: plan.name,
+        amount: -Math.abs(Number(plan.amount) || 0),
+        kind: 'plan',
+      });
+    } else if (plan.frequency === 'monthly' && due <= `${ui.calMonth}-31`) {
+      const dayNum = Math.min(daysInMonth, Number(due.slice(8, 10)) || 1);
+      addEv(dayNum, {
+        label: plan.name,
+        amount: -Math.abs(Number(plan.amount) || 0),
+        kind: 'plan',
+      });
+    }
+  }
+
+  for (const rule of state.data.recurring || []) {
+    if (rule.deleted || rule.active === false) continue;
+    const next = String(rule.nextDate || '').slice(0, 10);
+    if (next.startsWith(ui.calMonth)) {
+      addEv(Number(next.slice(8, 10)), {
+        label: rule.payee || 'Scheduled',
+        amount: Number(rule.amount) || 0,
+        kind: 'recurring',
+      });
+    }
+  }
+
+  // Project day-by-day running liquid cash across the month (PocketSmith style)
+  let running = liquidCashTotal(state.data);
+  const cells = [];
+  for (let i = 0; i < startDow; i += 1) {
+    cells.push(el('div', { class: 'ps-cell ps-empty' }));
+  }
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const isoDay = `${ui.calMonth}-${String(day).padStart(2, '0')}`;
+    const evs = eventsByDay.get(day) || [];
+    for (const ev of evs) running += ev.amount;
+    const isToday = isoDay === today;
+    const lowCash = running < 0;
+
+    cells.push(
+      el(
+        'div',
+        {
+          class: `ps-cell${isToday ? ' is-today' : ''}${lowCash ? ' is-low' : ''}`,
+          onclick: () => openForm(ctx, { id: uid(), name: '', payee: '', amount: 0, taxCents: 0, categoryId: '', accountId: state.data.accounts[0]?.id || '', dueDate: isoDay, frequency: 'once', notes: '', status: 'planned', lastPaidOn: null, rev: 0 }),
+          title: `Click to schedule a bill on ${isoDay}`,
+        },
+        el(
+          'div',
+          { class: 'ps-cell-head' },
+          el('span', { class: 'ps-day-num' }, String(day)),
+          el('span', { class: `ps-bal num${lowCash ? ' amount-neg' : ''}` }, fmtMoney(running, currency)),
+        ),
+        el(
+          'div',
+          { class: 'ps-events' },
+          ...evs.slice(0, 2).map((ev) =>
+            el(
+              'div',
+              { class: `ps-ev ${ev.amount >= 0 ? 'ps-ev-in' : 'ps-ev-out'}` },
+              `${ev.label} ${fmtMoney(ev.amount, currency)}`,
+            ),
+          ),
+          evs.length > 2 ? el('div', { class: 'ps-more' }, `+${evs.length - 2} more`) : null,
+        ),
+      ),
+    );
+  }
+
+  return card(
+    `Financial Calendar & Daily Cash Projection · ${monthTitle}`,
+    el(
+      'div',
+      { class: 'ps-toolbar' },
+      el('p', { class: 'muted' }, 'PocketSmith & MS Money style calendar — shows upcoming bills and projected daily bank balance. Click any day to add a planned bill.'),
+      el(
+        'div',
+        { class: 'row-actions' },
+        button('‹ Prev', () => shiftCal(-1), 'ghost'),
+        button('Today', () => {
+          ui.calMonth = todayISO().slice(0, 7);
+          ctx.refresh();
+        }, 'ghost'),
+        button('Next ›', () => shiftCal(1), 'ghost'),
+      ),
+    ),
+    el(
+      'div',
+      { class: 'ps-weekdays' },
+      ...['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => el('span', {}, d)),
+    ),
+    el('div', { class: 'ps-grid' }, ...cells),
+  );
+}
+
+function goalsCard(ctx) {
+  const currency = state.data.accounts[0]?.currency || 'USD';
+  const goals = loadGoals();
+
+  const openGoalForm = () => {
+    ui.goalFormOpen = true;
+    ui.goalDraft = {
+      name: '',
+      icon: '🛡',
+      targetCents: 500000,
+      savedCents: 0,
+      targetDate: `${Number(todayISO().slice(0, 4)) + 1}-12-31`,
+    };
+    ctx.refresh();
+  };
+
+  const formNode = ui.goalFormOpen && ui.goalDraft
+    ? el(
+        'div',
+        { class: 'whatif-grid' },
+        field('Goal Name', input({
+          value: ui.goalDraft.name,
+          placeholder: 'Emergency Fund, New Car, Debt Payoff…',
+          oninput: (e) => (ui.goalDraft.name = e.target.value),
+        })),
+        field('Icon', select(
+          GOAL_ICONS.map((i) => ({ value: i, label: i })),
+          ui.goalDraft.icon,
+          (v) => (ui.goalDraft.icon = v),
+        )),
+        field('Target Amount', input({
+          value: (ui.goalDraft.targetCents / 100).toFixed(2),
+          inputmode: 'decimal',
+          oninput: (e) => (ui.goalDraft.targetCents = Math.abs(parseMoney(e.target.value) || 0)),
+        })),
+        field('Saved So Far', input({
+          value: (ui.goalDraft.savedCents / 100).toFixed(2),
+          inputmode: 'decimal',
+          oninput: (e) => (ui.goalDraft.savedCents = Math.abs(parseMoney(e.target.value) || 0)),
+        })),
+        field('Target Date', el('input', {
+          type: 'date',
+          value: ui.goalDraft.targetDate,
+          onchange: (e) => (ui.goalDraft.targetDate = e.target.value),
+        })),
+        el(
+          'div',
+          { class: 'row-actions' },
+          button('Save Goal', () => {
+            upsertGoal(ui.goalDraft);
+            ui.goalFormOpen = false;
+            ui.goalDraft = null;
+            ctx.refresh();
+          }, 'primary'),
+          button('Cancel', () => {
+            ui.goalFormOpen = false;
+            ctx.refresh();
+          }, 'ghost'),
+        ),
+      )
+    : null;
+
+  return card(
+    'Mint & Monarch Savings Goals',
+    el(
+      'div',
+      { class: 'row-actions', style: { marginBottom: '10px' } },
+      button('+ New Goal', openGoalForm, 'primary'),
+      el('span', { class: 'muted' }, 'Track Emergency Fund, Equipment, Debt Payoff, or Vacation targets.'),
+    ),
+    formNode,
+    goals.length
+      ? el(
+          'div',
+          { class: 'mint-budgets' },
+          ...goals.map((g) => {
+            const m = goalMetrics(g);
+            return el(
+              'div',
+              { class: 'mint-budget-row' },
+              el(
+                'div',
+                { class: 'mint-budget-head' },
+                el('strong', {}, `${g.icon} ${g.name}`),
+                el(
+                  'span',
+                  { class: 'muted num' },
+                  `${fmtMoney(m.saved, currency)} of ${fmtMoney(m.target, currency)} (${m.pct}%)${
+                    m.monthlyNeeded ? ` · ${fmtMoney(m.monthlyNeeded, currency)}/mo needed` : ''
+                  }`,
+                ),
+                el(
+                  'div',
+                  { class: 'row-actions' },
+                  button('+$100', () => {
+                    contributeGoal(g.id, 10000);
+                    ctx.refresh();
+                  }, 'ghost'),
+                  el('button', {
+                    class: 'icon-btn',
+                    title: 'Delete goal',
+                    onclick: () => {
+                      deleteGoal(g.id);
+                      ctx.refresh();
+                    },
+                  }, '✕'),
+                ),
+              ),
+              el(
+                'div',
+                { class: 'mint-budget-track' },
+                el('div', { class: 'mint-budget-fill mint-fill-emerald', style: { width: `${m.pct}%` } }),
+              ),
+            );
+          }),
+        )
+      : emptyMessage('No savings goals yet', 'Add an Emergency Fund, Vacation, or Equipment goal to track monthly progress.'),
+  );
+}
+
+function monarchRulesCard(ctx) {
+  const rules = loadRules();
+  const categories = [...(state.data.categories || [])]
+    .filter((c) => !c.deleted)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const pendingMatches = findRuleMatches(state.data.transactions || [], { onlyUncategorised: true });
+
+  const applyAll = async () => {
+    if (!pendingMatches.length) return;
+    await state.commitMany(
+      pendingMatches.map(({ tx, nextCategoryId, nextPayee }) => ({
+        entity: 'transaction',
+        type: 'update',
+        row: { ...tx, categoryId: nextCategoryId, payee: nextPayee, rev: tx.rev ?? 0 },
+      })),
+    );
+    ui.notice = `Auto-categorised ${pendingMatches.length} transaction${pendingMatches.length === 1 ? '' : 's'} using Monarch rules.`;
+    scheduleSync();
+    ctx.refresh();
+  };
+
+  return card(
+    'Monarch Auto-Categorisation Rules',
+    el(
+      'p',
+      { class: 'muted' },
+      'Automatically assign categories when a payee matches (works live in Quick Entry and in batch across uncategorised rows).',
+    ),
+    el(
+      'div',
+      { class: 'form-grid' },
+      field('If Payee contains', input({
+        value: ui.ruleMatch,
+        placeholder: 'e.g. Starbucks, Uber, Halifax, Amazon…',
+        oninput: (e) => (ui.ruleMatch = e.target.value),
+      })),
+      field('Set Category', select(
+        [{ value: '', label: 'Choose category…' }, ...categories.map((c) => ({ value: c.id, label: `${c.name} (${c.kind})` }))],
+        ui.ruleCategoryId,
+        (v) => (ui.ruleCategoryId = v),
+      )),
+      field('Optional Clean Payee Name', input({
+        value: ui.ruleRename,
+        placeholder: 'Leave blank to keep original',
+        oninput: (e) => (ui.ruleRename = e.target.value),
+      })),
+    ),
+    el(
+      'div',
+      { class: 'row-actions', style: { marginBottom: '12px' } },
+      button('Add Rule', () => {
+        if (!ui.ruleMatch.trim() || !ui.ruleCategoryId) {
+          ui.error = 'Enter a payee keyword and choose a category for the rule.';
+          ctx.refresh();
+          return;
+        }
+        upsertRule({ match: ui.ruleMatch, categoryId: ui.ruleCategoryId, renamePayee: ui.ruleRename });
+        ui.ruleMatch = '';
+        ui.ruleRename = '';
+        ui.error = '';
+        ui.notice = 'Auto-categorisation rule saved.';
+        ctx.refresh();
+      }, 'primary'),
+      pendingMatches.length
+        ? button(`Apply Rules to ${pendingMatches.length} Uncategorised Row${pendingMatches.length === 1 ? '' : 's'}`, () => void applyAll(), 'ghost')
+        : null,
+    ),
+    rules.length
+      ? table(
+          ['Payee Contains', 'Assign Category', 'Rename To', ''],
+          rules.map((r) => [
+            el('strong', {}, r.match),
+            state.categoryName(r.categoryId),
+            r.renamePayee || el('span', { class: 'muted' }, '—'),
+            el('button', {
+              class: 'icon-btn',
+              title: 'Delete rule',
+              onclick: () => {
+                deleteRule(r.id);
+                ctx.refresh();
+              },
+            }, '✕'),
+          ]),
+        )
+      : emptyMessage('No rules yet', 'Create a rule like "Coffee" → "Meals & Entertainment" to auto-categorise transactions.'),
+  );
+}
+
 function forecastCard() {
   const rows = planForecast(state.data.plans);
   const currency = state.data.accounts[0]?.currency || 'USD';
@@ -629,7 +969,10 @@ export function render(root, ctx) {
     ),
   );
   if (ui.draft) root.append(formCard(ctx));
+  root.append(pocketSmithCalendarCard(ctx));
+  root.append(goalsCard(ctx));
   root.append(whatIfAndChartCard(ctx));
+  root.append(monarchRulesCard(ctx));
   root.append(plannedCard(ctx));
   const done = completedCard(ctx);
   if (done) root.append(done);

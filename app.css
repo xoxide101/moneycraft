@@ -3271,6 +3271,310 @@ body.rail-collapsed .money-rail {
   }
 }
 
+/* --------------------- PocketSmith Calendar, Quick-Add FAB & Android Dock */
+.ps-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.ps-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ps-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ps-cell {
+  min-height: 82px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+
+.ps-cell:hover {
+  border-color: var(--accent);
+}
+
+.ps-cell.ps-empty {
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+}
+
+.ps-cell.is-today {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ps-cell.is-low {
+  border-color: var(--err);
+  background: rgb(242 109 97 / 0.1);
+}
+
+.ps-cell-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.ps-day-num {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ps-bal {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.ps-events {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-ev {
+  font-size: 10px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-ev-in {
+  background: rgb(24 197 132 / 0.18);
+  color: var(--ok);
+}
+
+.ps-ev-out {
+  background: rgb(240 179 65 / 0.2);
+  color: var(--warn);
+}
+
+.ps-more {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* Floating Quick-Add FAB */
+.qa-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 44px;
+  z-index: 82;
+  width: 50px;
+  height: 50px;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #0ea36b);
+  color: #06140e;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 10px 26px rgb(16 185 129 / 0.38);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease;
+}
+
+.qa-fab:hover {
+  transform: scale(1.06);
+}
+
+/* 3-Tap Quick-Entry Sheet */
+.qa-sheet {
+  width: min(500px, 100%);
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 24px 54px rgb(0 0 0 / 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qa-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.qa-tab {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.qa-tab.active.is-exp {
+  background: rgb(242 109 97 / 0.16);
+  border-color: var(--err);
+  color: var(--err);
+}
+
+.qa-tab.active.is-inc {
+  background: rgb(24 197 132 / 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.qa-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qa-chip {
+  flex: 1 0 auto;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qa-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.qa-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.qa-amount-input {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.qa-rule-hint {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.qa-actions {
+  justify-content: flex-end;
+}
+
+/* Android / Mobile Fast Companion Bottom Dock */
+.android-dock {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 85;
+  height: 58px;
+  padding: 4px 6px env(safe-area-inset-bottom, 4px);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 -6px 20px rgb(0 0 0 / 0.3);
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+}
+
+.ad-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 48px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-decoration: none;
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.ad-btn small {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.ad-btn.ad-primary {
+  background: var(--accent);
+  color: #06140e;
+  font-weight: 700;
+}
+
+.ad-btn.ad-primary small {
+  color: #06140e;
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .android-dock {
+    display: grid;
+  }
+  .mc-statusbar,
+  .qa-fab {
+    display: none;
+  }
+  .shell {
+    padding-bottom: 84px;
+  }
+  .ps-grid {
+    gap: 3px;
+  }
+  .ps-cell {
+    min-height: 62px;
+    padding: 4px;
+  }
+  .ps-bal {
+    display: none;
+  }
+  .qa-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 920px) {
   .appbar {
     flex-wrap: wrap;

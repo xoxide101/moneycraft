@@ -6,8 +6,30 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f1115",
-  "theme_color": "#0f1115",
+  "background_color": "#0c141f",
+  "theme_color": "#0c141f",
+  "shortcuts": [
+    {
+      "name": "Quick Spend / Register",
+      "short_name": "Quick Spend",
+      "url": "./#/transactions?new=1"
+    },
+    {
+      "name": "Financial Calendar & Goals",
+      "short_name": "Calendar",
+      "url": "./#/planning"
+    },
+    {
+      "name": "Scan Receipt",
+      "short_name": "Scan",
+      "url": "./#/scan"
+    },
+    {
+      "name": "Reports & Trial Balance",
+      "short_name": "Reports",
+      "url": "./#/reports"
+    }
+  ],
   "icons": [
     {
       "src": "./assets/icon-192.png",

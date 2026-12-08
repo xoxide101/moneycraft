@@ -31,6 +31,7 @@ import { createCommandBar } from './commandbar.js';
 import { initChrome } from './qat.js';
 import { initRailChrome, paintRail } from './rail.js';
 import { initDesktopChrome, refreshStatusBar } from './desktop.js';
+import { initQuickAdd } from './quickadd.js';
 
 const routes = {
   dashboard,
@@ -93,6 +94,7 @@ ctx.openCommand = () => commandBar.open();
 initChrome({ ctx, openCommand: ctx.openCommand });
 initRailChrome();
 initDesktopChrome({ ctx, openCommand: ctx.openCommand });
+initQuickAdd({ ctx });
 
 function routeName() {
   const name = (location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0];
