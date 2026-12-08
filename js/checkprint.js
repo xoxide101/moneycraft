@@ -71,6 +71,9 @@ export function openPrintableCheck(tx, { accountName = 'Checking', companyName =
       },
     });
     document.body.append(checkModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && checkModal && !checkModal.hidden) checkModal.hidden = true;
+    });
   }
 
   const sheet = el(

@@ -3537,15 +3537,15 @@ body.rail-collapsed .money-rail {
 /* Checkbook Rapid-Entry Line */
 .rapid-row {
   display: grid;
-  grid-template-columns: 128px 140px minmax(140px, 1.3fr) 150px 104px 104px auto;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   gap: 7px;
   align-items: center;
 }
 
-@media (max-width: 1040px) {
-  .rapid-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.rapid-row input,
+.rapid-row select {
+  min-width: 0;
+  width: 100%;
 }
 
 /* Printable Bank Check Voucher */
