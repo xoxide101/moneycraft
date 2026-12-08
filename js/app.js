@@ -30,6 +30,7 @@ import { initPwa } from './pwa.js';
 import { createCommandBar } from './commandbar.js';
 import { initChrome } from './qat.js';
 import { initRailChrome, paintRail } from './rail.js';
+import { initDesktopChrome, refreshStatusBar } from './desktop.js';
 
 const routes = {
   dashboard,
@@ -91,6 +92,7 @@ const commandBar = createCommandBar({ refresh: () => paint() });
 ctx.openCommand = () => commandBar.open();
 initChrome({ ctx, openCommand: ctx.openCommand });
 initRailChrome();
+initDesktopChrome({ ctx, openCommand: ctx.openCommand });
 
 function routeName() {
   const name = (location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0];
@@ -118,6 +120,7 @@ async function paint() {
       ctx,
     });
     paintRail(els.rail, { route, ctx });
+    refreshStatusBar(sectionName(route));
 
     clear(els.view);
     delete document.body.dataset.till;

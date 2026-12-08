@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="./assets/icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <!-- Relative paths: the same folder works at /, /moneycraft/ or any static host. -->
-    <link rel="stylesheet" href="./app.css?v=48" />
+    <link rel="stylesheet" href="./app.css?v=49" />
   </head>
   <body>
     <a class="skip-link" href="#view">Skip to content</a>
@@ -72,6 +72,8 @@
           </div>
         </div>
       </header>
+
+      <div class="mc-menubar no-print" id="mc-menubar" aria-label="Application menu bar"></div>
 
       <nav class="ribbon" id="ribbon" aria-label="Ribbon">
         <div class="ribbon-tabs" id="ribbon-tabs"></div>
@@ -156,6 +158,7 @@
         });
       }
     </script>
-    <script type="module" src="./js/app.js?v=48"></script>
+    <div class="mc-statusbar no-print" id="mc-statusbar" aria-label="Status bar"></div>
+    <script type="module" src="./js/app.js?v=49"></script>
   </body>
 </html>
