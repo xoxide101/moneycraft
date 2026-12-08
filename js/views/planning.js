@@ -783,7 +783,7 @@ function goalsCard(ctx) {
             );
           }),
         )
-      : emptyMessage('No savings goals yet', 'Add an Emergency Fund, Vacation, or Equipment goal to track monthly progress.'),
+      : emptyMessage('No savings goals yet.', '+ Create first goal', openGoalForm),
   );
 }
 
@@ -871,7 +871,7 @@ function monarchRulesCard(ctx) {
             }, '✕'),
           ]),
         )
-      : emptyMessage('No rules yet', 'Create a rule like "Coffee" → "Meals & Entertainment" to auto-categorise transactions.'),
+      : el('p', { class: 'muted' }, 'No rules yet. Add a keyword like "Coffee" → "Meals" above to auto-categorise transactions.'),
   );
 }
 
