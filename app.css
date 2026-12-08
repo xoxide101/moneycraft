@@ -2365,9 +2365,20 @@ body.mc-touch .btn {
   padding: 10px 16px;
 }
 
-body.mc-touch input,
+body.mc-touch .appbar {
+  flex-wrap: wrap;
+}
+
+body.mc-touch input:not([type='checkbox']):not([type='radio']):not([type='range']),
 body.mc-touch select {
   min-height: 44px;
+}
+
+body.mc-touch input[type='checkbox'],
+body.mc-touch input[type='radio'] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
 }
 
 /* ----------------------------------------------------- Light Office Theme */
