@@ -184,7 +184,8 @@ function buildMenuBar(host, { ctx, openCommand }) {
     {
       label: 'Transactions',
       items: [
-        ['Quick Entry (Expense / Income)', 'Alt+A', () => openQuickAdd('expense')],
+        ['Quick Entry & Trial', 'Alt+A', () => openQuickAdd('expense')],
+        ['Transfer Funds (Between Accounts)', '', () => openQuickAdd('transfer')],
         ['Checkbook Register', 'Alt+2', () => ctx.navigate('transactions')],
         ['Record New Transaction', '', () => ctx.navigate('transactions?new=1')],
         ['Calendar, Goals & What-If', '', () => ctx.navigate('planning')],

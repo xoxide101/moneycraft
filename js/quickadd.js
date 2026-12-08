@@ -6,7 +6,7 @@ import { el, fmtMoney, parseMoney, todayISO, uid } from './lib.js';
 import * as state from './state.js';
 import { scheduleSync } from './sync.js';
 import { matchRuleForPayee } from './rules.js';
-import { trialTransaction } from './trial.js';
+import { trialTransaction, trialTransfer } from './trial.js';
 
 let drawer = null;
 let ctxRef = null;
@@ -15,6 +15,7 @@ let draft = {
   amount: '',
   payee: '',
   accountId: '',
+  toAccountId: '',
   categoryId: '',
   date: todayISO(),
   notes: '',
@@ -24,11 +25,14 @@ let draft = {
 
 function resetDraft() {
   const accounts = (state.data.accounts || []).filter((a) => !a.deleted && !a.archived);
+  const fromId = accounts.find((a) => a.type === 'checking')?.id || accounts[0]?.id || '';
+  const toId = accounts.find((a) => a.id !== fromId)?.id || '';
   draft = {
     kind: 'expense',
     amount: '',
     payee: '',
-    accountId: accounts.find((a) => a.type === 'checking')?.id || accounts[0]?.id || '',
+    accountId: fromId,
+    toAccountId: toId,
     categoryId: '',
     date: todayISO(),
     notes: '',
@@ -39,7 +43,7 @@ function resetDraft() {
 
 export function openQuickAdd(presetKind = 'expense') {
   resetDraft();
-  draft.kind = presetKind === 'income' ? 'income' : 'expense';
+  draft.kind = ['income', 'transfer'].includes(presetKind) ? presetKind : 'expense';
   renderDrawer();
   if (drawer) {
     drawer.hidden = false;
@@ -53,7 +57,10 @@ export function closeQuickAdd() {
 
 async function saveQuickAdd(errEl) {
   const cents = Math.abs(parseMoney(draft.amount) || 0);
-  const check = trialTransaction({ ...draft, cents }, state.data);
+  const check =
+    draft.kind === 'transfer'
+      ? trialTransfer({ ...draft, cents }, state.data)
+      : trialTransaction({ ...draft, cents }, state.data);
   if (!check.ok) {
     draft.trialResult = check;
     errEl.textContent = check.errors[0];
@@ -61,8 +68,54 @@ async function saveQuickAdd(errEl) {
     renderDrawer();
     return;
   }
-  const signed = draft.kind === 'income' ? cents : -cents;
   const now = new Date().toISOString();
+  if (draft.kind === 'transfer') {
+    const transferId = uid();
+    const fromLabel = state.accountLabel(draft.accountId);
+    const toLabel = state.accountLabel(draft.toAccountId);
+    await state.commitMany([
+      {
+        entity: 'transaction',
+        type: 'create',
+        row: {
+          id: uid(),
+          accountId: draft.accountId,
+          categoryId: null,
+          date: draft.date || todayISO(),
+          payee: `Transfer to ${toLabel}`,
+          amount: -cents,
+          transferId,
+          notes: draft.notes.trim(),
+          cleared: false,
+          rev: 0,
+          createdAt: now,
+        },
+      },
+      {
+        entity: 'transaction',
+        type: 'create',
+        row: {
+          id: uid(),
+          accountId: draft.toAccountId,
+          categoryId: null,
+          date: draft.date || todayISO(),
+          payee: `Transfer from ${fromLabel}`,
+          amount: cents,
+          transferId,
+          notes: draft.notes.trim(),
+          cleared: false,
+          rev: 0,
+          createdAt: now,
+        },
+      },
+    ]);
+    scheduleSync();
+    closeQuickAdd();
+    await ctxRef?.refresh?.();
+    return;
+  }
+
+  const signed = draft.kind === 'income' ? cents : -cents;
   await state.commit(
     'transaction',
     {
@@ -178,7 +231,7 @@ function renderDrawer() {
     ),
     el(
       'div',
-      { class: 'qa-tabs' },
+      { class: 'qa-tabs qa-tabs-3' },
       el(
         'button',
         {
@@ -187,6 +240,7 @@ function renderDrawer() {
           onclick: () => {
             draft.kind = 'expense';
             draft.categoryId = '';
+            draft.trialResult = null;
             renderDrawer();
           },
         },
@@ -200,10 +254,25 @@ function renderDrawer() {
           onclick: () => {
             draft.kind = 'income';
             draft.categoryId = '';
+            draft.trialResult = null;
             renderDrawer();
           },
         },
         '+ Income',
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          class: `qa-tab${draft.kind === 'transfer' ? ' active is-trf' : ''}`,
+          onclick: () => {
+            draft.kind = 'transfer';
+            draft.categoryId = '';
+            draft.trialResult = null;
+            renderDrawer();
+          },
+        },
+        '⇄ Transfer',
       ),
     ),
     errEl,
@@ -212,11 +281,28 @@ function renderDrawer() {
       'div',
       { class: 'qa-grid' },
       el('label', { class: 'field' }, el('span', {}, 'Amount'), amountInput),
-      el('label', { class: 'field' }, el('span', {}, 'Payee / Merchant'), payeeInput),
+      draft.kind === 'transfer'
+        ? el(
+            'label',
+            { class: 'field' },
+            el('span', {}, 'To Account'),
+            el(
+              'select',
+              {
+                onchange: (e) => {
+                  draft.toAccountId = e.target.value;
+                },
+              },
+              ...accounts.map((a) =>
+                el('option', { value: a.id, selected: a.id === draft.toAccountId }, a.name),
+              ),
+            ),
+          )
+        : el('label', { class: 'field' }, el('span', {}, 'Payee / Merchant'), payeeInput),
       el(
         'label',
         { class: 'field' },
-        el('span', {}, 'Account'),
+        el('span', {}, draft.kind === 'transfer' ? 'From Account' : 'Account'),
         el(
           'select',
           {
@@ -229,19 +315,34 @@ function renderDrawer() {
           ),
         ),
       ),
-      el('label', { class: 'field' }, el('span', {}, 'Category'), catSelect),
-      el(
-        'label',
-        { class: 'field' },
-        el('span', {}, 'Date'),
-        el('input', {
-          type: 'date',
-          value: draft.date,
-          onchange: (e) => {
-            draft.date = e.target.value || todayISO();
-          },
-        }),
-      ),
+      draft.kind === 'transfer'
+        ? el(
+            'label',
+            { class: 'field' },
+            el('span', {}, 'Date'),
+            el('input', {
+              type: 'date',
+              value: draft.date,
+              onchange: (e) => {
+                draft.date = e.target.value || todayISO();
+              },
+            }),
+          )
+        : el('label', { class: 'field' }, el('span', {}, 'Category'), catSelect),
+      draft.kind === 'transfer'
+        ? null
+        : el(
+            'label',
+            { class: 'field' },
+            el('span', {}, 'Date'),
+            el('input', {
+              type: 'date',
+              value: draft.date,
+              onchange: (e) => {
+                draft.date = e.target.value || todayISO();
+              },
+            }),
+          ),
       el(
         'label',
         { class: 'field' },
@@ -269,7 +370,10 @@ function renderDrawer() {
           title: 'Validate double-entry Dr/Cr, account balance, and budget impact before committing',
           onclick: () => {
             const cents = Math.abs(parseMoney(draft.amount) || 0);
-            draft.trialResult = trialTransaction({ ...draft, cents }, state.data);
+            draft.trialResult =
+              draft.kind === 'transfer'
+                ? trialTransfer({ ...draft, cents }, state.data)
+                : trialTransaction({ ...draft, cents }, state.data);
             renderDrawer();
           },
         },
@@ -281,9 +385,11 @@ function renderDrawer() {
         { type: 'submit', class: 'btn primary' },
         draft.trialResult?.ok
           ? '✓ Commit & Post'
-          : draft.kind === 'income'
-            ? 'Save Income'
-            : 'Save Expense',
+          : draft.kind === 'transfer'
+            ? 'Post Transfer'
+            : draft.kind === 'income'
+              ? 'Save Income'
+              : 'Save Expense',
       ),
     ),
   );
@@ -307,24 +413,41 @@ function renderTrialBox(res) {
       { class: 'qa-trial-grid' },
       el('div', {}, el('span', { class: 'muted' }, 'Debit (Dr): '), el('strong', {}, res.journal.debit)),
       el('div', {}, el('span', { class: 'muted' }, 'Credit (Cr): '), el('strong', {}, res.journal.credit)),
-      el(
-        'div',
-        {},
-        el('span', { class: 'muted' }, `${res.accountName}: `),
-        el('strong', { class: 'num' }, `${fmtMoney(res.beforeBalance, c)} → ${fmtMoney(res.afterBalance, c)}`),
-      ),
-      res.budgetImpact
-        ? el(
-            'div',
-            {},
-            el('span', { class: 'muted' }, `Budget (${res.budgetImpact.categoryName}): `),
+      ...(res.isTransfer
+        ? [
             el(
-              'strong',
-              { class: `num ${res.budgetImpact.nextRemaining < 0 ? 'amount-neg' : 'amount-pos'}` },
-              `${fmtMoney(res.budgetImpact.afterSpent, c)} / ${fmtMoney(res.budgetImpact.limit, c)}`,
+              'div',
+              {},
+              el('span', { class: 'muted' }, `${res.fromName}: `),
+              el('strong', { class: 'num' }, `${fmtMoney(res.fromBefore, c)} → ${fmtMoney(res.fromAfter, c)}`),
             ),
-          )
-        : null,
+            el(
+              'div',
+              {},
+              el('span', { class: 'muted' }, `${res.toName}: `),
+              el('strong', { class: 'num' }, `${fmtMoney(res.toBefore, c)} → ${fmtMoney(res.toAfter, c)}`),
+            ),
+          ]
+        : [
+            el(
+              'div',
+              {},
+              el('span', { class: 'muted' }, `${res.accountName}: `),
+              el('strong', { class: 'num' }, `${fmtMoney(res.beforeBalance, c)} → ${fmtMoney(res.afterBalance, c)}`),
+            ),
+            res.budgetImpact
+              ? el(
+                  'div',
+                  {},
+                  el('span', { class: 'muted' }, `Budget (${res.budgetImpact.categoryName}): `),
+                  el(
+                    'strong',
+                    { class: `num ${res.budgetImpact.nextRemaining < 0 ? 'amount-neg' : 'amount-pos'}` },
+                    `${fmtMoney(res.budgetImpact.afterSpent, c)} / ${fmtMoney(res.budgetImpact.limit, c)}`,
+                  ),
+                )
+              : null,
+          ]),
     ),
     ...res.errors.map((e) => el('div', { class: 'qa-trial-msg is-err' }, `✕ ${e}`)),
     ...res.warnings.map((w) => el('div', { class: 'qa-trial-msg is-warn' }, `⚠ ${w}`)),

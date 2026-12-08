@@ -31,6 +31,7 @@ import {
 } from '../home.js';
 import { accountTypeClassLabel, accountTypeLabel, isDebtType } from '../accountTypes.js';
 import { planDisplayStatus, planSummary } from '../planning.js';
+import { buildFinancialInsights } from '../insights.js';
 import { TEST_DATA_URL, importTestData } from '../testdata.js';
 import { accountFields, accountProblem, accountRow } from '../accountForm.js';
 import {
@@ -116,6 +117,7 @@ export function render(root, ctx) {
     ),
   );
   root.append(mintHeroStrip(ctx));
+  root.append(insightsCard(ctx));
   root.append(peachtreeNavCenter(ctx));
   root.append(
     el(
@@ -215,6 +217,27 @@ function mintHeroStrip(ctx) {
         ? `${plans.overdueCount} overdue · ${plans.next30Count} upcoming`
         : `${plans.next30Count} planned bill${plans.next30Count === 1 ? '' : 's'}`,
       () => ctx.navigate('planning'),
+    ),
+  );
+}
+
+function insightsCard(ctx) {
+  const items = buildFinancialInsights(state.data);
+  if (!items.length) return null;
+  return card(
+    'Smart Financial Insights (Mint & Monarch Pulse)',
+    el(
+      'div',
+      { class: 'insights-grid' },
+      ...items.map((item) =>
+        el(
+          'div',
+          { class: `insight-item insight-${item.tone}` },
+          el('div', { class: 'insight-head' }, el('span', {}, item.icon), el('strong', {}, item.title)),
+          el('p', { class: 'muted insight-detail' }, item.detail),
+          button(item.cta, () => ctx.navigate(item.route), 'ghost'),
+        ),
+      ),
     ),
   );
 }

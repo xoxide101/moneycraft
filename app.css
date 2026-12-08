@@ -3697,6 +3697,60 @@ body.rail-collapsed .money-rail {
   gap: 6px;
 }
 
+.qa-tabs-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.qa-tab.active.is-trf {
+  background: rgb(59 130 246 / 0.16);
+  border-color: var(--money-blue, #3b82f6);
+  color: var(--money-blue, #3b82f6);
+}
+
+/* Mint & Monarch Financial Insights */
+.insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.insight-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 9px;
+  background: var(--panel-2);
+}
+
+.insight-warn {
+  border-left-color: var(--warn);
+}
+
+.insight-danger {
+  border-left-color: var(--err);
+}
+
+.insight-info {
+  border-left-color: var(--money-blue, #3b82f6);
+}
+
+.insight-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.insight-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .qa-tab {
   padding: 9px 12px;
   border: 1px solid var(--line);

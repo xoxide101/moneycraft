@@ -7,6 +7,66 @@ import { dateProblem, daysBetween, fmtDate, fmtMoney, monthKey, todayISO } from 
 import * as model from './model.js';
 import { accountTypeCode } from './accountTypes.js';
 
+export function trialTransfer(draft, data = {}) {
+  const errors = [];
+  const warnings = [];
+  const cents = Math.abs(Math.round(Number(draft.cents) || 0));
+  const date = String(draft.date || todayISO()).slice(0, 10);
+
+  if (!cents) errors.push('Transfer amount must be greater than $0.00.');
+  const dateErr = dateProblem(date, { field: 'Date' });
+  if (dateErr) errors.push(dateErr);
+
+  const accounts = (data.accounts || []).filter((a) => !a.deleted);
+  const fromAcc = accounts.find((a) => a.id === draft.accountId) || null;
+  const toAcc = accounts.find((a) => a.id === draft.toAccountId) || null;
+  if (!fromAcc) errors.push('Choose a source (From) account.');
+  if (!toAcc) errors.push('Choose a destination (To) account.');
+  if (fromAcc && toAcc && fromAcc.id === toAcc.id) {
+    errors.push('From and To accounts must be different.');
+  }
+
+  const currency = fromAcc?.currency || accounts[0]?.currency || 'USD';
+  const fromBefore = fromAcc ? model.accountBalance(fromAcc, data.transactions || []) : 0;
+  const fromAfter = fromBefore - cents;
+  const toBefore = toAcc ? model.accountBalance(toAcc, data.transactions || []) : 0;
+  const toAfter = toBefore + cents;
+
+  if (fromAcc) {
+    if (fromAcc.reconciledThrough && date <= String(fromAcc.reconciledThrough).slice(0, 10)) {
+      errors.push(`${fromAcc.name} is reconciled through ${fmtDate(fromAcc.reconciledThrough)}.`);
+    }
+    const overdraft = model.accountFundsError(fromAcc, data.transactions || [], -cents, currency);
+    if (overdraft) errors.push(overdraft);
+  }
+  if (toAcc && toAcc.reconciledThrough && date <= String(toAcc.reconciledThrough).slice(0, 10)) {
+    errors.push(`${toAcc.name} is reconciled through ${fmtDate(toAcc.reconciledThrough)}.`);
+  }
+
+  const fromCode = fromAcc?.code || accountTypeCode(fromAcc?.type) || '1000';
+  const toCode = toAcc?.code || accountTypeCode(toAcc?.type) || '1000';
+
+  return {
+    ok: errors.length === 0,
+    isTransfer: true,
+    currency,
+    cents,
+    fromName: fromAcc?.name || '—',
+    toName: toAcc?.name || '—',
+    fromBefore,
+    fromAfter,
+    toBefore,
+    toAfter,
+    journal: {
+      debit: `${toCode} ${toAcc?.name || 'To Account'}`,
+      credit: `${fromCode} ${fromAcc?.name || 'From Account'}`,
+      amount: cents,
+    },
+    errors,
+    warnings,
+  };
+}
+
 export function trialTransaction(draft, data = {}) {
   const errors = [];
   const warnings = [];

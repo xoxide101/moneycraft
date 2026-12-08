@@ -10,9 +10,10 @@ import * as model from '../../js/model.js';
 import * as accounting from '../../js/accounting.js';
 import { splitEvenly, splitProblem, splitTotal } from '../../js/splits.js';
 import { auditBooksIntegrity, buildDoubleEntryTrialBalance } from '../../js/doubleEntry.js';
-import { trialTransaction } from '../../js/trial.js';
+import { trialTransaction, trialTransfer } from '../../js/trial.js';
 import { amountToWords } from '../../js/checkprint.js';
 import { detectSubscriptions } from '../../js/subscriptions.js';
+import { buildFinancialInsights } from '../../js/insights.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '../..');
@@ -190,6 +191,30 @@ proof('10. Subscription detector identifies repeating monthly charge and price h
   assert.equal(res.items[0].confirmed, true);
   assert.equal(res.items[0].frequency, 'monthly');
   assert.equal(res.items[0].priceDelta, 1000);
+});
+
+proof('11. Transfer Trial validator conserves total cash across accounts and blocks same-account transfer', () => {
+  const book = {
+    accounts: [
+      { id: 'a1', name: 'Checking', type: 'checking', openingBalance: 50000, overdraftLimit: 0 },
+      { id: 'a2', name: 'Savings', type: 'savings', openingBalance: 10000, overdraftLimit: 0 },
+    ],
+    transactions: [],
+  };
+  const ok = trialTransfer({ accountId: 'a1', toAccountId: 'a2', cents: 15000, date: '2026-06-15' }, book);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.fromBefore + ok.toBefore, ok.fromAfter + ok.toAfter);
+  assert.equal(ok.fromAfter, 35000);
+  assert.equal(ok.toAfter, 25000);
+
+  const same = trialTransfer({ accountId: 'a1', toAccountId: 'a1', cents: 5000, date: '2026-06-15' }, book);
+  assert.equal(same.ok, false);
+});
+
+proof('12. Financial Insights engine surfaces actionable alerts on sample company data', () => {
+  const items = buildFinancialInsights(testData.data);
+  assert.equal(items.length >= 1, true);
+  assert.equal(Boolean(items[0].title && items[0].route), true);
 });
 
 console.log(`\nALL ${passed} ACCOUNTING PROOFS PASSED`);

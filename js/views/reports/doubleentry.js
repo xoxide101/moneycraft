@@ -74,13 +74,20 @@ export function doubleEntryCards(root, currency, range) {
         ? table(
             ['Code', 'GL Account', 'Class', 'Debit (Dr)', 'Credit (Cr)'],
             [
-              ...tb.rows.map((r) => [
-                el('span', { class: 'muted num' }, r.code),
-                r.name,
-                chip(r.classification[0].toUpperCase() + r.classification.slice(1)),
-                el('span', { class: 'num' }, r.debitBalance ? fmtMoney(r.debitBalance, currency) : '—'),
-                el('span', { class: 'num' }, r.creditBalance ? fmtMoney(r.creditBalance, currency) : '—'),
-              ]),
+              ...tb.rows.map((r) => {
+                const drillHref = r.key.startsWith('acc:')
+                  ? `#/account?account=${r.key.slice(4)}`
+                  : r.key.startsWith('cat:')
+                    ? `#/search?q=${encodeURIComponent(`category:"${r.name}"`)}`
+                    : null;
+                return [
+                  el('span', { class: 'muted num' }, r.code),
+                  drillHref ? el('a', { href: drillHref, title: 'Drill down to GL ledger entries' }, r.name) : r.name,
+                  chip(r.classification[0].toUpperCase() + r.classification.slice(1)),
+                  el('span', { class: 'num' }, r.debitBalance ? fmtMoney(r.debitBalance, currency) : '—'),
+                  el('span', { class: 'num' }, r.creditBalance ? fmtMoney(r.creditBalance, currency) : '—'),
+                ];
+              }),
               [
                 '',
                 el('strong', {}, 'TOTAL TRIAL BALANCE'),
