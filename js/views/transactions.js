@@ -20,6 +20,8 @@ import * as reconcile from '../reconcile.js';
 import { paymentTransactionIds } from '../payments.js';
 import * as splits from '../splits.js';
 import { compileQuery, transactionRecord } from '../search.js';
+import { openPrintableCheck } from '../checkprint.js';
+import { trialTransaction } from '../trial.js';
 
 const ui = {
   month: '',
@@ -57,6 +59,95 @@ const searchLookups = {
   projectName: (id) => state.byId(state.data.projects, id)?.name || '',
 };
 
+const rapid = {
+  date: todayISO(),
+  accountId: '',
+  payee: '',
+  categoryId: '',
+  outflow: '',
+  inflow: '',
+  error: '',
+};
+
+function rapidCheckbookBar(ctx, currency) {
+  const accounts = state.data.accounts.filter((a) => !a.deleted && !a.archived);
+  if (!rapid.accountId || !accounts.some((a) => a.id === rapid.accountId)) {
+    rapid.accountId = ui.accountId || accounts.find((a) => a.type === 'checking')?.id || accounts[0]?.id || '';
+  }
+  const categories = [...state.data.categories]
+    .filter((c) => !c.deleted)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  const postRapid = async () => {
+    const outCents = Math.abs(parseMoney(rapid.outflow) || 0);
+    const inCents = Math.abs(parseMoney(rapid.inflow) || 0);
+    if (!outCents && !inCents) {
+      rapid.error = 'Enter an Outflow or Inflow amount.';
+      ctx.refresh();
+      return;
+    }
+    const kind = inCents > 0 && !outCents ? 'income' : 'expense';
+    const cents = kind === 'income' ? inCents : outCents;
+    const check = trialTransaction(
+      { kind, cents, accountId: rapid.accountId, categoryId: rapid.categoryId, date: rapid.date, payee: rapid.payee },
+      state.data,
+    );
+    if (!check.ok) {
+      rapid.error = check.errors[0];
+      ctx.refresh();
+      return;
+    }
+    await state.commit(
+      'transaction',
+      {
+        id: uid(),
+        accountId: rapid.accountId,
+        categoryId: rapid.categoryId || null,
+        date: rapid.date || todayISO(),
+        payee: rapid.payee.trim() || (kind === 'income' ? 'Deposit' : 'Checkbook Entry'),
+        amount: kind === 'income' ? cents : -cents,
+        notes: '',
+        cleared: false,
+        rev: 0,
+        createdAt: new Date().toISOString(),
+      },
+      'create',
+    );
+    rapid.payee = '';
+    rapid.outflow = '';
+    rapid.inflow = '';
+    rapid.error = '';
+    scheduleSync();
+    ctx.refresh();
+  };
+
+  return card(
+    '⚡ Checkbook Rapid-Entry Line (MS Money / Peachtree — press Enter to post)',
+    rapid.error ? banner(rapid.error, 'danger') : null,
+    el(
+      'form',
+      {
+        class: 'rapid-row',
+        onsubmit: (e) => {
+          e.preventDefault();
+          void postRapid();
+        },
+      },
+      el('input', { type: 'date', value: rapid.date, title: 'Date', onchange: (e) => (rapid.date = e.target.value || todayISO()) }),
+      select(accounts.map((a) => ({ value: a.id, label: a.name })), rapid.accountId, (v) => (rapid.accountId = v)),
+      el('input', { type: 'text', placeholder: 'Payee / Merchant', value: rapid.payee, oninput: (e) => (rapid.payee = e.target.value) }),
+      select(
+        [{ value: '', label: 'Category…' }, ...categories.map((c) => ({ value: c.id, label: c.name }))],
+        rapid.categoryId,
+        (v) => (rapid.categoryId = v),
+      ),
+      el('input', { type: 'text', inputmode: 'decimal', class: 'num', placeholder: 'Outflow (-)', value: rapid.outflow, oninput: (e) => (rapid.outflow = e.target.value) }),
+      el('input', { type: 'text', inputmode: 'decimal', class: 'num', placeholder: 'Inflow (+)', value: rapid.inflow, oninput: (e) => (rapid.inflow = e.target.value) }),
+      el('button', { type: 'submit', class: 'btn primary' }, 'Post'),
+    ),
+  );
+}
+
 export function render(root, ctx) {
   const { data } = state;
   const currency = data.accounts[0]?.currency || 'USD';
@@ -74,6 +165,10 @@ export function render(root, ctx) {
     return;
   }
 
+  const latestExpense = data.transactions
+    .filter((tx) => !tx.deleted && !tx.transferId && Number(tx.amount) < 0)
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+
   root.append(
     pageHead(
       'Register',
@@ -81,9 +176,22 @@ export function render(root, ctx) {
         if (ui.formOpen) closeForm(ctx);
         else openForm(ctx, null);
       }, 'primary'),
+      latestExpense
+        ? button(
+            '🖨 Print Check',
+            () =>
+              openPrintableCheck(latestExpense, {
+                accountName: state.accountLabel(latestExpense.accountId),
+                currency,
+              }),
+            'ghost',
+          )
+        : null,
       button('Export CSV', () => exportCsv(), 'ghost'),
     ),
   );
+
+  root.append(rapidCheckbookBar(ctx, currency));
 
   if (ui.reconcile) root.append(reconcileCard(ctx, currency));
 

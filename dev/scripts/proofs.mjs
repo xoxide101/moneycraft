@@ -11,6 +11,8 @@ import * as accounting from '../../js/accounting.js';
 import { splitEvenly, splitProblem, splitTotal } from '../../js/splits.js';
 import { auditBooksIntegrity, buildDoubleEntryTrialBalance } from '../../js/doubleEntry.js';
 import { trialTransaction } from '../../js/trial.js';
+import { amountToWords } from '../../js/checkprint.js';
+import { detectSubscriptions } from '../../js/subscriptions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '../..');
@@ -170,6 +172,24 @@ proof('8. Pre-commit Trial Transaction validator blocks overdraft/reconciled loc
 
   const overdraftTrial = trialTransaction({ kind: 'expense', cents: 9000, accountId: 'a1', categoryId: 'c1', date: '2026-06-15', payee: 'Too Big' }, book);
   assert.equal(overdraftTrial.ok, false);
+});
+
+proof('9. Printable check amount-in-words legal wording accuracy', () => {
+  assert.equal(amountToWords(220000), 'Two Thousand Two Hundred and 00/100 Dollars');
+  assert.equal(amountToWords(123456), 'One Thousand Two Hundred Thirty-Four and 56/100 Dollars');
+  assert.equal(amountToWords(75), 'Zero and 75/100 Dollars');
+});
+
+proof('10. Subscription detector identifies repeating monthly charge and price hike', () => {
+  const txs = [
+    { id: '1', date: '2026-04-05', payee: 'FiberNet ISP', amount: -7999 },
+    { id: '2', date: '2026-05-05', payee: 'FiberNet ISP', amount: -8999 },
+  ];
+  const res = detectSubscriptions(txs, []);
+  assert.equal(res.items.length, 1);
+  assert.equal(res.items[0].confirmed, true);
+  assert.equal(res.items[0].frequency, 'monthly');
+  assert.equal(res.items[0].priceDelta, 1000);
 });
 
 console.log(`\nALL ${passed} ACCOUNTING PROOFS PASSED`);

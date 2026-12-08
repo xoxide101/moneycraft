@@ -21,6 +21,8 @@ import { managementCards } from './reports/management.js';
 import { netWorthCard } from './reports/networth.js';
 import { taxCard } from './reports/tax.js';
 import { doubleEntryCards } from './reports/doubleentry.js';
+import { sankeyCard } from './reports/sankey.js';
+import { taxPacketCard } from './reports/taxpacket.js';
 
 export function render(root, ctx) {
   const { data } = state;
@@ -39,6 +41,7 @@ export function render(root, ctx) {
 
   // One period control for every report below it.
   root.append(periodCard(ctx));
+  root.append(sankeyCard(pl, currency));
 
   // Detail reports come before the summaries: they answer "what happened on
   // this account, at this reconciliation, in this category, on this cheque".
@@ -52,6 +55,7 @@ export function render(root, ctx) {
 
   summaryCards(root, ctx, currency, range);
   root.append(taxCard(ctx, currency, range));
+  root.append(taxPacketCard(ctx, pl, currency, range));
   managementCards(root, ctx, currency, range);
   netWorthCard(root, ctx, currency);
   doubleEntryCards(root, currency, range);

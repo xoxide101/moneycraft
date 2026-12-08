@@ -21,6 +21,7 @@ import {
 } from '../planning.js';
 import { GOAL_ICONS, contributeGoal, deleteGoal, goalMetrics, loadGoals, upsertGoal } from '../goals.js';
 import { deleteRule, findRuleMatches, loadRules, upsertRule } from '../rules.js';
+import { detectSubscriptions } from '../subscriptions.js';
 
 const ui = {
   draft: null,
@@ -344,6 +345,68 @@ function billPresetsCard(ctx) {
         ),
       ),
     ),
+  );
+}
+
+function subscriptionsDetectorCard(ctx) {
+  const currency = state.data.accounts[0]?.currency || 'USD';
+  const result = detectSubscriptions(state.data.transactions || [], state.data.plans || []);
+
+  const trackSub = async (item) => {
+    await state.commit(
+      'plan',
+      {
+        id: uid(),
+        name: item.payee,
+        payee: item.payee,
+        categoryId: item.categoryId || null,
+        accountId: item.accountId || state.data.accounts[0]?.id || '',
+        amount: item.amount,
+        taxCents: 0,
+        dueDate: todayISO(),
+        frequency: item.frequency === 'biweekly' ? 'monthly' : item.frequency,
+        status: 'planned',
+        lastPaidOn: item.latestDate || null,
+        notes: 'Detected from register history',
+        rev: 0,
+        createdAt: new Date().toISOString(),
+      },
+      'create',
+    );
+    ui.notice = `Added "${item.payee}" to your tracked Planned Bills.`;
+    scheduleSync();
+    ctx.refresh();
+  };
+
+  return card(
+    `Detected Subscriptions & Recurring Charges${result.items.length ? ` · ${fmtMoney(result.monthlyTotal, currency)}/mo` : ''}`,
+    el(
+      'p',
+      { class: 'muted' },
+      result.items.length
+        ? `Mint / Rocket Money style scan found ${result.items.length} repeating or subscription charge${result.items.length === 1 ? '' : 's'} (~${fmtMoney(result.annualTotal, currency)}/year).`
+        : 'Scans your register history automatically for repeating monthly/weekly/quarterly charges and price increases.',
+    ),
+    result.items.length
+      ? table(
+          ['Merchant', 'Cadence', 'Latest', 'Est. / Mo', 'Status', ''],
+          result.items.map((item) => [
+            el('div', {}, el('strong', {}, item.payee), el('div', { class: 'muted' }, `Last seen ${fmtDate(item.latestDate)} (${item.count}×)`)),
+            item.frequency,
+            el('span', { class: 'num' }, fmtMoney(item.amount, currency)),
+            el('strong', { class: 'num' }, fmtMoney(item.monthlyEst, currency)),
+            el(
+              'div',
+              { class: 'row-actions' },
+              chip(item.confirmed ? 'Repeating' : 'Likely sub', item.confirmed ? 'info' : 'muted'),
+              item.priceDelta > 0 ? chip(`⬆ +${fmtMoney(item.priceDelta, currency)}`, 'danger') : null,
+            ),
+            item.tracked
+              ? chip('Tracked', 'ok')
+              : button('+ Track Bill', () => void trackSub(item), 'ghost'),
+          ]),
+        )
+      : el('p', { class: 'muted' }, 'No repeating charges detected yet.'),
   );
 }
 
@@ -1032,6 +1095,7 @@ export function render(root, ctx) {
   );
   if (ui.draft) root.append(formCard(ctx));
   root.append(billPresetsCard(ctx));
+  root.append(subscriptionsDetectorCard(ctx));
   root.append(plannedCard(ctx));
   root.append(pocketSmithCalendarCard(ctx));
   root.append(goalsCard(ctx));
