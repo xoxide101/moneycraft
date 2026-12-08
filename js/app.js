@@ -201,8 +201,24 @@ function paintStatus(status) {
     els.pillSub.textContent = '';
   }
 
-  if (els.banner) els.banner.hidden = !(status.state === 'local' && status.mode === 'auto');
+  if (els.banner) {
+    const dismissedBanner = localStorage.getItem('moneycraft.hideLocalBanner') === '1';
+    els.banner.hidden = dismissedBanner || !(status.state === 'local' && status.mode === 'auto');
+  }
+  if (els.pill) {
+    els.pill.title = `${els.pillText.textContent}${els.pillSub.textContent ? ` — ${els.pillSub.textContent}` : ''} (Click for Connection Settings)`;
+  }
 }
+
+els.pill?.addEventListener('click', () => ctx.navigate('settings'));
+document.getElementById('setup-banner-dismiss')?.addEventListener('click', () => {
+  try {
+    localStorage.setItem('moneycraft.hideLocalBanner', '1');
+  } catch {
+    /* ignore */
+  }
+  if (els.banner) els.banner.hidden = true;
+});
 
 let lastSynced = null;
 
