@@ -30,7 +30,7 @@ import {
   saveHomeConfig,
 } from '../home.js';
 import { accountTypeClassLabel, accountTypeLabel, isDebtType } from '../accountTypes.js';
-import { planSummary } from '../planning.js';
+import { planDisplayStatus, planSummary } from '../planning.js';
 import { TEST_DATA_URL, importTestData } from '../testdata.js';
 import { accountFields, accountProblem, accountRow } from '../accountForm.js';
 import {
@@ -601,27 +601,59 @@ function budgetsCard(ctx) {
 function scheduledCard(ctx) {
   const data = state.data;
   const currency = data.accounts[0]?.currency || 'USD';
-  const dueScheduled = dueRules(data.recurring, todayISO());
-  if (!dueScheduled.length) return null;
+  const today = todayISO();
+
+  const planned = (data.plans || [])
+    .filter((p) => !p.deleted && p.status === 'planned')
+    .map((p) => ({
+      kind: 'Bill',
+      label: p.name,
+      sub: p.payee || p.frequency || '',
+      date: String(p.dueDate || '').slice(0, 10),
+      amount: -Math.abs(Number(p.amount) || 0),
+      status: planDisplayStatus(p),
+      route: 'planning',
+    }));
+
+  const dueScheduled = dueRules(data.recurring || [], today).map((r) => ({
+    kind: 'Scheduled',
+    label: r.payee || 'Recurring entry',
+    sub: r.frequency || '',
+    date: String(r.nextDate || '').slice(0, 10),
+    amount: Number(r.amount) || 0,
+    status: 'due',
+    route: 'recurring',
+  }));
+
+  const combined = [...planned, ...dueScheduled]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 8);
 
   return card(
-    `Scheduled · ${dueScheduled.length} due`,
-    table(
-      ['Payee', 'Amount', 'Due'],
-      dueScheduled.slice(0, 6).map((rule) => [
-        rule.payee || '—',
-        el(
-          'span',
-          { class: `num ${rule.amount > 0 ? 'amount-pos' : ''}` },
-          fmtMoney(rule.amount, currency),
-        ),
-        fmtDate(rule.nextDate),
-      ]),
-    ),
+    `Upcoming Bills & Scheduled Events${combined.length ? ` · ${combined.length}` : ''}`,
+    combined.length
+      ? table(
+          ['Bill / Event', 'Due Date', 'Status', 'Amount'],
+          combined.map((item) => [
+            el('div', {}, el('strong', {}, item.label), item.sub ? el('div', { class: 'muted' }, item.sub) : null),
+            fmtDate(item.date),
+            chip(
+              item.status === 'overdue' ? 'Overdue' : item.status === 'due' ? 'Due now' : 'Upcoming',
+              item.status === 'overdue' ? 'danger' : item.status === 'due' ? 'warn' : 'info',
+            ),
+            el(
+              'span',
+              { class: `num ${item.amount > 0 ? 'amount-pos' : ''}` },
+              fmtMoney(item.amount, currency),
+            ),
+          ]),
+        )
+      : emptyMessage('No upcoming bills scheduled yet.', '+ Add Rent, Car, Phone, Internet…', () => ctx.navigate('planning')),
     el(
       'div',
       { class: 'row-actions' },
-      button('Open schedules', () => ctx.navigate('recurring'), 'primary'),
+      button('Bills & Calendar', () => ctx.navigate('planning'), 'primary'),
+      button('Recurring rules', () => ctx.navigate('recurring'), 'ghost'),
     ),
   );
 }

@@ -285,6 +285,68 @@ async function remove(ctx, plan) {
   ctx.refresh();
 }
 
+const BILL_PRESETS = [
+  { icon: '🏠', name: 'Rent / Mortgage', payee: 'Landlord / Lender', frequency: 'monthly', match: /rent|mortgage|housing/i },
+  { icon: '🚗', name: 'Car Payment', payee: 'Auto Finance', frequency: 'monthly', match: /car|auto|vehicle/i },
+  { icon: '📱', name: 'Phone / Mobile', payee: 'Mobile Carrier', frequency: 'monthly', match: /phone|mobile|telecom|cell/i },
+  { icon: '🌐', name: 'Internet / Fiber', payee: 'ISP Provider', frequency: 'monthly', match: /internet|broadband|utilit/i },
+  { icon: '⚡', name: 'Electric & Utilities', payee: 'Utility Co.', frequency: 'monthly', match: /electric|utilit|power|gas|water/i },
+  { icon: '🛡', name: 'Insurance', payee: 'Insurance Co.', frequency: 'monthly', match: /insur/i },
+  { icon: '📺', name: 'Subscriptions', payee: 'Streaming / SaaS', frequency: 'monthly', match: /subscrip|software|entertain/i },
+  { icon: '💳', name: 'Credit Card Bill', payee: 'Card Issuer', frequency: 'monthly', match: /credit|card|debt|interest/i },
+];
+
+function openPreset(ctx, preset) {
+  const cat = (state.data.categories || []).find(
+    (c) => !c.deleted && c.kind === 'expense' && preset.match.test(String(c.name || '')),
+  );
+  openForm(ctx, {
+    id: uid(),
+    name: preset.name,
+    payee: preset.payee,
+    amount: 0,
+    taxCents: 0,
+    categoryId: cat?.id || '',
+    accountId:
+      state.data.accounts.find((row) => !row.archived && row.type === 'checking')?.id ||
+      state.data.accounts[0]?.id ||
+      '',
+    dueDate: todayISO(),
+    frequency: preset.frequency,
+    notes: '',
+    status: 'planned',
+    lastPaidOn: null,
+    rev: 0,
+  });
+}
+
+function billPresetsCard(ctx) {
+  return card(
+    'Quick-Add Common Bills & Scheduled Events',
+    el(
+      'p',
+      { class: 'muted' },
+      'Click any everyday bill below to pre-fill a recurring schedule (Rent, Car, Phone, Internet, Utilities, Insurance, Subscriptions) — just enter your amount and due date.',
+    ),
+    el(
+      'div',
+      { class: 'bill-presets' },
+      ...BILL_PRESETS.map((preset) =>
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'bill-preset-btn',
+            onclick: () => openPreset(ctx, preset),
+          },
+          el('span', {}, preset.icon),
+          el('span', {}, preset.name),
+        ),
+      ),
+    ),
+  );
+}
+
 function plannedCard(ctx) {
   const today = todayISO();
   const planned = state.data.plans
@@ -969,11 +1031,12 @@ export function render(root, ctx) {
     ),
   );
   if (ui.draft) root.append(formCard(ctx));
+  root.append(billPresetsCard(ctx));
+  root.append(plannedCard(ctx));
   root.append(pocketSmithCalendarCard(ctx));
   root.append(goalsCard(ctx));
   root.append(whatIfAndChartCard(ctx));
   root.append(monarchRulesCard(ctx));
-  root.append(plannedCard(ctx));
   const done = completedCard(ctx);
   if (done) root.append(done);
   root.append(forecastCard());

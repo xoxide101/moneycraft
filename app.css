@@ -3482,6 +3482,35 @@ body.rail-collapsed .money-rail {
   color: var(--muted);
 }
 
+/* Quick-Add Common Bill Presets */
+.bill-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bill-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.bill-preset-btn:hover {
+  border-color: var(--accent);
+  background: rgb(24 197 132 / 0.12);
+  color: var(--accent);
+}
+
 /* Floating Quick-Add FAB */
 .qa-fab {
   position: fixed;
