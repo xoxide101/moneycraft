@@ -4,8 +4,10 @@
 // Every figure comes from model.profitAndLoss, so the page, the CSV and the
 // browser self-test all agree on the arithmetic.
 
-import { csvMoney, download, toCsv } from '../lib.js';
+import { csvMoney, download, fmtMoney, toCsv, todayISO } from '../lib.js';
+import * as accounting from '../accounting.js';
 import * as model from '../model.js';
+import { planSummary } from '../planning.js';
 import * as state from '../state.js';
 import { button, pageHead } from '../ui.js';
 import { currentRange, periodCard } from './reports/controls.js';
@@ -30,6 +32,7 @@ export function render(root, ctx) {
       'Reports',
       button('Print', () => printReport(), 'primary'),
       button('Export P&L CSV', () => exportCsv(pl), 'ghost'),
+      button('Executive Markdown', () => exportExecutiveMarkdown(pl, currency), 'ghost'),
     ),
   );
 
@@ -69,6 +72,47 @@ function exportCsv(pl) {
 }
 
 
+function exportExecutiveMarkdown(pl, currency) {
+  const { data } = state;
+  const trend = accounting.netWorthTrend(data, { months: 12 });
+  const plans = planSummary(data.plans || []);
+  const activeAccounts = (data.accounts || []).filter((a) => !a.deleted && !a.archived);
+  const topExpenses = [...pl.expenses].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 8);
+
+  const lines = [
+    `# Moneycraft Executive Report (${pl.from} → ${pl.to})`,
+    `Generated: ${todayISO()}`,
+    '',
+    '## Profit & Loss Summary',
+    `- **Total Income:** ${fmtMoney(pl.totalIncome, currency)}`,
+    `- **Total Expenses:** ${fmtMoney(pl.totalExpenses, currency)}`,
+    `- **Net Profit / Surplus:** ${pl.net >= 0 ? '+' : ''}${fmtMoney(pl.net, currency)}`,
+    `- **Current Net Worth:** ${fmtMoney(trend.current, currency)} (12-mo change: ${trend.change >= 0 ? '+' : ''}${fmtMoney(trend.change, currency)})`,
+    `- **Upcoming Planned Bills (30 days):** ${fmtMoney(plans.next30, currency)} (${plans.next30Count} items)`,
+    '',
+    '## Account Balances',
+    '| Account | Type | Balance |',
+    '| --- | --- | ---: |',
+    ...activeAccounts.map((acc) => {
+      const bal = model.accountBalance(acc, data.transactions);
+      return `| ${acc.name} | ${acc.type || 'account'} | ${fmtMoney(bal, acc.currency || currency)} |`;
+    }),
+    '',
+    '## Top Expense Categories',
+    '| Category | Amount |',
+    '| --- | ---: |',
+    ...(topExpenses.length
+      ? topExpenses.map((row) => `| ${row.label} | ${fmtMoney(row.amount, currency)} |`)
+      : ['| None recorded | — |']),
+  ];
+
+  download(
+    `moneycraft-executive-${pl.from}-to-${pl.to}.md`,
+    lines.join('\n'),
+    'text/markdown;charset=utf-8',
+  );
+}
+
 function printReport() {
   document.body.dataset.print = 'report';
   const cleanup = () => {
@@ -94,6 +138,17 @@ export function commands(ctx) {
           run: () => {
             const range = currentRange();
             exportCsv(model.profitAndLoss(state.data.transactions, state.data.categories, range));
+          },
+        },
+        {
+          label: 'Executive Markdown',
+          run: () => {
+            const range = currentRange();
+            const currency = state.data.accounts[0]?.currency || 'USD';
+            exportExecutiveMarkdown(
+              model.profitAndLoss(state.data.transactions, state.data.categories, range),
+              currency,
+            );
           },
         },
       ],

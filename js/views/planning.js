@@ -3,11 +3,12 @@
 // spending. Paying a plan writes one ordinary register row, so planning never
 // becomes a second set of books.
 
-import { dateProblem, el, fmtDate, fmtMoney, parseMoney, todayISO, uid } from '../lib.js';
+import { dateProblem, download, el, fmtDate, fmtMoney, parseMoney, todayISO, uid } from '../lib.js';
 import * as state from '../state.js';
 import * as model from '../model.js';
+import { bars } from '../charts.js';
 import { scheduleSync } from '../sync.js';
-import { banner, button, card, chip, emptyMessage, field, input, pageHead, select, table } from '../ui.js';
+import { banner, button, card, chip, emptyMessage, field, input, kpi, pageHead, select, table } from '../ui.js';
 import {
   PLAN_FREQUENCIES,
   annualBudgetRows,
@@ -23,6 +24,9 @@ const ui = {
   draft: null,
   error: '',
   notice: '',
+  whatIfIncomePct: 0,
+  whatIfExpensePct: 0,
+  whatIfOneOff: 0,
 };
 
 function openForm(ctx, plan = null) {
@@ -342,6 +346,195 @@ function completedCard(ctx) {
   );
 }
 
+function estimateMonthlyIncome(data) {
+  const today = todayISO();
+  const [y, m] = today.slice(0, 7).split('-').map(Number);
+  const start = new Date(y, m - 4, 1, 12).toISOString().slice(0, 10);
+  let total = 0;
+  for (const tx of data.transactions || []) {
+    if (tx.deleted || tx.transferId) continue;
+    const d = String(tx.date || '').slice(0, 10);
+    if (d >= start && d <= today && Number(tx.amount) > 0) total += Number(tx.amount);
+  }
+  return Math.round(total / 3);
+}
+
+function liquidCashTotal(data) {
+  let total = 0;
+  for (const acc of data.accounts || []) {
+    if (acc.deleted || acc.archived) continue;
+    if (['checking', 'savings', 'cash', 'wallet'].includes(acc.type) || !acc.type) {
+      total += model.accountBalance(acc, data.transactions);
+    }
+  }
+  return total;
+}
+
+function exportPlanMarkdown(currency) {
+  const summary = planSummary(state.data.plans);
+  const forecast = planForecast(state.data.plans);
+  const avgIncome = estimateMonthlyIncome(state.data);
+  const liquid = liquidCashTotal(state.data);
+  const adjIncome = Math.round(avgIncome * (1 + ui.whatIfIncomePct / 100));
+  const yearPlanned = forecast.reduce((s, r) => s + r.total, 0);
+  const adjPlanned = Math.round(yearPlanned * (1 + ui.whatIfExpensePct / 100));
+  const net12 = adjIncome * 12 - adjPlanned + ui.whatIfOneOff * 100;
+
+  const lines = [
+    `# Moneycraft Cashflow & What-If Plan (${todayISO()})`,
+    '',
+    '## Snapshot',
+    `- **Liquid Cash:** ${fmtMoney(liquid, currency)}`,
+    `- **Avg Monthly Income (last 3 mo):** ${fmtMoney(avgIncome, currency)}`,
+    `- **Overdue Plans:** ${fmtMoney(summary.overdue, currency)} (${summary.overdueCount})`,
+    `- **Due Next 30 Days:** ${fmtMoney(summary.next30, currency)} (${summary.next30Count})`,
+    `- **12-Month Planned Outflows:** ${fmtMoney(yearPlanned, currency)}`,
+    '',
+    '## What-If Scenario',
+    `- **Income Adjustment:** ${ui.whatIfIncomePct >= 0 ? '+' : ''}${ui.whatIfIncomePct}% (${fmtMoney(adjIncome, currency)}/mo)`,
+    `- **Planned Expense Adjustment:** ${ui.whatIfExpensePct >= 0 ? '+' : ''}${ui.whatIfExpensePct}% (${fmtMoney(adjPlanned, currency)}/yr)`,
+    `- **One-Time Windfall / Purchase:** ${fmtMoney(ui.whatIfOneOff * 100, currency)}`,
+    `- **Projected 12-Month Net Change:** ${net12 >= 0 ? '+' : ''}${fmtMoney(net12, currency)}`,
+    `- **Projected Cash in 12 Months:** ${fmtMoney(liquid + net12, currency)}`,
+    '',
+    '## 12-Month Planned Bills Forecast',
+    '| Month | Items | Planned Outflow |',
+    '| --- | ---: | ---: |',
+    ...forecast.map((r) => `| ${r.label} | ${r.count} | ${fmtMoney(r.total, currency)} |`),
+  ];
+  download(`moneycraft-plan-${todayISO()}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+}
+
+function whatIfAndChartCard(ctx) {
+  const currency = state.data.accounts[0]?.currency || 'USD';
+  const forecast = planForecast(state.data.plans);
+  const avgIncome = estimateMonthlyIncome(state.data);
+  const liquid = liquidCashTotal(state.data);
+
+  const adjMonthlyIncome = Math.round(avgIncome * (1 + ui.whatIfIncomePct / 100));
+  const adjForecast = forecast.map((row) => ({
+    ...row,
+    adjTotal: Math.round(row.total * (1 + ui.whatIfExpensePct / 100)),
+  }));
+  const yearPlanned = adjForecast.reduce((sum, row) => sum + row.adjTotal, 0);
+  const avgMonthlyPlanned = Math.round(yearPlanned / 12);
+  const oneOffCents = Math.round(ui.whatIfOneOff * 100);
+  const net12 = adjMonthlyIncome * 12 - yearPlanned + oneOffCents;
+  const endingCash = liquid + net12;
+  const runwayMonths =
+    avgMonthlyPlanned > 0 && liquid > 0 ? Math.min(99, Math.round((liquid / avgMonthlyPlanned) * 10) / 10) : null;
+
+  const chart = bars(
+    adjForecast.map((r) => r.label.slice(0, 3)),
+    [
+      { label: 'Est. Income', color: '#4ecb8b', values: adjForecast.map(() => adjMonthlyIncome) },
+      { label: 'Planned Outflow', color: '#f0b35b', values: adjForecast.map((r) => r.adjTotal) },
+    ],
+    { currency, height: 170 },
+  );
+
+  const sliderControl = (labelText, valueText, attrs) =>
+    el(
+      'label',
+      { class: 'whatif-slider' },
+      el('div', { class: 'whatif-slider-head' }, el('span', {}, labelText), el('strong', { class: 'num' }, valueText)),
+      el('input', { type: 'range', ...attrs }),
+    );
+
+  return card(
+    'Cashflow forecast & What-If simulator',
+    el(
+      'p',
+      { class: 'muted' },
+      'Simulate income changes, expense cuts, or a one-time purchase against your next 12 months of planned bills. Nothing here touches your real register.',
+    ),
+    el(
+      'div',
+      { class: 'grid cols-4' },
+      kpi('Liquid cash now', fmtMoney(liquid, currency), runwayMonths ? `~${runwayMonths} mo planned runway` : 'checking + savings + cash'),
+      kpi(
+        'Sim. monthly income',
+        fmtMoney(adjMonthlyIncome, currency),
+        ui.whatIfIncomePct ? `${ui.whatIfIncomePct > 0 ? '+' : ''}${ui.whatIfIncomePct}% vs 3-mo avg` : '3-month average',
+      ),
+      kpi(
+        '12-mo projected net',
+        `${net12 >= 0 ? '+' : ''}${fmtMoney(net12, currency)}`,
+        'income − planned ± one-off',
+        net12 < 0 ? 'danger' : 'ok',
+      ),
+      kpi(
+        'Projected cash (12 mo)',
+        fmtMoney(endingCash, currency),
+        'estimated ending liquid cash',
+        endingCash < 0 ? 'danger' : 'ok',
+      ),
+    ),
+    el(
+      'div',
+      { class: 'whatif-grid' },
+      sliderControl(
+        'Monthly income change',
+        `${ui.whatIfIncomePct > 0 ? '+' : ''}${ui.whatIfIncomePct}%`,
+        {
+          min: -50,
+          max: 50,
+          step: 5,
+          value: ui.whatIfIncomePct,
+          oninput: (e) => {
+            ui.whatIfIncomePct = Number(e.target.value);
+            ctx.refresh();
+          },
+        },
+      ),
+      sliderControl(
+        'Planned expense change',
+        `${ui.whatIfExpensePct > 0 ? '+' : ''}${ui.whatIfExpensePct}%`,
+        {
+          min: -50,
+          max: 50,
+          step: 5,
+          value: ui.whatIfExpensePct,
+          oninput: (e) => {
+            ui.whatIfExpensePct = Number(e.target.value);
+            ctx.refresh();
+          },
+        },
+      ),
+      sliderControl(
+        'One-time purchase / windfall',
+        `${ui.whatIfOneOff > 0 ? '+' : ''}${fmtMoney(oneOffCents, currency)}`,
+        {
+          min: -10000,
+          max: 10000,
+          step: 250,
+          value: ui.whatIfOneOff,
+          oninput: (e) => {
+            ui.whatIfOneOff = Number(e.target.value);
+            ctx.refresh();
+          },
+        },
+      ),
+    ),
+    el('div', { class: 'whatif-chart' }, chart),
+    el(
+      'div',
+      { class: 'row-actions' },
+      button(
+        'Reset scenario',
+        () => {
+          ui.whatIfIncomePct = 0;
+          ui.whatIfExpensePct = 0;
+          ui.whatIfOneOff = 0;
+          ctx.refresh();
+        },
+        'ghost',
+      ),
+      button('Export plan Markdown', () => exportPlanMarkdown(currency), 'ghost'),
+    ),
+  );
+}
+
 function forecastCard() {
   const rows = planForecast(state.data.plans);
   const currency = state.data.accounts[0]?.currency || 'USD';
@@ -436,6 +629,7 @@ export function render(root, ctx) {
     ),
   );
   if (ui.draft) root.append(formCard(ctx));
+  root.append(whatIfAndChartCard(ctx));
   root.append(plannedCard(ctx));
   const done = completedCard(ctx);
   if (done) root.append(done);

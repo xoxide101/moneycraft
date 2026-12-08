@@ -28,6 +28,7 @@ import { onOtherTabChange } from './tabs.js';
 import { runHealthCheck } from './health.js';
 import { initPwa } from './pwa.js';
 import { createCommandBar } from './commandbar.js';
+import { initChrome } from './qat.js';
 
 const routes = {
   dashboard,
@@ -80,12 +81,13 @@ const ctx = {
   navigate: (route) => {
     location.hash = `#/${route}`;
   },
-  sync: () => void syncNow().then(() => paint()),
+  sync: () => void syncNow({ force: true }).then(() => paint()),
   openCommand: () => {},
 };
 
 const commandBar = createCommandBar({ refresh: () => paint() });
 ctx.openCommand = () => commandBar.open();
+initChrome({ ctx, openCommand: ctx.openCommand });
 
 function routeName() {
   const name = (location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0];
