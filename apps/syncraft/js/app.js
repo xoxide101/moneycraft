@@ -870,7 +870,14 @@ function inferTree(notes, links) {
     const hit = String(note.title || '').match(/^([A-Za-z][\w-]{1,16}):\s/);
     return hit ? hit[1].toLowerCase() : '';
   };
-  // A string is the strongest signal: it already points from one card to another.
+  // A pinned line belongs to its source document. This groups every pin from
+  // the same document under one branch, and keeps the source in view.
+  for (const note of cards) {
+    if (!note.excerpt) continue;
+    const docId = note.excerpt.docId || note.excerpt.cardId;
+    if (docId && byId.has(docId)) take(note.id, docId, 100, 'source', 'pinned from this document');
+  }
+  // A string is the strongest signal after a source: it points from one card to another.
   for (const link of links) {
     if (!byId.has(link.from) || !byId.has(link.to)) continue;
     const no = link.no ? '#' + link.no + ' ' : '';
@@ -975,7 +982,7 @@ function finalTree(notes, links, overrides) {
 }
 
 const TREE_SOURCE = {
-  string: 'String', stage: 'Stage', layout: 'Place', title: 'Title', manual: 'You',
+  string: 'String', stage: 'Stage', layout: 'Place', title: 'Title', source: 'Source', manual: 'You',
 };
 
 // The whole work as a tree: every binder, book, section, page and card. Here
@@ -1190,6 +1197,29 @@ function treeHtml() {
   </div>`;
 }
 
+// A pin point ties one line of a document to one card on the board. It keeps a
+// short quote and the text on each side, so it still finds the line after the
+// document is edited.
+function cleanExcerpt(raw) {
+  if (!raw) return undefined;
+  const docId = raw.docId || raw.cardId;
+  const sectionId = raw.sectionId;
+  if (!docId || !sectionId) return undefined;
+  const text = (value, max) => String(value == null ? '' : value).slice(0, max);
+  return {
+    pinId: text(raw.pinId, 24) || 'p-' + String(sectionId).slice(0, 6),
+    docId: String(docId),
+    sectionId: String(sectionId),
+    quoteText: text(raw.quoteText, 600),
+    index: Number.isFinite(Number(raw.index)) ? Number(raw.index) : -1,
+    headingPath: Array.isArray(raw.headingPath) ? raw.headingPath.slice(0, 6).map((h) => text(h, 120)) : [],
+    charStart: Number(raw.charStart) >= 0 ? Number(raw.charStart) : 0,
+    charEnd: Number(raw.charEnd) >= 0 ? Number(raw.charEnd) : 0,
+    prefix: text(raw.prefix, 80),
+    suffix: text(raw.suffix, 80),
+  };
+}
+
 function cleanNotes(list) {
   const notes = (Array.isArray(list) ? list : []).filter((n) => n && n.id)
     .map((n) => ({
@@ -1205,9 +1235,7 @@ function cleanNotes(list) {
       num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
       kind: n.kind === 'list' ? 'list' : n.kind === 'doc' ? 'doc' : 'note',
       loose: n.loose === 'text' || n.loose === 'box' || n.loose === 'circle' ? n.loose : undefined,
-      excerpt: n.excerpt && n.excerpt.cardId && n.excerpt.sectionId
-        ? { cardId: String(n.excerpt.cardId), sectionId: String(n.excerpt.sectionId) }
-        : undefined,
+      excerpt: cleanExcerpt(n.excerpt),
       list: cleanList(n.list),
       doc: cleanDoc(n.doc),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
@@ -3244,7 +3272,12 @@ function listAnchorBtn(anchor) {
 function docBody(note) {
   const body = document.createElement('div');
   body.className = 'doc-body';
-  const pinned = new Set(activeNotes().filter((n) => n.excerpt && n.excerpt.cardId === note.id).map((n) => n.excerpt.sectionId));
+  const pinned = new Set();
+  for (const item of activeNotes()) {
+    if (!item.excerpt || (item.excerpt.docId || item.excerpt.cardId) !== note.id) continue;
+    const src = excerptSource(item);
+    pinned.add(src ? src.sec.id : item.excerpt.sectionId);
+  }
   let numRun = 0;
   note.doc.sections.forEach((sec) => {
     if (sec.kind !== 'num') numRun = 0;
@@ -3351,16 +3384,47 @@ function cardLabel(note) {
 // A pinned line of a document. It reads from the document each time it draws,
 // so an edit in the document shows up on the board card at once.
 function excerptSource(note) {
-  const doc = findActiveNote(note.excerpt && note.excerpt.cardId);
+  const pin = note && note.excerpt;
+  if (!pin) return null;
+  const doc = findActiveNote(pin.docId || pin.cardId);
   if (!doc || !doc.doc) return null;
   const lines = doc.doc.sections || [];
-  const at = lines.findIndex((sec) => sec.id === note.excerpt.sectionId);
-  if (at < 0) return null;
-  let heading = '';
-  for (let i = at; i >= 0; i -= 1) {
-    if (lines[i].kind === 'h1' || lines[i].kind === 'h2') { heading = lines[i].text; break; }
+  let at = lines.findIndex((sec) => sec.id === pin.sectionId);
+  let moved = false;
+  if (at < 0) {
+    // The line id is gone. Find it again by the quote and the text beside it.
+    const quote = String(pin.quoteText || '').trim();
+    if (quote) {
+      at = lines.findIndex((sec, i) => {
+        if (String(sec.text || '') !== quote) return false;
+        const before = lines[i - 1] ? String(lines[i - 1].text || '') : '';
+        const after = lines[i + 1] ? String(lines[i + 1].text || '') : '';
+        const okBefore = !pin.prefix || before.endsWith(pin.prefix.slice(-20));
+        const okAfter = !pin.suffix || after.startsWith(pin.suffix.slice(0, 20));
+        return okBefore && okAfter;
+      });
+      if (at < 0) at = lines.findIndex((sec) => String(sec.text || '').includes(quote));
+    }
+    moved = at >= 0;
   }
-  return { doc, sec: lines[at], heading };
+  if (at < 0) return null;
+  const sec = lines[at];
+  const heading = (pin.headingPath || []).join(' \u203a ');
+  return { doc, sec, heading, moved, changed: Boolean(pin.quoteText) && sec.text !== pin.quoteText };
+}
+
+// The badge text: the document and the pin, short enough for a card.
+function shortRef(pin) {
+  const doc = String(pin.docId || pin.cardId || '').replace(/[^a-z0-9]/gi, '').slice(0, 8);
+  const id = String(pin.pinId || '').replace(/[^a-z0-9]/gi, '').slice(-4);
+  return (doc || 'doc') + '#' + (id || '0000');
+}
+
+function flashDocLine(docId, secId) {
+  const row = [...canvas.querySelectorAll('.doc-sec')].find((el) => el.closest('.note')?.dataset.id === docId && el.dataset.sec === secId);
+  if (!row) return;
+  row.classList.add('doc-flash');
+  window.setTimeout(() => row.classList.remove('doc-flash'), 1800);
 }
 
 function excerptEl(note) {
@@ -3377,7 +3441,16 @@ function excerptEl(note) {
   const src = excerptSource(note);
   const head = document.createElement('div');
   head.className = 'excerpt-head';
-  head.textContent = src ? 'From ' + truncateTitle(displayTitle(src.doc)) : 'Source is gone';
+  const badge = document.createElement('button');
+  badge.type = 'button';
+  badge.className = 'excerpt-badge';
+  badge.dataset.excerptOpen = '1';
+  badge.textContent = shortRef(note.excerpt);
+  badge.title = 'Open the source document at this line';
+  const from = document.createElement('span');
+  from.className = 'excerpt-from';
+  from.textContent = src ? truncateTitle(displayTitle(src.doc)) : 'Source is gone';
+  head.append(badge, from);
 
   const body = document.createElement('div');
   body.className = 'excerpt-text';
@@ -3400,8 +3473,9 @@ function excerptEl(note) {
   if (src && src.heading) {
     const where = document.createElement('span');
     where.className = 'excerpt-where';
-    where.textContent = src.heading;
+    where.textContent = src.changed ? 'changed \u00b7 ' + src.heading : src.heading;
     where.title = src.heading;
+    if (src.changed) where.classList.add('changed');
     foot.append(where);
   }
   const acts = document.createElement('span');
@@ -3434,7 +3508,12 @@ function pinDocSection(docId, secId) {
   const doc = findActiveNote(docId);
   if (!doc || !doc.doc || !secId) return;
   const notes = activeNotes();
-  const existing = notes.find((n) => n.excerpt && n.excerpt.cardId === docId && n.excerpt.sectionId === secId);
+  const existing = notes.find((n) => {
+    if (!n.excerpt || (n.excerpt.docId || n.excerpt.cardId) !== docId) return false;
+    if (n.excerpt.sectionId === secId) return true;
+    const src = excerptSource(n);
+    return Boolean(src && src.sec.id === secId);
+  });
   mark();
   if (existing) {
     const at = notes.findIndex((n) => n.id === existing.id);
@@ -3449,13 +3528,31 @@ function pinDocSection(docId, secId) {
     toast('Line taken off the board.');
     return;
   }
-  const count = notes.filter((n) => n.excerpt && n.excerpt.cardId === docId).length;
+  const count = notes.filter((n) => n.excerpt && (n.excerpt.docId || n.excerpt.cardId) === docId).length;
+  const lines = doc.doc.sections || [];
+  const at = lines.findIndex((sec) => sec.id === secId);
+  const sec = lines[at];
+  const headings = [];
+  for (let i = at; i >= 0 && headings.length < 2; i -= 1) {
+    if (lines[i].kind === 'h1' || lines[i].kind === 'h2') headings.unshift(lines[i].text);
+  }
+  const quote = String((sec && sec.text) || '');
   const note = makeNote('', doc.x + doc.w + 30, doc.y + 20 + (count % 4) * 120, 250, 130, 'pink', {
-    excerpt: { cardId: docId, sectionId: secId },
+    excerpt: {
+      pinId: 'p-' + uid().replace(/[^a-z0-9]/gi, '').slice(0, 6),
+      docId: docId,
+      sectionId: secId,
+      quoteText: quote.slice(0, 600),
+      index: at,
+      headingPath: headings,
+      charStart: 0,
+      charEnd: quote.length,
+      prefix: (lines[at - 1] ? String(lines[at - 1].text || '') : '').slice(-40),
+      suffix: (lines[at + 1] ? String(lines[at + 1].text || '') : '').slice(0, 40),
+    },
     parentId: doc.parentId || null,
   });
-  const src = excerptSource(note);
-  note.title = truncateTitle(src ? src.sec.text : 'Excerpt');
+  note.title = truncateTitle(quote || 'Excerpt');
   notes.push(note);
   persist();
   renderBoard();
@@ -3465,7 +3562,7 @@ function pinDocSection(docId, secId) {
 
 function openExcerptSource(note) {
   if (!note || !note.excerpt) return;
-  const doc = findActiveNote(note.excerpt.cardId);
+  const doc = findActiveNote(note.excerpt.docId || note.excerpt.cardId);
   if (!doc) {
     toast('The document is gone.');
     return;
@@ -3475,6 +3572,7 @@ function openExcerptSource(note) {
   centerViewOnNote(doc);
   renderBoard();
   renderChrome();
+  flashDocLine(doc.id, note.excerpt.sectionId);
 }
 
 function noteEl(note) {
@@ -6747,7 +6845,7 @@ function editDocSection(noteId, span) {
     sec.text = span.textContent.trim().slice(0, 400);
     // A pinned line reads from here, so its card title follows this edit.
     activeNotes().forEach((item) => {
-      if (item.excerpt && item.excerpt.cardId === noteId && item.excerpt.sectionId === sec.id) {
+      if (item.excerpt && (item.excerpt.docId || item.excerpt.cardId) === noteId && item.excerpt.sectionId === sec.id) {
         item.title = truncateTitle(sec.text || 'Excerpt');
       }
     });
@@ -7206,7 +7304,7 @@ canvas.addEventListener('click', (event) => {
   if (!note) return;
   if (action.dataset.docPin) pinDocSection(note.id, action.dataset.docPin);
   else if (action.dataset.excerptOpen) openExcerptSource(note);
-  else if (action.dataset.excerptUnpin) pinDocSection(note.excerpt.cardId, note.excerpt.sectionId);
+  else if (action.dataset.excerptUnpin) pinDocSection(note.excerpt.docId || note.excerpt.cardId, note.excerpt.sectionId);
   else if (action.dataset.looseEdit) editLoose(note);
   else if (action.dataset.looseCard) makeLooseCard(note);
   else if (action.dataset.editGroup) openGroupEditor(note.id);

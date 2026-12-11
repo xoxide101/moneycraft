@@ -2924,6 +2924,7 @@ body.flow .list-anchor {
 .tree-why.string { color: #c2410c; }
 .tree-why.stage { color: #1971c2; }
 .tree-why.manual { color: #2f9e44; }
+.tree-why.source { color: #0c8599; }
 
 .tree-acts { display: flex; gap: 4px; }
 
@@ -2954,13 +2955,43 @@ body.flow .list-anchor {
 }
 
 .excerpt-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   overflow: hidden;
   font: 600 9px var(--ui);
   letter-spacing: 0.07em;
   text-transform: uppercase;
   color: #9b7a86;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.excerpt-badge {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  font: 700 8px var(--ui);
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: #d6336c;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.excerpt-badge:hover { background: #b02559; }
+
+.excerpt-from {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.excerpt-where.changed { color: #c2410c; }
+
+.doc-flash {
+  background: #ffe066;
+  outline: 2px solid #e8590c;
+  outline-offset: 1px;
 }
 
 .excerpt-text {

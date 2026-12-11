@@ -232,6 +232,21 @@ The full model, the class ladder and the rules for wrap and open are in
 
 ## Limit of this version
 
+A pin point is one line of a document, tied to one card. The card stores the
+pin, not the text:
+
+```
+{ pinId, docId, sectionId, quoteText, index, headingPath, charStart, charEnd, prefix, suffix }
+```
+
+`index` and `sectionId` are the structure. `quoteText` with `prefix` and
+`suffix` is the context. The card finds its line in this order: the line id,
+then the quote with the text on each side, then the quote alone. So an edited
+document still finds the right line, and a false match is rare. The badge on the
+card reads `docId#pinId`. A click opens the document, selects it and flashes the
+line. The card also feeds the tree: every pin sits under its document with the
+reason `Source`.
+
 A line of a document can go on the board by itself. Hover the line and click
 **Pin**. A small card appears to the right of the document. It shows the text
 of that line, the heading above it, and the name of the document. It is a

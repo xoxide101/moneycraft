@@ -28,6 +28,13 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+A pin point is a record: pinId, docId, sectionId, quoteText, index, headingPath,
+charStart, charEnd, prefix and suffix. The badge on its card reads docId#pinId.
+A click opens the document and flashes the line. The card finds the line by its
+id first, then by the quote and the text on each side, so an edited document
+still works. Each pin sits under its document in the tree, with the reason
+Source.
+
 Pin a line of a document, and a small card with that text sits next to the
 document on the board. It reads the document, so an edit shows on the card at
 once. Open moves to the document; Unpin takes the card away.
