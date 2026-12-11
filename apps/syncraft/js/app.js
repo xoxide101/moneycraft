@@ -5219,6 +5219,7 @@ async function importOneNote(files) {
   sel = null;
   selected.clear();
   if (JSON.stringify(data).length - sizeBefore > 4000000 || !persist()) {
+    undo();
     toast('The import is too large to save in this browser.');
     return;
   }
