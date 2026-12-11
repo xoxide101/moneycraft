@@ -23,7 +23,8 @@ direction: 3>, <3 or 6<>. Right-click a card to add a list. Each list item has
 its own string ends at the left and right of its line, inside the card, and the
 list title has one end for the whole list. A string that holds an item runs
 into the card and stops at the item. Every section from the bottom bar shows
-its work as a board, a list or an explorer tree.
+its work as a board, a list or an explorer tree. Fit in the corner fits the
+whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
 The open view comes back after a reload: the app saves the group you were in.
 A click on the layer rail shows the work at that layer. A note takes tags, the

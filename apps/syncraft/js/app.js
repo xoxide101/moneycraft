@@ -6423,14 +6423,7 @@ function zoomStep(factor) {
   zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor);
 }
 
-function fit() {
-  const notes = shownNotes();
-  const rect = stage.getBoundingClientRect();
-  if (!notes.length) {
-    view = { x: 70, y: 70, z: 1 };
-    applyView();
-    return;
-  }
+function boardBounds(notes) {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -6441,13 +6434,79 @@ function fit() {
     maxX = Math.max(maxX, n.x + n.w);
     maxY = Math.max(maxY, n.y + n.h);
   }
-  const bw = maxX - minX;
-  const bh = maxY - minY;
-  const z = Math.max(0.55, Math.min(1.1, Math.min((rect.width - 130) / bw, (rect.height - 130) / bh)));
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+// Put the whole board in the middle of the stage at a chosen scale. A scale of
+// 0 picks the largest scale that still fits.
+function frameBoard(scale) {
+  const notes = shownNotes();
+  const rect = stage.getBoundingClientRect();
+  if (!notes.length) {
+    view = { x: 70, y: 70, z: scale || 1 };
+    applyView();
+    return;
+  }
+  const b = boardBounds(notes);
+  const z = scale || Math.max(0.1, Math.min(1.1, Math.min((rect.width - 130) / b.w, (rect.height - 130) / b.h)));
   view.z = z;
-  view.x = (rect.width - bw * z) / 2 - minX * z;
-  view.y = (rect.height - bh * z) / 2 - minY * z;
+  view.x = (rect.width - b.w * z) / 2 - b.x * z;
+  view.y = (rect.height - b.h * z) / 2 - b.y * z;
   applyView();
+}
+
+function fit() {
+  frameBoard(0);
+}
+
+const zoomMenu = $('zoom-menu');
+
+function zoomMenuItems() {
+  return [
+    { key: 'fit', label: 'Fit the board on screen' },
+    { key: 'center', label: 'Center at this size (' + Math.round(view.z * 100) + '%)' },
+    { key: '100', label: 'Center at 100%' },
+    { key: '75', label: 'Center at 75%' },
+    { key: '50', label: 'Center at 50%' },
+    { key: '25', label: 'Center at 25%' },
+  ];
+}
+
+function closeZoomMenu() {
+  if (!zoomMenu || zoomMenu.hidden) return;
+  zoomMenu.hidden = true;
+  $('zoom-fit').setAttribute('aria-expanded', 'false');
+}
+
+function openZoomMenu() {
+  zoomMenu.innerHTML = zoomMenuItems()
+    .map((item) => `<button type="button" role="menuitem" data-zoom-act="${item.key}">${esc(item.label)}</button>`)
+    .join('');
+  zoomMenu.hidden = false;
+  const btn = $('zoom-fit').getBoundingClientRect();
+  const left = Math.max(8, Math.min(btn.left, window.innerWidth - zoomMenu.offsetWidth - 8));
+  const top = Math.max(8, btn.top - zoomMenu.offsetHeight - 8);
+  zoomMenu.style.left = left + 'px';
+  zoomMenu.style.top = top + 'px';
+  $('zoom-fit').setAttribute('aria-expanded', 'true');
+}
+
+function runZoomMenu(key) {
+  closeZoomMenu();
+  if (key === 'fit') {
+    fit();
+    toast('Board fitted to the screen.');
+    return;
+  }
+  if (key === 'center') {
+    frameBoard(view.z);
+    toast('Board centered at ' + Math.round(view.z * 100) + '%.');
+    return;
+  }
+  const z = Number(key) / 100;
+  if (!z) return;
+  frameBoard(z);
+  toast('Board centered at ' + key + '%.');
 }
 
 function fitSoon() {
@@ -7027,6 +7086,12 @@ document.addEventListener('keydown', (event) => {
   }
   if (document.querySelector('dialog[open]')) return;
 
+  if (event.key === 'Escape' && !zoomMenu.hidden) {
+    event.preventDefault();
+    closeZoomMenu();
+    return;
+  }
+
   if (event.key === 'Escape' && !linkMenu.hidden) {
     event.preventDefault();
     closeLinkMenu();
@@ -7313,6 +7378,21 @@ $('onenote-input').addEventListener('change', () => {
 $('add-note').addEventListener('click', centerNote);
 $('empty-add').addEventListener('click', centerNote);
 $('fit').addEventListener('click', fit);
+$('zoom-fit').addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (zoomMenu.hidden) openZoomMenu();
+  else closeZoomMenu();
+});
+zoomMenu.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-zoom-act]');
+  if (btn) runZoomMenu(btn.dataset.zoomAct);
+});
+// Capture phase, so a click on a card also closes the menu.
+document.addEventListener('pointerdown', (event) => {
+  if (zoomMenu.hidden) return;
+  if (event.target.closest('#zoom-menu, #zoom-fit')) return;
+  closeZoomMenu();
+}, true);
 $('wrap').addEventListener('click', wrapSelected);
 $('back').addEventListener('click', back);
 $('zoom-in').addEventListener('click', () => {

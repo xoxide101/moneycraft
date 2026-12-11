@@ -15,6 +15,9 @@ Then open `http://localhost:8000/`.
 - Shelves hold binders. A binder holds folders. A folder holds pages.
 - The Inbox holds quick ideas that have no page yet.
 - Every page is a board: sticky ideas, 16 basic colours plus a custom colour selector, drag, resize and zoom.
+- **Fit** in the bottom right corner opens a menu: fit the whole board on the
+  screen, or center the board at 100%, 75%, 50% or 25%. **Center at this size**
+  keeps the current zoom and moves the board to the middle.
 - Every box has eight resize handles. Select one box to type an exact width and
   height in the Size panel. Width stays between 130 and 900. Height stays
   between 70 and 700.

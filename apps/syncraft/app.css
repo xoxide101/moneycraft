@@ -2123,6 +2123,14 @@ body.flow .flow-pin { display: block; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 
+.zoom .zb.wide {
+  width: auto;
+  padding: 0 8px;
+  font: 600 10px var(--ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .zoom span {
   min-width: 48px;
   text-align: center;
