@@ -38,6 +38,12 @@ The app is guest-only: no account and no server call. An optional server copy
 reads and writes one JSON document per board with a revision, and stays off
 until `syncraft.sync` is set in this browser. No server ships with the app.
 
+A check line in a document is a true/false value. A click flips it and the
+value is saved. A line under the checks counts them and shows their AND:
+`Checks: 3 of 4 true · AND false`. A test page, `testdata/seed-code.js`,
+adds a Code board with a ship checklist, a truth table, bugs, tests, a
+release and a sprint list.
+
 A document card holds short lines: a title, a heading, text, bullets, numbers,
 checks and highlighted text. Each line has a string end at its left and right,
 so a string can hold a section of a document and tie it to a card, a list item

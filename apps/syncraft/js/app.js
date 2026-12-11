@@ -1657,7 +1657,9 @@ function sheetRow(card) {
   const links = activeLinks();
   return {
     id: card.id,
-    kind: card.kicker || '',
+    // The type ('board', 'group', 'loose') opens the card. The kicker is text.
+    kind: card.kind || '',
+    kicker: card.kicker || '',
     name: card.title || '',
     color: card.color,
     stageKey: note ? note.stage : '',
@@ -1683,7 +1685,7 @@ function sheetHtml(cards) {
     ${rows.map((row) => `
       <button type="button" class="sheet-row" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
         <span class="sheet-name">${esc(truncateTitle(row.name))}</span>
-        <span class="sheet-kind">${esc(row.kind)}</span>
+        <span class="sheet-kind" title="${esc(row.kicker)}">${esc(row.kind)}</span>
         <span class="sheet-stage"${row.stageKey ? ` style="--s:${STAGE_HEX[row.stageKey] || '#e6e2d8'}"` : ''}>${esc(row.stage || '\u2014')}</span>
         <span class="sheet-strings">${row.strings}</span>
       </button>`).join('')}
@@ -2854,8 +2856,13 @@ function docBody(note) {
     const text = document.createElement('div');
     text.className = 'doc-text';
     if (sec.kind === 'check') {
-      const box = document.createElement('span');
-      box.className = 'doc-check';
+      const box = document.createElement('button');
+      box.type = 'button';
+      box.className = 'doc-box';
+      box.dataset.docCheck = sec.id;
+      box.setAttribute('role', 'checkbox');
+      box.setAttribute('aria-checked', sec.checked ? 'true' : 'false');
+      box.title = sec.checked ? 'Mark as not done' : 'Mark as done';
       box.textContent = sec.checked ? '☑' : '☐';
       text.append(box, document.createTextNode(sec.text));
     } else if (sec.kind === 'bullet') {
@@ -2884,6 +2891,18 @@ function docBody(note) {
     empty.className = 'list-empty';
     empty.textContent = 'No section yet.';
     body.append(empty);
+  }
+  // The check lines are true or false values. This line counts them and shows
+  // the AND of them all: every line must be true for AND to be true.
+  const checks = note.doc.sections.filter((sec) => sec.kind === 'check');
+  if (checks.length) {
+    const on = checks.filter((sec) => sec.checked).length;
+    const all = on === checks.length;
+    const sum = document.createElement('div');
+    sum.className = 'doc-sum' + (all ? ' all' : '');
+    sum.textContent = 'Checks: ' + on + ' of ' + checks.length + ' true \u00b7 AND ' + (all ? 'true' : 'false');
+    sum.title = 'A check line is true when it is ticked. AND is true only when every line is true.';
+    body.append(sum);
   }
   return body;
 }
@@ -6072,6 +6091,22 @@ function editListItem(noteId, span) {
   span.addEventListener('keydown', onKey);
 }
 
+// A check line holds one true or false value. A click flips it.
+function toggleDocCheck(noteId, sectionId) {
+  const note = findActiveNote(noteId);
+  const sec = note && note.doc ? note.doc.sections.find((item) => item.id === sectionId) : null;
+  if (!sec || sec.kind !== 'check') return;
+  mark();
+  sec.checked = !sec.checked;
+  if (!persist()) {
+    sec.checked = !sec.checked;
+    return;
+  }
+  renderBoard();
+  renderFlow();
+  toast(sec.checked ? 'Checked: true.' : 'Cleared: false.');
+}
+
 // Rename one line of a document in place.
 function editDocSection(noteId, span) {
   const note = findActiveNote(noteId);
@@ -7767,6 +7802,14 @@ todoListEl.addEventListener('click', (event) => {
   }
 });
 canvas.addEventListener('click', (event) => {
+  const box = event.target.closest('[data-doc-check]');
+  if (box) {
+    event.preventDefault();
+    event.stopPropagation();
+    const holder = box.closest('.note');
+    if (holder) toggleDocCheck(holder.dataset.id, box.dataset.docCheck);
+    return;
+  }
   const row = event.target.closest('[data-todo]');
   if (!row) return;
   event.preventDefault();

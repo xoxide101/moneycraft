@@ -270,6 +270,13 @@ card and stops at the line. So a string can start at one section of a document
 and end at a card edge, a list item or a section of another document.
 Double-click a line to change its text. Right-click the card to add a line.
 
+A check line is a true/false value. Click its box to flip it, and the card keeps
+the value after a reload. Under the check lines the card shows the count and the
+AND of them: `Checks: 3 of 4 true · AND false`. AND is true only when every
+check line is true. The `testdata/seed-code.js` page, **Code board**, holds a
+coding example: a ship checklist, a truth table, bugs, tests, a release and a
+sprint list, tied with strings.
+
 A picture card holds an image. Paste one, or point the card at a file in `img/`.
 The test page in `testdata/seed-docs.js` adds three picture cards, three
 documents (one with a list of random things and highlighted lines), a question

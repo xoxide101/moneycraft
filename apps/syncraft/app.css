@@ -2798,7 +2798,7 @@ body.flow .list-anchor {
 .sheet-row:hover { border-color: #c9bfa9; }
 
 .sheet-name { font-size: 14px; font-weight: 700; }
-.sheet-kind { font-size: 11px; color: #8a8578; }
+.sheet-kind { font-size: 11px; color: #8a8578; text-transform: capitalize; }
 
 .sheet-stage {
   justify-self: start;
@@ -2897,10 +2897,32 @@ body.flow .list-anchor {
   color: #8a7f6c;
 }
 
-.doc-sec .doc-check {
+.doc-sec .doc-box {
   margin-right: 5px;
+  padding: 0;
   font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
+
+.doc-sum {
+  margin: 5px 22px 0;
+  padding-top: 4px;
+  font: 600 9.5px var(--ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8a7f6c;
+  border-top: 1px dotted rgba(26, 28, 33, 0.25);
+}
+
+.doc-sum.all { color: #2f9e44; }
+
+.doc-sec .doc-box:hover { color: #c2410c; }
+.doc-sec .doc-box:focus-visible { outline: 2px solid #1f2228; outline-offset: 2px; }
 
 .doc-sec .doc-count {
   display: inline-block;
