@@ -571,10 +571,40 @@ function normalize(raw) {
   out.inbox.notes = cleanNotes(raw.inbox && raw.inbox.notes);
   out.inbox.ink = cleanInk(raw.inbox && raw.inbox.ink);
   out.inbox.links = cleanLinks(raw.inbox && raw.inbox.links, out.inbox.notes);
-  if (!out.notebooks.length) {
+      if (!out.notebooks.length) {
     out.binders = [];
   }
+  fixBoardParents(out);
   return out;
+}
+
+// A board points to one parent board. A missing parent, a self link or a loop
+// would hide it, so clear the link and let the board sit at the top.
+function fixBoardParents(doc = data) {
+  const pages = [];
+  for (const notebook of doc.notebooks || []) {
+    for (const section of notebook.sections || []) {
+      for (const page of section.pages || []) pages.push(page);
+    }
+  }
+  const ids = new Set(pages.map((page) => page.id));
+  for (const page of pages) {
+    if (!page.parentId || !ids.has(page.parentId) || page.parentId === page.id) page.parentId = null;
+  }
+  for (const page of pages) {
+    const seen = new Set([page.id]);
+    let cursor = page.parentId;
+    while (cursor) {
+      if (seen.has(cursor)) {
+        page.parentId = null;
+        break;
+      }
+      seen.add(cursor);
+      const holder = pages.find((item) => item.id === cursor);
+      cursor = holder ? holder.parentId : null;
+    }
+  }
+  return pages;
 }
 
 function cleanInk(raw) {
@@ -1083,7 +1113,7 @@ const TREE_SOURCE = {
 // The whole work as a tree: every binder, book, section, page and card. Here
 // you can rename a row and move a page into another book or a card onto
 // another board. Nothing here changes a card's place on its board.
-const boardClosed = new Set();
+let boardClosed = new Set();
 const treeOpen = new Set();
 const treeClosed = new Set();
 
@@ -1404,6 +1434,7 @@ function applySaved(saved) {
   if (saved.ui) {
     expanded = new Set(Array.isArray(saved.ui.expanded) ? saved.ui.expanded : []);
     outlineCollapsed = new Set(Array.isArray(saved.ui.outlineCollapsed) ? saved.ui.outlineCollapsed : []);
+    boardClosed = new Set(Array.isArray(saved.ui.boardClosed) ? saved.ui.boardClosed.filter((id) => typeof id === 'string').slice(0, 400) : []);
     const sections = saved.ui.outlineSections;
     if (sections && typeof sections === 'object') {
       outlineSections = {
@@ -1466,6 +1497,7 @@ function persist() {
     ui: {
       expanded: [...expanded],
       outlineCollapsed: [...outlineCollapsed],
+      boardClosed: [...boardClosed],
       outlineSections,
       sectionMode,
       sheetSort,
@@ -2098,13 +2130,14 @@ function renderSection() {
     applyFocusCard();
     return;
   }
-  sectionViewEl.innerHTML = head + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView));
+  sectionViewEl.innerHTML = head + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView), sectionView === 'boards');
   applyFocusCard();
 }
 
 // The same work in three views: cards, a list, or a tree of kinds.
-function sectionBodyHtml(cards, gridClass, emptyText) {
+function sectionBodyHtml(cards, gridClass, emptyText, nested) {
   if (!cards.length) return `<p class="section-empty">${esc(emptyText)}</p>`;
+  if (nested && cards.some((card) => card.kind === 'board')) return boardGridHtml(cards, gridClass);
   if (sectionMode === 'list') {
     return `<div class="section-list">
       <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
@@ -2583,11 +2616,45 @@ function sectionCards(key) {
 }
 
 function sectionCardHtml(card) {
+  const fold = card.fold
+    ? `<span class="card-fold" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</span>`
+    : '';
+  const sub = card.sub
+    ? `<span class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</span>`
+    : '';
   return `<button class="section-card" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
-    <span class="kicker">${esc(card.kicker)}</span>
+    <span class="kicker">${fold}${esc(card.kicker)}${sub}</span>
     <b>${esc(truncateTitle(card.title))}</b>
     <span class="meta">${esc(card.meta)}</span>
   </button>`;
+}
+
+// In the Board view a sub-board sits inside the card of its parent board, so
+// each board keeps its own group of sub-boards.
+function boardGridHtml(cards, gridClass) {
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  const parentOf = new Map();
+  for (const { page } of allPages()) parentOf.set(page.id, page.parentId || null);
+  const kids = new Map();
+  for (const card of cards) {
+    const parent = parentOf.get(card.id);
+    if (parent && parent !== card.id && byId.has(parent)) {
+      if (!kids.has(parent)) kids.set(parent, []);
+      kids.get(parent).push(card);
+    }
+  }
+  const draw = (card) => {
+    const list = kids.get(card.id) || [];
+    const inner = list.length && !card.closed
+      ? `<div class="board-kids">${list.map(draw).join('')}</div>`
+      : '';
+    return `<div class="board-cell">${sectionCardHtml(card)}${inner}</div>`;
+  };
+  const roots = cards.filter((card) => {
+    const parent = parentOf.get(card.id);
+    return !(parent && parent !== card.id && byId.has(parent));
+  });
+  return `<div class="${gridClass} board-grid">${roots.map(draw).join('')}</div>`;
 }
 
 function sectionBlurb(key) {
@@ -5629,6 +5696,7 @@ function deleteNotebook(id) {
   if (!confirm(`Delete the binder “${notebook.name}” and every page in it?`)) return;
   mark();
   data.notebooks = data.notebooks.filter((n) => n.id !== id);
+  fixBoardParents();
   if (active.kind === 'page' && notebook.sections.some((s) => s.pages.some((p) => p.id === active.pageId))) {
     active = { kind: 'inbox' };
     sel = null;
@@ -5647,6 +5715,7 @@ function deleteSection(id) {
   if (!confirm(`Delete the folder “${section.name}” and its pages?`)) return;
   mark();
   notebook.sections = notebook.sections.filter((s) => s.id !== id);
+  fixBoardParents();
   if (active.kind === 'page' && section.pages.some((p) => p.id === active.pageId)) {
     active = { kind: 'inbox' };
     sel = null;
@@ -5658,12 +5727,31 @@ function deleteSection(id) {
   renderAll();
 }
 
+function subBoardsOf(id) {
+  const out = [];
+  for (const notebook of data.notebooks) {
+    for (const section of notebook.sections) {
+      for (const page of section.pages) {
+        if (page.id !== id && page.parentId === id) out.push(page);
+      }
+    }
+  }
+  return out;
+}
+
 function deletePage(id) {
   const hit = findPage(id);
   if (!hit) return;
-  if (!confirm(`Delete the page “${hit.page.name}”?`)) return;
+  const subs = subBoardsOf(id);
+  // A sub-board never dies with its parent board. It moves up one level.
+  const lift = hit.page.parentId && hit.page.parentId !== id ? hit.page.parentId : null;
+  const note = subs.length ? ` Its ${plural(subs.length, 'sub-board')} move up one level.` : '';
+  if (!confirm(`Delete the page “${hit.page.name}”?` + note)) return;
   mark();
+  for (const sub of subs) sub.parentId = lift;
   hit.section.pages = hit.section.pages.filter((p) => p.id !== id);
+  boardClosed.delete(id);
+  fixBoardParents();
   if (active.kind === 'page' && active.pageId === id) {
     active = { kind: 'inbox' };
     sel = null;
@@ -9187,11 +9275,6 @@ railList?.addEventListener('click', (event) => {
 catsEl.addEventListener('click', (event) => {
   const cat = event.target.closest('[data-cat]');
   if (!cat) return;
-  // Boards open as a holder, so the list shows every board and sub-board.
-  if (cat.dataset.cat === 'boards' && (sectionMode === 'board' || sectionMode === 'calendar')) {
-    sectionMode = 'list';
-    persist();
-  }
   openSection(cat.dataset.cat);
 });
 
@@ -9276,6 +9359,7 @@ sectionViewEl.addEventListener('click', (event) => {
     if (id) {
       if (boardClosed.has(id)) boardClosed.delete(id);
       else boardClosed.add(id);
+      persist();
       renderSection();
     }
     return;

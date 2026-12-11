@@ -877,6 +877,42 @@ body.sectioning .stage .zoom { display: none; }
 
 .workbench-grid .section-card b { font-size: 15px; }
 
+/* Board view: each board holds its sub-boards, so groups stay apart. */
+.board-grid { align-items: start; }
+
+.board-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.board-kids {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 10px;
+  border-left: 2px solid #e4dbc7;
+}
+
+.board-kids .section-card {
+  min-height: 76px;
+  padding: 10px 12px;
+  box-shadow: 3px 3px 0 #e9e0cd;
+}
+
+.board-kids .section-card b { font-size: 15px; }
+
+.card-fold {
+  margin-right: 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: #7d7668;
+  cursor: pointer;
+}
+
+.card-fold:hover { color: #1a1c21; }
+
 .section-card {
   display: flex;
   flex-direction: column;

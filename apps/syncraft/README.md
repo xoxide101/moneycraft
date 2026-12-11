@@ -331,13 +331,16 @@ a proposed parent. Move a card or change a title and the proposal changes; your
 pins stay. The **Tree** view shows the result with the reason on each row, and
 the proposal is dropped when it would make a loop.
 
-**Boards** at the foot of the window is the holder for every board. It opens
-as a list: the Inbox first, then each board with its book and folder. A board
-with sub-boards has a small ▸ box; click it to close or open that branch, so
-a large work stays a few lines long. **+ sub** on a board makes a sub-board. A
-sub-board sits at its own address and starts empty: its cards, strings and ink
-stay apart from the board above it. A board shows its sub-boards as a count,
-so nothing is lost when the branch is closed.
+**Boards** at the foot of the window is the holder for every board. It shows
+the Inbox first, then each board with its book and folder. A board with
+sub-boards has a small ▸ box; click it to close or open that branch, so a
+large work stays a few lines long. The app saves that fold, so it comes back
+after a reload. **+ sub** on a board makes a sub-board. A sub-board sits at its
+own address and starts empty: its cards, strings and ink stay apart from the
+board above it. A board shows its sub-boards as a count, so nothing is lost
+when the branch is closed. The Board view nests each sub-board inside the card
+of its parent board, with the same ▸ box. When you delete a board, its
+sub-boards move up one level and stay.
 
 The **Workbench** section shows the whole work as a tree: every binder, book,
 section, board and card, in the order it sits. The header counts them. Click a

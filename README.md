@@ -1,6 +1,6 @@
 # Craft workspace
 
-Two apps, one place. Each app is a folder you can copy, serve or zip on its own;
+A workspace of apps, one place. Each app is a folder you can copy, serve or zip on its own;
 anything genuinely shared lives once in `libs/` and is vendored into the apps
 that use it.
 
@@ -8,6 +8,7 @@ that use it.
 apps/
   moneycraft/     finance app (static files, optional PHP dev server)
   wbcraft/        whiteboard idea board (static files)
+  syncraft/       notes and boards, OneNote structure (static files)
 libs/
   sketch/         hand-drawn geometry kit: seeded wobble, torn paper, arrows
 scripts/
@@ -37,6 +38,7 @@ downloads/        generated packages (gitignored)
 
     cd apps/wbcraft && python3 -m http.server 8000
     cd apps/moneycraft && python3 -m http.server 8000
+    cd apps/syncraft && python3 -m http.server 8000
 
 Both are plain static files; open `index.html` through the server rather than
 `file://` because the apps use ES modules.
