@@ -589,6 +589,7 @@ function cleanInk(raw) {
 // the card it ends on is above. A card can carry many strings.
 function cleanLinks(rawLinks, notes) {
   const ids = new Set(notes.map((note) => note.id));
+  const noteById = new Map(notes.map((note) => [note.id, note]));
   const seen = new Set();
   const out = [];
   const add = (from, to, style) => {
@@ -607,8 +608,9 @@ function cleanLinks(rawLinks, notes) {
       no: Number(style && style.no) || 0,
       fromSpot: style && style.fromSpot,
       toSpot: style && style.toSpot,
-      fromAnchor: style && style.fromAnchor,
-      toAnchor: style && style.toAnchor,
+      // Drop an end that points at a list item or a line that is gone.
+      fromAnchor: cleanAnchor(style && style.fromAnchor, noteById.get(from)),
+      toAnchor: cleanAnchor(style && style.toAnchor, noteById.get(to)),
     });
   };
   for (const link of Array.isArray(rawLinks) ? rawLinks : []) {
