@@ -2514,17 +2514,59 @@ function flowMap(notes) {
   return { numbers, children };
 }
 
-function renderFlow() {
-  const notes = sectionView ? [] : shownNotes();
-  flowLayer.replaceChildren();
-  canvas.querySelectorAll('.flow-no').forEach((badge) => badge.remove());
-  if (!notes.length) {
-    flowLayer.style.display = sectionView ? 'none' : '';
+// A string starts and ends on the card corner. Read the place from the card
+// itself, so a string follows a card while the card moves.
+function cardSpot(note) {
+  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+  const x = el ? parseFloat(el.style.left) : note.x;
+  const y = el ? parseFloat(el.style.top) : note.y;
+  return [Number.isFinite(x) ? x : note.x, Number.isFinite(y) ? y : note.y];
+}
+
+function drawFlowLines() {
+  if (sectionView) {
+    flowLayer.replaceChildren();
+    flowLayer.style.display = 'none';
     return;
   }
-  const { numbers } = flowMap(notes);
+  const notes = shownNotes();
   const byId = new Map(notes.map((note) => [note.id, note]));
-  for (const [id, number] of numbers) {
+  const parts = [];
+  for (const note of notes) {
+    const parent = note.flowParentId ? byId.get(note.flowParentId) : null;
+    if (!parent) continue;
+    const [x1, y1] = cardSpot(note);
+    const [x2, y2] = cardSpot(parent);
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', x1);
+    line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2);
+    line.setAttribute('y2', y2);
+    line.setAttribute('class', 'flow-line');
+    const knot = document.createElementNS(SVG_NS, 'circle');
+    knot.setAttribute('cx', x2);
+    knot.setAttribute('cy', y2);
+    knot.setAttribute('r', '3');
+    knot.setAttribute('class', 'flow-knot');
+    parts.push(line, knot);
+  }
+  flowLayer.replaceChildren(...parts);
+  flowLayer.style.display = '';
+}
+
+let flowFrame = 0;
+function drawFlowLinesSoon() {
+  if (flowFrame) return;
+  flowFrame = requestAnimationFrame(() => {
+    flowFrame = 0;
+    drawFlowLines();
+  });
+}
+
+function renderFlow() {
+  const notes = sectionView ? [] : shownNotes();
+  canvas.querySelectorAll('.flow-no').forEach((badge) => badge.remove());
+  for (const [id, number] of flowMap(notes).numbers) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
     if (!el) continue;
     const badge = document.createElement('span');
@@ -2533,23 +2575,7 @@ function renderFlow() {
     badge.title = 'Flow number ' + number;
     el.append(badge);
   }
-  for (const note of notes) {
-    const parent = note.flowParentId ? byId.get(note.flowParentId) : null;
-    if (!parent) continue;
-    const line = document.createElementNS(SVG_NS, 'line');
-    line.setAttribute('x1', note.x);
-    line.setAttribute('y1', note.y);
-    line.setAttribute('x2', parent.x);
-    line.setAttribute('y2', parent.y);
-    line.setAttribute('class', 'flow-line');
-    const knot = document.createElementNS(SVG_NS, 'circle');
-    knot.setAttribute('cx', parent.x);
-    knot.setAttribute('cy', parent.y);
-    knot.setAttribute('r', '3');
-    knot.setAttribute('class', 'flow-knot');
-    flowLayer.append(line, knot);
-  }
-  flowLayer.style.display = sectionView ? 'none' : '';
+  drawFlowLines();
 }
 
 function setFlow(on) {
@@ -4887,6 +4913,7 @@ window.addEventListener('pointermove', (event) => {
     drag.el.style.width = Math.round(w) + 'px';
     drag.el.style.height = Math.round(h) + 'px';
   }
+  drawFlowLinesSoon();
 });
 
 window.addEventListener('pointerup', (event) => {

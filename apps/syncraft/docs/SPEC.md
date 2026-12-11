@@ -216,8 +216,9 @@ new form, not to make a new one.
 - A flow link ties one card to the card above it: the child has one parent, and a
   parent has many children. The map numbers the tied work like an outline: 1, 1a,
   1b, then 1a1 under 1a. The order follows the place on the board: higher first,
-  then to the left. A loose card takes no number. A link stays on its own board
-  and cannot make a loop. The string is saved with the page.
+  then to the left. A loose card takes no number.   A link stays on its own board
+  and cannot make a loop. The string follows its card while the card moves. The
+  string is saved with the page.
 - File › Open a OneNote export reads an HTML export. Each file becomes a page
   in the OneNote notebook, and each heading becomes a note. A `.one` notebook
   file is not read.
