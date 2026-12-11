@@ -720,18 +720,31 @@ body.sectioning .stage .zoom { display: none; }
 
 .section-list {
   display: grid;
-  gap: 6px;
-  max-width: 980px;
+  gap: 8px;
+  max-width: 1100px;
   margin: 0 auto;
 }
 
+.section-list-head {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr) 130px;
+  gap: 16px;
+  padding: 0 18px 2px;
+  font: 600 10px var(--ui);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8a8272;
+}
+
+.section-list-head span:last-child { text-align: right; }
+
 .section-row {
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) auto;
+  grid-template-columns: 190px minmax(0, 1fr) 130px;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 14px 16px;
   text-align: left;
   font: inherit;
   color: #24201a;
@@ -744,25 +757,26 @@ body.sectioning .stage .zoom { display: none; }
 
 .section-row:hover { background: #fff; }
 
-.section-row.flat { grid-template-columns: minmax(0, 1fr) auto; }
+.section-row.flat { grid-template-columns: minmax(0, 1fr) 130px; }
 
 .section-row b {
   overflow: hidden;
-  font: 600 13px var(--ui);
+  font: 600 15px var(--ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .section-row .row-kicker {
-  font: 600 9px var(--ui);
+  font: 600 10px var(--ui);
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #7d7668;
 }
 
 .section-row .row-meta {
-  font: 11px var(--ui);
+  font: 12px var(--ui);
   color: #7d7668;
+  text-align: right;
 }
 
 .section-explorer {
@@ -1937,10 +1951,10 @@ body.tying .note {
 .thread-row {
   display: block;
   width: 100%;
-  padding: 2px 4px;
+  padding: 3px 4px;
   overflow: hidden;
   color: var(--ink);
-  font: 11px var(--ui);
+  font: 12px var(--ui);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2647,11 +2661,12 @@ body.flow .flow-pin { display: block; }
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 22px;
-  padding: 1px 8px;
+  min-height: 26px;
+  padding: 2px 8px;
   border-bottom: 1px solid rgba(26, 28, 33, 0.12);
   font-family: var(--ui);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.35;
   color: var(--ink);
 }
 
@@ -2661,8 +2676,8 @@ body.flow .flow-pin { display: block; }
 
 .list-num {
   flex: 0 0 auto;
-  color: rgba(26, 28, 33, 0.45);
-  font-size: 8px;
+  color: rgba(26, 28, 33, 0.55);
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }

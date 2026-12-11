@@ -1504,7 +1504,9 @@ function renderSection() {
 function sectionBodyHtml(cards, gridClass, emptyText) {
   if (!cards.length) return `<p class="section-empty">${esc(emptyText)}</p>`;
   if (sectionMode === 'list') {
-    return `<div class="section-list">${cards.map((card) => `
+    return `<div class="section-list">
+      <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
+      ${cards.map((card) => `
       <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
         <span class="row-kicker">${esc(card.kicker)}</span>
         <b>${esc(truncateTitle(card.title))}</b>
