@@ -248,6 +248,8 @@ let data;
 let expanded = new Set();
 let outlineCollapsed = new Set();
 let outlineSections = { board: true, loose: true, resting: true };
+// How a section shows its work: cards on a board, a list, or a tree.
+let sectionMode = 'board';
 let lastBoardId = null;
 let active = { kind: 'inbox' };
 let sel = null;
@@ -874,6 +876,7 @@ function applySaved(saved) {
         resting: sections.resting !== false,
       };
     }
+    if (saved.ui.sectionMode === 'list' || saved.ui.sectionMode === 'explorer' || saved.ui.sectionMode === 'board') sectionMode = saved.ui.sectionMode;
     if (saved.ui.lastBoardId && typeof saved.ui.lastBoardId === 'string') lastBoardId = saved.ui.lastBoardId;
     if (saved.ui.active && (saved.ui.active.kind === 'inbox' || saved.ui.active.kind === 'page')) active = saved.ui.active;
     if (active.kind === 'page') lastBoardId = active.pageId;
@@ -926,6 +929,7 @@ function persist() {
       expanded: [...expanded],
       outlineCollapsed: [...outlineCollapsed],
       outlineSections,
+      sectionMode,
       lastBoardId,
       active,
       open: { parent: viewParent, stack: indexStack },
@@ -1474,25 +1478,64 @@ function renderSection() {
         <h2>${tab.label}</h2>
         <p>${esc(form ? form.note : sectionBlurb(sectionView))}</p>
       </div>
-      <button class="section-back" data-back-board="1">← Back to board</button>
+      <div class="section-tools">
+        <div class="view-switch" role="group" aria-label="View">
+          <button type="button" data-view-mode="board" class="${sectionMode === 'board' ? 'on' : ''}" aria-pressed="${sectionMode === 'board'}">Board</button>
+          <button type="button" data-view-mode="list" class="${sectionMode === 'list' ? 'on' : ''}" aria-pressed="${sectionMode === 'list'}">List</button>
+          <button type="button" data-view-mode="explorer" class="${sectionMode === 'explorer' ? 'on' : ''}" aria-pressed="${sectionMode === 'explorer'}">Explorer</button>
+        </div>
+        <button class="section-back" data-back-board="1">← Back to board</button>
+      </div>
     </div>`;
   const gridClass = sectionView === 'workbench' ? 'section-grid workbench-grid' : 'section-grid';
   if (form) {
     const shownForm = form.status === 'not built' && cards.some((card) => card.kind === 'capture')
       ? { ...form, status: 'captured items only' }
       : form;
-    sectionViewEl.innerHTML = head + formFactsHtml(shownForm) +
-      (cards.length
-        ? `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`
-        : `<p class="section-empty">${esc(formEmpty(form))}</p>`);
+    sectionViewEl.innerHTML = head + formFactsHtml(shownForm) + sectionBodyHtml(cards, gridClass, formEmpty(form));
     applyFocusCard();
     return;
   }
-  sectionViewEl.innerHTML = head +
-    (cards.length
-      ? `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`
-      : `<p class="section-empty">${sectionEmpty(sectionView)}</p>`);
+  sectionViewEl.innerHTML = head + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView));
   applyFocusCard();
+}
+
+// The same work in three views: cards, a list, or a tree of kinds.
+function sectionBodyHtml(cards, gridClass, emptyText) {
+  if (!cards.length) return `<p class="section-empty">${esc(emptyText)}</p>`;
+  if (sectionMode === 'list') {
+    return `<div class="section-list">${cards.map((card) => `
+      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+        <span class="row-kicker">${esc(card.kicker)}</span>
+        <b>${esc(truncateTitle(card.title))}</b>
+        <span class="row-meta">${esc(card.meta)}</span>
+      </button>`).join('')}</div>`;
+  }
+  if (sectionMode === 'explorer') {
+    const groups = new Map();
+    for (const card of cards) {
+      if (!groups.has(card.kind)) groups.set(card.kind, []);
+      groups.get(card.kind).push(card);
+    }
+    return `<div class="section-explorer">${[...groups.entries()].map(([kind, list]) => `
+      <section class="explorer-group">
+        <h3>${esc(explorerLabel(kind))} <span>${list.length}</span></h3>
+        ${list.map((card) => `
+          <button type="button" class="section-row flat" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+            <b>${esc(truncateTitle(card.title))}</b>
+            <span class="row-meta">${esc(card.meta)}</span>
+          </button>`).join('')}
+      </section>`).join('')}</div>`;
+  }
+  return `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`;
+}
+
+function explorerLabel(kind) {
+  const names = {
+    form: 'Forms', shelf: 'Shelves', binder: 'Binders', folder: 'Folders', board: 'Boards',
+    group: 'Groups', idea: 'Ideas', capture: 'Captured items', resting: 'Resting', page: 'Boards',
+  };
+  return names[kind] || (kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : 'Other');
 }
 
 function applyFocusCard() {
@@ -7417,6 +7460,13 @@ window.addEventListener('resize', closeGroupMenu);
 window.addEventListener('resize', closeTreeMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const modeBtn = event.target.closest('[data-view-mode]');
+  if (modeBtn) {
+    sectionMode = modeBtn.dataset.viewMode;
+    persist();
+    renderSection();
+    return;
+  }
   if (event.target.closest('[data-back-board]')) {
     sectionView = null;
     renderAll();

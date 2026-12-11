@@ -116,6 +116,10 @@ Then open `http://localhost:8000/`.
   (with the Inbox), Groups, Loose and Resting. Each group has its colour.
 - **Workbench** at the far left shows all 11 forms in one view. Open a form from
   there.
+- Every section from the bottom bar has three views: **Board** (cards), **List**
+  (one row for each item) and **Explorer** (items grouped by kind). The switch
+  sits at the top right of the section, next to **Back to board**. The app keeps
+  the view you pick for the next section and the next visit.
 - If a bar is too long, use the **<** and **>** buttons at its ends. The bars do
   not show a scrollbar.
 - Click a box to select it. Hold Shift or Ctrl and click to add or remove a box.
