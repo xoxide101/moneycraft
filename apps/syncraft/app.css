@@ -1679,6 +1679,24 @@ body.sectioning .stage .zoom { display: none; }
   cursor: pointer;
 }
 
+.flow-spot {
+  position: absolute;
+  z-index: 3;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  background: rgba(255, 253, 245, 0.88);
+  border: 1.5px solid rgba(26, 28, 33, 0.5);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.flow-spot.on {
+  background: #ff8a3d;
+  border-color: #1f2228;
+  transform: scale(1.45);
+}
+
 .flow-idx {
   position: absolute;
   z-index: 4;
@@ -1694,7 +1712,7 @@ body.sectioning .stage .zoom { display: none; }
   border: 1px solid #ffb27a;
   border-radius: 8px;
   transform: translate(-50%, -50%);
-  cursor: pointer;
+  cursor: grab;
 }
 
 .flow-idx.sel {

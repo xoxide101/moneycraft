@@ -13,7 +13,8 @@ A card holds a to-do list of up to 20 tasks. A click marks a task done, and the
 A string takes a colour, a thickness (thread, string, yarn, rope) and a pin. One
 card can tie strings to more than one card above it, and the link panel lists
 the cards it ties up and down. A string meets a card at one of eight spots, and
-a small number at each spot names the string.
+a small number at each spot names the string. While you drag, the string snaps
+to a spot, and you can drag a number to move that end to another spot or card.
 
 The open view comes back after a reload: the app saves the group you were in.
 A click on the layer rail shows the work at that layer. A note takes tags, the

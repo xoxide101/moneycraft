@@ -2863,7 +2863,7 @@ function renderFlow() {
       badge.style.marginTop = marginY + 'px';
       badge.textContent = String(link.no || '?');
       const other = byId.get(noteId === link.from ? link.to : link.from);
-      badge.title = 'String ' + (link.no || '?') + (other ? ': ' + displayTitle(other) : '');
+      badge.title = 'String ' + (link.no || '?') + (other ? ': ' + displayTitle(other) : '') + '. Drag it to another spot or card.';
       el.append(badge);
     };
     for (const link of links) {
@@ -2879,90 +2879,207 @@ function setFlow(on) {
   document.body.classList.toggle('flow', flowOn);
   flowToggle.classList.toggle('on', flowOn);
   flowToggle.setAttribute('aria-pressed', flowOn ? 'true' : 'false');
-  if (flowOn) toast('Flow on. Drag a pin to a card above. Click a string to style or cut it.');
+  if (flowOn) toast('Flow on. Drag a pin to a card. Drag a string number to move that end.');
+}
+
+// The spot on a card that is nearest to a point on the board.
+function spotAtPoint(note, point) {
+  const rect = cardRect(note);
+  let best = 0;
+  let bestDistance = Infinity;
+  LINK_SPOTS.forEach((spot, index) => {
+    const dx = rect.x + spot.fx * rect.w - point.x;
+    const dy = rect.y + spot.fy * rect.h - point.y;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  });
+  return best;
+}
+
+// While a string is dragged, every card shows its eight spots, so the string
+// can snap from point to point.
+function showFlowSpots() {
+  hideFlowSpots();
+  for (const note of shownNotes()) {
+    const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+    if (!el) continue;
+    LINK_SPOTS.forEach((spot, index) => {
+      const dot = document.createElement('span');
+      dot.className = 'flow-spot';
+      dot.dataset.spotCard = note.id;
+      dot.dataset.spot = String(index);
+      dot.style.left = spot.fx * 100 + '%';
+      dot.style.top = spot.fy * 100 + '%';
+      el.append(dot);
+    });
+  }
+}
+
+function hideFlowSpots() {
+  canvas.querySelectorAll('.flow-spot').forEach((dot) => dot.remove());
+}
+
+function markFlowSpot(noteId, spot) {
+  canvas.querySelectorAll('.flow-spot.on').forEach((dot) => dot.classList.remove('on'));
+  if (!noteId || spot == null) return;
+  const dot = canvas.querySelector(`.flow-spot[data-spot-card="${CSS.escape(noteId)}"][data-spot="${spot}"]`);
+  if (dot) dot.classList.add('on');
+}
+
+// Can the string reach the goal going up from the start?
+function reachesUp(links, start, goal, skipId) {
+  const stack = [start];
+  const seen = new Set();
+  while (stack.length) {
+    const at = stack.pop();
+    if (at === goal) return true;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    for (const link of links) if (link.id !== skipId && link.from === at) stack.push(link.to);
+  }
+  return false;
 }
 
 function startFlowDrag(event, id) {
   const note = findActiveNote(id);
   if (!note) return;
-  const rect = cardRect(note);
-  const cx = rect.x + rect.w / 2;
-  const cy = rect.y + rect.h / 2;
+  const spot = spotAtPoint(note, toBoard(event.clientX, event.clientY));
+  const [sx, sy] = spotPoint(note, spot);
   const line = document.createElementNS(SVG_NS, 'line');
   line.setAttribute('class', 'flow-line live');
-  line.setAttribute('x1', cx);
-  line.setAttribute('y1', cy);
-  line.setAttribute('x2', cx);
-  line.setAttribute('y2', cy);
+  line.setAttribute('x1', sx);
+  line.setAttribute('y1', sy);
+  line.setAttribute('x2', sx);
+  line.setAttribute('y2', sy);
   flowLayer.append(line);
-  flowDrag = { id, line, target: null, over: null, sx: event.clientX, sy: event.clientY, moved: false };
+  flowDrag = {
+    mode: 'new',
+    id,
+    startSpot: spot,
+    line,
+    target: null,
+    targetSpot: null,
+    over: null,
+    sx: event.clientX,
+    sy: event.clientY,
+    moved: false,
+    fixed: null,
+  };
+  showFlowSpots();
+  markFlowSpot(id, spot);
+  document.body.classList.add('stringing');
+}
+
+// Drag one end of a string to another spot, or to another card.
+function startRepointDrag(event, link, side) {
+  const moving = findActiveNote(side === 'from' ? link.from : link.to);
+  const fixed = findActiveNote(side === 'from' ? link.to : link.from);
+  if (!moving || !fixed) return;
+  selectLink(link.id);
+  const [fx, fy] = spotPoint(fixed, side === 'from' ? link.toSpot : link.fromSpot);
+  const [mx, my] = spotPoint(moving, side === 'from' ? link.fromSpot : link.toSpot);
+  const line = document.createElementNS(SVG_NS, 'line');
+  line.setAttribute('class', 'flow-line live');
+  line.style.stroke = link.color;
+  line.setAttribute('x1', fx);
+  line.setAttribute('y1', fy);
+  line.setAttribute('x2', mx);
+  line.setAttribute('y2', my);
+  flowLayer.append(line);
+  flowDrag = {
+    mode: 'repoint',
+    linkId: link.id,
+    side,
+    line,
+    target: null,
+    targetSpot: null,
+    over: null,
+    sx: event.clientX,
+    sy: event.clientY,
+    moved: false,
+    fixed: fixed.id,
+  };
+  showFlowSpots();
+  markFlowSpot(fixed.id, side === 'from' ? link.toSpot : link.fromSpot);
   document.body.classList.add('stringing');
 }
 
 function flowMove(event) {
   if (!flowDrag) return;
+  const drag = flowDrag;
   const point = toBoard(event.clientX, event.clientY);
-  flowDrag.line.setAttribute('x2', point.x);
-  flowDrag.line.setAttribute('y2', point.y);
-  if (Math.hypot(event.clientX - flowDrag.sx, event.clientY - flowDrag.sy) > 4) flowDrag.moved = true;
+  if (Math.hypot(event.clientX - drag.sx, event.clientY - drag.sy) > 4) drag.moved = true;
   const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('.note');
-  flowDrag.over = under ? under.dataset.id : null;
-  const target = under && under.dataset.id !== flowDrag.id ? under.dataset.id : null;
-  if (flowDrag.target && flowDrag.target !== target) {
-    canvas.querySelector(`.note[data-id="${CSS.escape(flowDrag.target)}"]`)?.classList.remove('flow-target');
+  const underId = under ? under.dataset.id : null;
+  const blocked = drag.mode === 'new' ? drag.id : drag.fixed;
+  const target = underId && underId !== blocked ? underId : null;
+  let end = [point.x, point.y];
+  let spot = null;
+  if (target) {
+    const note = findActiveNote(target);
+    if (note) {
+      spot = spotAtPoint(note, point);
+      end = spotPoint(note, spot);
+    }
   }
-  flowDrag.target = target;
+  drag.line.setAttribute('x2', end[0]);
+  drag.line.setAttribute('y2', end[1]);
+  drag.over = underId;
+  if (drag.target && drag.target !== target) {
+    canvas.querySelector(`.note[data-id="${CSS.escape(drag.target)}"]`)?.classList.remove('flow-target');
+  }
+  drag.target = target;
+  drag.targetSpot = spot;
   if (target && under) under.classList.add('flow-target');
+  markFlowSpot(target, spot);
 }
 
 function flowEnd() {
   if (!flowDrag) return;
-  const { id, line, target, over, moved } = flowDrag;
+  const drag = flowDrag;
   flowDrag = null;
   document.body.classList.remove('stringing');
-  line.remove();
+  drag.line.remove();
+  hideFlowSpots();
   canvas.querySelectorAll('.flow-target').forEach((el) => el.classList.remove('flow-target'));
-  if (!moved) return;
-  const note = findActiveNote(id);
-  if (!note) return;
-  if (over === id) return;
-  if (!target) {
+  if (!drag.moved) return;
+  if (drag.mode === 'repoint') {
+    repointLink(drag);
+    return;
+  }
+  if (!drag.target) {
     toast('Drop the string on a card above.');
     return;
   }
+  tieString(drag.id, drag.target, drag.startSpot, drag.targetSpot);
+}
+
+function tieString(from, to, fromSpot, toSpot) {
   const links = activeLinks();
-  if (links.some((link) => link.from === id && link.to === target)) {
+  if (!from || !to || from === to) return;
+  if (links.some((link) => link.from === from && link.to === to)) {
     toast('That string is already there.');
     return;
   }
-  const reaches = (start, goal) => {
-    const stack = [start];
-    const seen = new Set();
-    while (stack.length) {
-      const at = stack.pop();
-      if (at === goal) return true;
-      if (seen.has(at)) continue;
-      seen.add(at);
-      for (const link of links) if (link.from === at) stack.push(link.to);
-    }
-    return false;
-  };
-  if (reaches(target, id)) {
+  if (reachesUp(links, to, from, null)) {
     toast('That string would make a loop.');
     return;
   }
+  const fromNote = findActiveNote(from);
+  const toNote = findActiveNote(to);
   mark();
   let nextNo = 0;
   for (const link of links) if (link.no > nextNo) nextNo = link.no;
-  const fromNote = findActiveNote(id);
-  const toNote = findActiveNote(target);
   links.push({
     id: uid(),
     no: nextNo + 1,
-    from: id,
-    to: target,
-    fromSpot: nearestSpot(fromNote, toNote),
-    toSpot: nearestSpot(toNote, fromNote),
+    from,
+    to,
+    fromSpot: cleanSpot(fromSpot, nearestSpot(fromNote, toNote)),
+    toSpot: cleanSpot(toSpot, nearestSpot(toNote, fromNote)),
     color: linkStyle.color,
     weight: linkStyle.weight,
     pin: linkStyle.pin,
@@ -2971,6 +3088,34 @@ function flowEnd() {
   persist();
   renderAll();
   toast('String tied to the card above.');
+}
+
+function repointLink(drag) {
+  const links = activeLinks();
+  const link = links.find((item) => item.id === drag.linkId);
+  if (!link || !drag.target) return;
+  const from = drag.side === 'from' ? drag.target : link.from;
+  const to = drag.side === 'to' ? drag.target : link.to;
+  if (from === to) {
+    toast('A string needs two cards.');
+    return;
+  }
+  if (links.some((item) => item.id !== link.id && item.from === from && item.to === to)) {
+    toast('That string is already there.');
+    return;
+  }
+  if (reachesUp(links, to, from, link.id)) {
+    toast('That string would make a loop.');
+    return;
+  }
+  mark();
+  link.from = from;
+  link.to = to;
+  if (drag.side === 'from') link.fromSpot = cleanSpot(drag.targetSpot, link.fromSpot);
+  else link.toSpot = cleanSpot(drag.targetSpot, link.toSpot);
+  persist();
+  renderAll();
+  toast('String moved.');
 }
 
 function unlinkFlow() {
@@ -5278,7 +5423,10 @@ canvas.addEventListener('pointerdown', (event) => {
   if (idxPin) {
     event.preventDefault();
     event.stopPropagation();
-    selectLink(idxPin.dataset.linkId);
+    const card = idxPin.closest('.note');
+    const link = activeLinks().find((item) => item.id === idxPin.dataset.linkId);
+    if (link && card) startRepointDrag(event, link, card.dataset.id === link.from ? 'from' : 'to');
+    else if (link) selectLink(link.id);
     return;
   }
   const flowPin = event.target.closest('[data-flow-pin]');
