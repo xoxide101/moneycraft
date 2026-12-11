@@ -978,8 +978,192 @@ const TREE_SOURCE = {
   string: 'String', stage: 'Stage', layout: 'Place', title: 'Title', manual: 'You',
 };
 
+// The whole work as a tree: every binder, book, section, page and card. Here
+// you can rename a row and move a page into another book or a card onto
+// another board. Nothing here changes a card's place on its board.
+const treeOpen = new Set();
+const treeClosed = new Set();
+
+function workTreeHtml() {
+  const rows = [];
+  const add = (depth, kind, id, title, extra) => rows.push(Object.assign({ depth, kind, id, title }, extra || {}));
+  const countOf = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const bookRow = (notebook, depth) => {
+    const bookKey = 'notebook:' + notebook.id;
+    const openBook = !treeClosed.has(bookKey);
+    add(depth, 'notebook', notebook.id, notebook.name, { fold: bookKey, open: openBook, count: countOf((notebook.sections || []).length, 'section') });
+    if (!openBook) return;
+    for (const section of notebook.sections || []) {
+      const sectionKey = 'section:' + section.id;
+      const openSection = !treeClosed.has(sectionKey);
+      add(depth + 1, 'section', section.id, section.name, { fold: sectionKey, open: openSection, count: countOf((section.pages || []).length, 'board') });
+      if (!openSection) continue;
+      for (const page of section.pages || []) {
+        const pageKey = 'page:' + page.id;
+        const openPage = treeOpen.has(pageKey);
+        const count = (page.notes || []).filter((n) => n.class === 'note').length;
+        add(depth + 2, 'page', page.id, page.name, { pageId: page.id, fold: pageKey, open: openPage, count: countOf(count, 'card') });
+        if (!openPage) continue;
+        const notes = (page.notes || []).filter((n) => n.class === 'note');
+        const ids = new Set(notes.map((n) => n.id));
+        const walk = (note, level) => {
+          add(level, note.class === 'index' ? 'group' : 'card', note.id, displayTitle(note), { pageId: page.id });
+          notes.filter((child) => child.parentId === note.id).forEach((child) => walk(child, level + 1));
+        };
+        notes.filter((note) => !note.parentId || !ids.has(note.parentId)).forEach((note) => walk(note, depth + 3));
+      }
+    }
+  };
+  for (const binder of data.binders) {
+    const key = 'binder:' + binder.id;
+    const openBinder = !treeClosed.has(key);
+    add(0, 'binder', binder.id, binder.name, { fold: key, open: openBinder, count: countOf(data.notebooks.filter((nb) => nb.binderId === binder.id).length, 'book') });
+    if (openBinder) data.notebooks.filter((nb) => nb.binderId === binder.id).forEach((nb) => bookRow(nb, 1));
+  }
+  const loose = data.notebooks.filter((nb) => !data.binders.some((b) => b.id === nb.binderId));
+  if (loose.length) {
+    const key = 'loose';
+    const openLoose = !treeClosed.has(key);
+    add(0, 'loose', '', 'No binder', { fold: key, open: openLoose, count: countOf(loose.length, 'book') });
+    if (openLoose) loose.forEach((nb) => bookRow(nb, 1));
+  }
+  const books = data.notebooks.map((nb) => `<option value="${esc(nb.id)}">${esc(truncateTitle(nb.name))}</option>`).join('');
+  const boards = allPages().map(({ page, notebook }) => `<option value="${esc(page.id)}">${esc(truncateTitle(page.name))} · ${esc(truncateTitle(notebook.name))}</option>`).join('');
+  const title = { binder: 'Binder', notebook: 'Book', section: 'Section', page: 'Board', group: 'Group', card: 'Card' };
+  const totalCards = allPages().reduce((sum, { page }) => sum + (page.notes || []).filter((n) => n.class === 'note').length, 0);
+  return `<div class="tree-wrap work">
+    <p class="tree-hint">${countOf(data.binders.length, 'binder')}, ${countOf(data.notebooks.length, 'book')}, ${countOf(allPages().length, 'board')}, ${countOf(totalCards, 'card')}. Click a box to open or close a branch.</p>
+    <p class="tree-hint">The whole work as it sits. Rename changes a title. The menu on a board moves it to another book. The menu on a card moves it to another board and keeps its place.</p>
+    ${rows.map((row) => {
+      const acts = [];
+      if (row.kind !== 'loose') acts.push(`<button type="button" class="tree-btn" data-tree-rename="${row.kind}:${esc(row.id)}">Rename</button>`);
+      const fold = row.fold ? `<button type="button" class="tree-fold" data-tree-fold="${esc(row.fold)}" aria-label="${row.open ? 'Close' : 'Open'}">${row.open ? '▾' : '▸'}</button>` : '<span class="tree-fold-gap"></span>';
+      if (row.kind === 'page') acts.push(`<select class="tree-move" data-move-page="${esc(row.id)}" title="Move this board to another book"><option value="">Move to book…</option>${books}</select>`);
+      if (row.kind === 'card' || row.kind === 'group') acts.push(`<select class="tree-move" data-move-card="${esc(row.id)}" title="Move this card to another board"><option value="">Move to board…</option>${boards}</select>`);
+      const opens = row.kind === 'page' ? ' data-card-kind="board"' : row.kind === 'card' ? ' data-card-kind="idea"' : '';
+      const openId = row.kind === 'page' || row.kind === 'card' ? ` data-card-id="${esc(row.id)}"` : '';
+      return `<div class="tree-row work ${row.kind}" style="--depth:${row.depth}"${opens}${openId} data-tree-kind="${row.kind}" data-tree-id="${esc(row.id)}">
+        <span class="tree-name">${fold}<span class="tree-label">${esc(truncateTitle(row.title))}</span></span>
+        <span class="tree-why">${title[row.kind] || ''}${row.count ? ' · ' + esc(row.count) : ''}</span>
+        <span class="tree-acts">${acts.join('')}</span>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+// A note anywhere in the work, with the page that holds it.
+function findNoteAnywhere(id) {
+  for (const notebook of data.notebooks) {
+    for (const section of notebook.sections || []) {
+      for (const page of section.pages || []) {
+        const note = (page.notes || []).find((n) => n.id === id);
+        if (note) return { note, page, notebook, section };
+      }
+    }
+  }
+  const inbox = (data.inbox.notes || []).find((n) => n.id === id);
+  return inbox ? { note: inbox, page: null } : null;
+}
+
+async function renameInTree(kind, id) {
+  let target = null;
+  let title = '';
+  if (kind === 'binder') {
+    target = data.binders.find((b) => b.id === id);
+    title = target ? target.name : '';
+  } else if (kind === 'notebook') {
+    target = data.notebooks.find((nb) => nb.id === id);
+    title = target ? target.name : '';
+  } else if (kind === 'section') {
+    for (const notebook of data.notebooks) {
+      const hit = (notebook.sections || []).find((s) => s.id === id);
+      if (hit) { target = hit; break; }
+    }
+    title = target ? target.name : '';
+  } else if (kind === 'page') {
+    const hit = findPage(id);
+    target = hit ? hit.page : null;
+    title = target ? target.name : '';
+  } else {
+    const hit = findNoteAnywhere(id);
+    target = hit ? hit.note : null;
+    title = target ? displayTitle(target) : '';
+  }
+  if (!target) return;
+  const next = await askName('Rename', title, 'The new name. The board keeps its cards.');
+  if (next == null || !next.trim()) return;
+  const clean = truncateTitle(next.trim());
+  mark();
+  if (kind === 'card' || kind === 'group') {
+    target.title = clean;
+    if (target.list && typeof target.list === 'object') target.list.title = clean;
+  } else {
+    target.name = clean;
+  }
+  persist();
+  renderAll();
+  renderSection();
+  toast('Renamed to "' + clean + '".');
+}
+
+// Move a board into another book. The page takes its cards and strings with it.
+function movePageToNotebook(pageId, notebookId) {
+  const hit = findPage(pageId);
+  const book = data.notebooks.find((nb) => nb.id === notebookId);
+  if (!hit || !book || hit.notebook.id === notebookId) return;
+  mark();
+  const at = hit.section.pages.findIndex((p) => p.id === pageId);
+  if (at < 0) return;
+  const [page] = hit.section.pages.splice(at, 1);
+  if (!book.sections.length) book.sections.push({ id: uid(), name: 'Notes', pages: [] });
+  if (!Array.isArray(book.sections[0].pages)) book.sections[0].pages = [];
+  book.sections[0].pages.push(page);
+  persist();
+  renderAll();
+  renderSection();
+  toast('Board "' + page.name + '" moved to ' + book.name + '.');
+}
+
+// Move a card, and its group children, to another board. The card keeps its
+// place, so the new board shows it where it was. Strings stay on the old board.
+function moveCardToPage(noteId, pageId) {
+  const from = findNoteAnywhere(noteId);
+  const to = findPage(pageId);
+  if (!from || !to || (from.page && from.page.id === pageId)) return;
+  mark();
+  const source = from.page ? from.page.notes : data.inbox.notes;
+  const ids = new Set([noteId]);
+  const addKids = (id) => {
+    for (const note of source) {
+      if (note.parentId === id && !ids.has(note.id)) {
+        ids.add(note.id);
+        addKids(note.id);
+      }
+    }
+  };
+  addKids(noteId);
+  const moving = [];
+  for (const id of ids) {
+    const at = source.findIndex((n) => n.id === id);
+    if (at >= 0) moving.push(source.splice(at, 1)[0]);
+  }
+  if (!moving.length) return;
+  for (const note of moving) {
+    note.parentId = null;
+    to.page.notes.push(note);
+  }
+  if (from.page) {
+    from.page.links = (from.page.links || []).filter((l) => !ids.has(l.from) && !ids.has(l.to));
+  }
+  persist();
+  renderAll();
+  renderSection();
+  toast(moving.length === 1 ? 'Card moved to "' + to.page.name + '".' : moving.length + ' cards moved to "' + to.page.name + '".');
+}
+
 // The explorer tree over one page: the proposal and the manual parent together.
 function treeHtml() {
+  if (sectionView === 'workbench') return workTreeHtml();
   const page = activePage();
   if (!page) return '<p class="section-empty">Open a board to see its tree.</p>';
   const notes = activeNotes();
@@ -1792,19 +1976,14 @@ function renderSection() {
 function sectionBodyHtml(cards, gridClass, emptyText) {
   if (!cards.length) return `<p class="section-empty">${esc(emptyText)}</p>`;
   if (sectionMode === 'list') {
-    const page = activePage();
-    const tree = page ? finalTree(activeNotes(), activeLinks(), page.tree || { ignored: [] }) : null;
     return `<div class="section-list">
       <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
-      ${cards.map((card) => {
-        const depth = tree ? treeDepth(tree.parentOf, card.id) : 0;
-        return `
-      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${depth}">
+      ${cards.map((card) => `
+      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
         <span class="row-kicker">${esc(card.kicker)}</span>
-        <b class="row-name">${esc(truncateTitle(card.title))}</b>
+        <b>${esc(truncateTitle(card.title))}</b>
         <span class="row-meta">${esc(card.meta)}</span>
-      </button>`;
-      }).join('')}</div>`;
+      </button>`).join('')}</div>`;
   }
   if (sectionMode === 'sheet') return sheetHtml(cards);
   if (sectionMode === 'tree') return treeHtml();
@@ -8239,6 +8418,21 @@ sectionViewEl.addEventListener('click', (event) => {
     }
     return;
   }
+  const foldBtn = event.target.closest('[data-tree-fold]');
+  if (foldBtn) {
+    const key = foldBtn.dataset.treeFold;
+    if (key.startsWith('page:')) {
+      if (treeOpen.has(key)) treeOpen.delete(key); else treeOpen.add(key);
+    } else if (treeClosed.has(key)) treeClosed.delete(key); else treeClosed.add(key);
+    renderSection();
+    return;
+  }
+  const renameBtn = event.target.closest('[data-tree-rename]');
+  if (renameBtn) {
+    const [kind, id] = renameBtn.dataset.treeRename.split(':');
+    renameInTree(kind, id);
+    return;
+  }
   const sortBtn = event.target.closest('[data-sort-key]');
   if (sortBtn) {
     const key = sortBtn.dataset.sortKey;
@@ -8269,6 +8463,16 @@ sectionViewEl.addEventListener('click', (event) => {
   const card = event.target.closest('[data-card-kind]');
   if (!card) return;
   openCard(card.dataset.cardKind, card.dataset.cardId);
+});
+
+sectionViewEl.addEventListener('change', (event) => {
+  const pageMove = event.target.closest('[data-move-page]');
+  if (pageMove) {
+    if (pageMove.value) movePageToNotebook(pageMove.dataset.movePage, pageMove.value);
+    return;
+  }
+  const cardMove = event.target.closest('[data-move-card]');
+  if (cardMove && cardMove.value) moveCardToPage(cardMove.dataset.moveCard, cardMove.value);
 });
 
 let toastTimer = 0;

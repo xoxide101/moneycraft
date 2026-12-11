@@ -28,6 +28,11 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+The Workbench Tree view shows the whole work: binder, book, section, board,
+card. Close or open a branch, rename any title, move a board into another book,
+and move a card onto another board. A moved card keeps its place on the new
+board. List stays flat in board order.
+
 A board shows its cards as a tree. The tree is a proposal from the strings,
 the stages, the title prefixes and the layout. Each branch shows its reason and
 score. Pin sets the normal parent on the card; Ignore drops one proposal;

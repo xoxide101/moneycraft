@@ -2747,9 +2747,63 @@ body.flow .list-anchor {
 }
 
 /* Leave room for the string number at each end of the row. */
-/* The list view indents a card by its depth in the merged tree. */
-.section-row .row-kicker {
-  padding-left: calc(var(--depth, 0) * 16px);
+/* The work tree: every binder, book, section, board and card, with actions. */
+.tree-wrap.work .tree-row {
+  grid-template-columns: minmax(0, 1fr) 70px minmax(0, auto);
+}
+
+.tree-row.binder { background: #f7f2e4; border-left: 4px solid #24201a; }
+.tree-row.notebook { border-left: 4px solid #ffd166; }
+.tree-row.section { border-left: 4px solid #b8c4d6; }
+.tree-row.page { border-left: 4px solid #74c69d; }
+.tree-row.group { border-left: 4px solid #c9a0dc; }
+.tree-row.loose { background: #f7f2e4; }
+
+.tree-row.page .tree-name { font-size: 14px; }
+.tree-row.section .tree-name { font-size: 12px; font-weight: 600; color: #5b564a; }
+.tree-row.notebook .tree-name { font-size: 14px; }
+
+.tree-wrap.work .tree-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tree-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-fold {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font: 700 10px var(--ui);
+  color: #3a342b;
+  background: #efe8d8;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.tree-fold:hover { background: #e4dbc7; }
+
+.tree-fold-gap { flex: 0 0 auto; width: 18px; }
+
+.tree-acts { align-items: center; }
+
+.tree-move {
+  max-width: 160px;
+  padding: 3px 4px;
+  font: 600 10px var(--ui);
+  color: #3a342b;
+  background: #f4efe2;
+  border: 1px solid #d8d0bd;
+  border-radius: 5px;
+  cursor: pointer;
 }
 
 /* Sheet view: one row for each card, with sortable columns. */

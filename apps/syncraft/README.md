@@ -292,14 +292,23 @@ a proposed parent. Move a card or change a title and the proposal changes; your
 pins stay. The **Tree** view shows the result with the reason on each row, and
 the proposal is dropped when it would make a loop.
 
+The **Workbench** section shows the whole work as a tree: every binder, book,
+section, board and card, in the order it sits. The header counts them. Click a
+box to close or open a branch; boards start closed, so you can read the whole
+shape at once. **Rename** changes a title at any level. The menu on a board
+moves it into another book. The menu on a card moves it, and its group
+children, onto another board; the card keeps its place, so the new board shows
+it where it was, and the strings that held it stay on the old board. No move
+ever changes a card's place on the board it lands on, and no move deletes data.
+
 A section shows its work in six views. **Board** draws cards. **List** draws a
 row for each card. **Explorer** groups the rows by kind. **Sheet** draws a table
 with sortable columns for name, kind, stage and string count; click a column
 head to sort, and click it again to turn the sort around. **Pie** draws one
 slice for each stage and one dot for each card, with the strings as spokes;
 click a dot to open that card on the board. **Tree** shows the branches, their
-reason and their score. List indents each card by its depth, and Sheet has a
-Depth and a Parent column. The view and the sheet sort come back after a reload.
+reason and their score on a board, and the whole work on the Workbench. List
+stays flat, in board order. Sheet has a Depth and a Parent column. The view and the sheet sort come back after a reload.
 
 The app is guest-only by default: no account, no server call. A server copy is
 optional. Save one setting in this browser to turn it on:
