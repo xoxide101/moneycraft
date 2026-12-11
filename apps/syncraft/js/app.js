@@ -130,6 +130,9 @@ const inkToggle = $('ink-toggle');
 const inkColorEl = $('ink-color');
 const inkUndo = $('ink-undo');
 const inkClear = $('ink-clear');
+const flowLayer = $('flow-layer');
+const flowToggle = $('flow-toggle');
+const flowUnlink = $('flow-unlink');
 const searchEl = $('search');
 const menuEl = $('menu');
 const menuBtn = $('menu-btn');
@@ -216,6 +219,8 @@ let view = { x: 70, y: 70, z: 1 };
 let penOn = false;
 let penColor = '#1f2228';
 let inkDraw = null;
+let flowOn = false;
+let flowDrag = null;
 let undoStack = [];
 let redoStack = [];
 let drag = null;
@@ -247,6 +252,7 @@ function makeNote(text, x, y, w, h, color, extra = {}) {
     text: text || '',
     restedAt: null,
     parentId: null,
+    flowParentId: null,
     x: Math.round(x),
     y: Math.round(y),
     w: Math.round(w || 230),
@@ -578,6 +584,7 @@ function cleanNotes(list) {
       info: String(n.info == null ? '' : n.info).slice(0, 2000),
       tags: cleanTags(n.tags),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
+      flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
       parentId: n.parentId ? String(n.parentId) : null,
       x: number(n.x, 100),
@@ -589,6 +596,21 @@ function cleanNotes(list) {
     }));
   const ids = new Set(notes.map((n) => n.id));
   const byId = new Map(notes.map((n) => [n.id, n]));
+  for (const n of notes) {
+    // A flow link stays on one board, and it never makes a loop.
+    if (n.flowParentId && (!ids.has(n.flowParentId) || n.flowParentId === n.id)) n.flowParentId = null;
+    let flowCursor = n.flowParentId;
+    const flowSeen = new Set([n.id]);
+    while (flowCursor) {
+      if (flowSeen.has(flowCursor)) {
+        n.flowParentId = null;
+        break;
+      }
+      flowSeen.add(flowCursor);
+      const holder = byId.get(flowCursor);
+      flowCursor = holder ? holder.flowParentId : null;
+    }
+  }
   for (const n of notes) {
     if (n.parentId && !ids.has(n.parentId)) n.parentId = null;
     if (n.parentId === n.id) n.parentId = null;
@@ -929,6 +951,7 @@ function renderAll() {
   renderTree();
   renderBoard();
   renderInk();
+  renderFlow();
   renderChrome();
   renderRail();
   renderTabs();
@@ -2356,7 +2379,13 @@ function noteEl(note) {
     meta.append(actions);
     el.append(meta);
   }
-  el.append(...resizeHandles());
+  const pin = document.createElement('button');
+  pin.type = 'button';
+  pin.className = 'flow-pin';
+  pin.dataset.flowPin = '1';
+  pin.title = 'Drag a string from here to the card above';
+  pin.setAttribute('aria-label', 'Flow pin');
+  el.append(pin, ...resizeHandles());
   return el;
 }
 
@@ -2438,6 +2467,183 @@ function clearInk() {
   toast('Ink cleared. Undo brings it back.');
 }
 
+// The flow map numbers the work like an outline: 1, 2 at the top, 1a and 1b
+// under the first, 1a1 under that. The order follows the place on the board.
+function letterLabel(index) {
+  let n = index;
+  let label = '';
+  do {
+    label = String.fromCharCode(97 + (n % 26)) + label;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return label;
+}
+
+function flowMap(notes) {
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const children = new Map();
+  const roots = [];
+  for (const note of notes) {
+    const parent = note.flowParentId ? byId.get(note.flowParentId) : null;
+    if (parent && parent.id !== note.id) {
+      if (!children.has(parent.id)) children.set(parent.id, []);
+      children.get(parent.id).push(note);
+    } else {
+      roots.push(note);
+    }
+  }
+  // Only the tied work is numbered, so a loose card does not take a number.
+  const tied = new Set();
+  for (const note of notes) if (note.flowParentId && byId.has(note.flowParentId)) tied.add(note.id);
+  for (const [parentId, kids] of children) if (kids.length) tied.add(parentId);
+  const place = (a, b) => (a.y - b.y) || (a.x - b.x);
+  const numbers = new Map();
+  const seen = new Set();
+  const walk = (list, prefix, depth) => {
+    list.sort(place);
+    list.forEach((note, index) => {
+      if (seen.has(note.id)) return;
+      seen.add(note.id);
+      const label = depth % 2 === 1 ? String(index + 1) : letterLabel(index);
+      const number = prefix + label;
+      numbers.set(note.id, number);
+      walk(children.get(note.id) || [], number, depth + 1);
+    });
+  };
+  walk(roots.filter((note) => tied.has(note.id)), '', 1);
+  return { numbers, children };
+}
+
+function renderFlow() {
+  const notes = sectionView ? [] : shownNotes();
+  flowLayer.replaceChildren();
+  canvas.querySelectorAll('.flow-no').forEach((badge) => badge.remove());
+  if (!notes.length) {
+    flowLayer.style.display = sectionView ? 'none' : '';
+    return;
+  }
+  const { numbers } = flowMap(notes);
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  for (const [id, number] of numbers) {
+    const el = canvas.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
+    if (!el) continue;
+    const badge = document.createElement('span');
+    badge.className = 'flow-no';
+    badge.textContent = number;
+    badge.title = 'Flow number ' + number;
+    el.append(badge);
+  }
+  for (const note of notes) {
+    const parent = note.flowParentId ? byId.get(note.flowParentId) : null;
+    if (!parent) continue;
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', note.x);
+    line.setAttribute('y1', note.y);
+    line.setAttribute('x2', parent.x);
+    line.setAttribute('y2', parent.y);
+    line.setAttribute('class', 'flow-line');
+    const knot = document.createElementNS(SVG_NS, 'circle');
+    knot.setAttribute('cx', parent.x);
+    knot.setAttribute('cy', parent.y);
+    knot.setAttribute('r', '3');
+    knot.setAttribute('class', 'flow-knot');
+    flowLayer.append(line, knot);
+  }
+  flowLayer.style.display = sectionView ? 'none' : '';
+}
+
+function setFlow(on) {
+  flowOn = !!on;
+  document.body.classList.toggle('flow', flowOn);
+  flowToggle.classList.toggle('on', flowOn);
+  flowToggle.setAttribute('aria-pressed', flowOn ? 'true' : 'false');
+  if (flowOn) toast('Flow on. Drag a pin to the card above. Drag it off to cut.');
+}
+
+function startFlowDrag(event, id) {
+  const note = findActiveNote(id);
+  if (!note) return;
+  const line = document.createElementNS(SVG_NS, 'line');
+  line.setAttribute('class', 'flow-line live');
+  line.setAttribute('x1', note.x);
+  line.setAttribute('y1', note.y);
+  line.setAttribute('x2', note.x);
+  line.setAttribute('y2', note.y);
+  flowLayer.append(line);
+  flowDrag = { id, line, target: null, over: null, sx: event.clientX, sy: event.clientY, moved: false };
+  document.body.classList.add('stringing');
+}
+
+function flowMove(event) {
+  if (!flowDrag) return;
+  const point = toBoard(event.clientX, event.clientY);
+  flowDrag.line.setAttribute('x2', point.x);
+  flowDrag.line.setAttribute('y2', point.y);
+  if (Math.hypot(event.clientX - flowDrag.sx, event.clientY - flowDrag.sy) > 4) flowDrag.moved = true;
+  const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('.note');
+  flowDrag.over = under ? under.dataset.id : null;
+  const target = under && under.dataset.id !== flowDrag.id ? under.dataset.id : null;
+  if (flowDrag.target && flowDrag.target !== target) {
+    canvas.querySelector(`.note[data-id="${CSS.escape(flowDrag.target)}"]`)?.classList.remove('flow-target');
+  }
+  flowDrag.target = target;
+  if (target && under) under.classList.add('flow-target');
+}
+
+function flowEnd() {
+  if (!flowDrag) return;
+  const { id, line, target, over, moved } = flowDrag;
+  flowDrag = null;
+  document.body.classList.remove('stringing');
+  line.remove();
+  canvas.querySelectorAll('.flow-target').forEach((el) => el.classList.remove('flow-target'));
+  if (!moved) return;
+  const note = findActiveNote(id);
+  if (!note) return;
+  if (over === id) return;
+  if (target) {
+    let cursor = target;
+    const seen = new Set();
+    while (cursor) {
+      if (cursor === id) {
+        toast('That string would make a loop.');
+        return;
+      }
+      if (seen.has(cursor)) break;
+      seen.add(cursor);
+      const item = findActiveNote(cursor);
+      cursor = item ? item.flowParentId : null;
+    }
+    if (note.flowParentId === target) return;
+    mark();
+    note.flowParentId = target;
+    persist();
+    renderAll();
+    toast('String tied to the card above.');
+    return;
+  }
+  if (note.flowParentId) {
+    mark();
+    note.flowParentId = null;
+    persist();
+    renderAll();
+    toast('String cut.');
+  }
+}
+
+function unlinkFlow() {
+  const linked = [...selected].map((id) => findActiveNote(id)).filter((note) => note && note.flowParentId);
+  if (!linked.length) {
+    toast('Select a linked card first.');
+    return;
+  }
+  mark();
+  for (const note of linked) note.flowParentId = null;
+  persist();
+  renderAll();
+  toast(linked.length === 1 ? 'String cut.' : linked.length + ' strings cut.');
+}
+
 function boardPoint(event) {
   const rect = stage.getBoundingClientRect();
   return [
@@ -2491,6 +2697,7 @@ function inkEnd(event) {
 function applyView() {
   canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
   inkLayer.style.transform = canvas.style.transform;
+  flowLayer.style.transform = canvas.style.transform;
   $('zoom-label').textContent = Math.round(view.z * 100) + '%';
 }
 
@@ -4544,6 +4751,16 @@ function finishMarquee() {
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
+  const flowPin = event.target.closest('[data-flow-pin]');
+  if (flowPin) {
+    const holder = flowPin.closest('.note');
+    if (holder) {
+      event.preventDefault();
+      event.stopPropagation();
+      startFlowDrag(event, holder.dataset.id);
+    }
+    return;
+  }
   const el = event.target.closest('.note');
   if (!el) {
     if (spaceDown || sectionView) return;
@@ -4777,6 +4994,7 @@ function fileNotes(notes, row) {
     note.x = 140 + (note.x - minX);
     note.y = 120 + (note.y - minY);
     note.parentId = null;
+    note.flowParentId = null;
     target.push(note);
   }
   sel = null;
@@ -5420,9 +5638,21 @@ document.addEventListener('keydown', (event) => {
   }
   if (document.querySelector('dialog[open]')) return;
 
+  if (event.key === 'Escape' && flowDrag) {
+    event.preventDefault();
+    flowEnd();
+    return;
+  }
+
   if (event.key === 'Escape' && penOn) {
     event.preventDefault();
     setPen(false);
+    return;
+  }
+
+  if (event.key === 'Escape' && flowOn) {
+    event.preventDefault();
+    setFlow(false);
     return;
   }
 
@@ -5576,6 +5806,10 @@ inkToggle.addEventListener('click', () => setPen(!penOn));
 inkColorEl.addEventListener('change', () => { penColor = String(inkColorEl.value || '#1f2228'); });
 inkUndo.addEventListener('click', removeLastStroke);
 inkClear.addEventListener('click', clearInk);
+flowToggle.addEventListener('click', () => setFlow(!flowOn));
+flowUnlink.addEventListener('click', unlinkFlow);
+window.addEventListener('pointermove', flowMove);
+window.addEventListener('pointerup', flowEnd);
 $('onenote-input').addEventListener('change', () => {
   const input = $('onenote-input');
   const files = [...input.files];

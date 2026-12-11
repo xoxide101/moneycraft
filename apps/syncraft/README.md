@@ -33,6 +33,10 @@ Then open `http://localhost:8000/`.
 - The pen in the bottom left draws on the open board. The ink stays with the page
   and does not move with the ideas. **↶** removes the last stroke. **🗑** clears
   the board, and Undo brings it back. Press Esc to stop drawing.
+- **Flow map**: turn on **⛓** and a pin shows on each card. Drag a pin to the
+  card above it to tie a string. The card takes a number under that card: 1, then
+  1a and 1b, then 1a1. Drag a string off the board to cut it, or select the card
+  and press **✂**. A loose card has no number.
 - **File › Open a OneNote export…** reads the HTML export and makes one page
   for each file. The headings become notes.
 - The top bar, capture dialog and editor use the same 16-colour selector. The
@@ -184,6 +188,10 @@ This is the first version. Page text is an idea on a board, not a long document.
 A group holds ideas only. Tags are labels for search, not a filter yet. A OneNote
 `.one` notebook file cannot be read; use the HTML export. OneNote pictures stay
 out of the import.
+
+A flow card has one parent. The number follows the place on the board: the top
+card is 1, and the cards under it are 1a, 1b. You cannot set the order by hand
+yet. A string stays on its own board.
 The top form views list working data and captured items. A form is still a view,
 not a full editor. Volume can be empty until a capture uses it. The layer rail
 shows the work at a layer: click Idea, Sketch, Outline, Group, Folder, Binder,

@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=6" />
+    <link rel="stylesheet" href="./app.css?v=7" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -93,6 +93,7 @@
 
             <main id="stage" class="stage" aria-label="Board">
 
+        <svg id="flow-layer" class="flow-layer" aria-hidden="true"></svg>
         <div id="canvas"></div>
         <svg id="ink-layer" class="ink-layer" aria-hidden="true"></svg>
         <div id="marquee" class="marquee" hidden></div>
@@ -114,7 +115,7 @@
           <button id="size-apply" class="btn" type="button">Set</button>
         </div>
 
-        <div id="ink-bar" class="ink-bar" role="group" aria-label="Ink">
+        <div id="ink-bar" class="ink-bar" role="group" aria-label="Board tools">
           <button id="ink-toggle" class="zb" type="button" title="Pen: draw on this board" aria-pressed="false">✎</button>
           <select id="ink-color" title="Ink colour" aria-label="Ink colour">
             <option value="#1f2228">Ink black</option>
@@ -124,6 +125,9 @@
           </select>
           <button id="ink-undo" class="zb" type="button" title="Remove the last stroke">↶</button>
           <button id="ink-clear" class="zb" type="button" title="Clear the ink on this board">🗑</button>
+          <span class="ink-sep" aria-hidden="true"></span>
+          <button id="flow-toggle" class="zb" type="button" title="Flow: drag a pin to the card above, or drag a string off to cut it" aria-pressed="false">⛓</button>
+          <button id="flow-unlink" class="zb" type="button" title="Cut the string from the selected card">✂</button>
         </div>
 
         <div class="zoom" role="group" aria-label="Zoom">

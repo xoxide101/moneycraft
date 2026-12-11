@@ -1538,6 +1538,79 @@ body.sectioning .stage .zoom { display: none; }
 .size-panel input { width: 58px; height: 28px; padding: 0 6px; font-size: 12px; color: var(--ink); background: #191b20; border: 1px solid #3a3f48; border-radius: 5px; }
 .size-panel .btn { height: 28px; padding: 0 10px; }
 
+.flow-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.flow-line {
+  fill: none;
+  stroke: #c2410c;
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.65;
+}
+
+.flow-line.live {
+  stroke-dasharray: 5 4;
+  opacity: 1;
+}
+
+.flow-knot {
+  fill: #c2410c;
+  opacity: 0.85;
+}
+
+.flow-pin {
+  display: none;
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  z-index: 6;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid #fff9e8;
+  border-radius: 50%;
+  background: #c2410c;
+  box-shadow: 0 2px 5px rgba(64, 51, 22, 0.35);
+  cursor: crosshair;
+}
+
+body.flow .flow-pin { display: block; }
+
+.flow-pin:hover { background: #ea580c; }
+
+.flow-no {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  z-index: 6;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #1f2228;
+  color: #ffe3bd;
+  font: 600 10px var(--ui);
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.note.flow-target {
+  outline: 2px dashed #ea580c;
+  outline-offset: 2px;
+}
+
+.ink-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+}
+
 .ink-layer {
   position: absolute;
   inset: 0;

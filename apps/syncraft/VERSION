@@ -9,7 +9,8 @@ Built 2026-12-11.
 
 The open view comes back after a reload: the app saves the group you were in.
 A click on the layer rail shows the work at that layer. A note takes tags, the
-board takes ink, and File reads a OneNote HTML export.
+board takes ink, and File reads a OneNote HTML export. A card ties to the card
+above it with a string, and the map numbers the tied work 1, 1a, 1b, 1a1.
 
 The browser store belongs to Syncraft alone. Every key starts with `syncraft.`
 and the database is `syncraft-db`. The colour tool and the editor paste mode
