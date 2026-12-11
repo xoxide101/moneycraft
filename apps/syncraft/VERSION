@@ -28,6 +28,10 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+Insert adds loose items: a loose note, a loose box and a loose circle. They sit
+on the board with no card body and no number. Tie a string to one, or click
+Card to make it a real card with that text as the title.
+
 The Workbench Tree view shows the whole work: binder, book, section, board,
 card. Close or open a branch, rename any title, move a board into another book,
 and move a card onto another board. A moved card keeps its place on the new

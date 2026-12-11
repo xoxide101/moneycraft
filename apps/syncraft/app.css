@@ -2939,6 +2939,69 @@ body.flow .list-anchor {
 
 .tree-btn:hover { background: #ece4d2; }
 
+/* Loose items: text and shapes that sit on the board by themselves. */
+.note.loose {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+
+.note.loose .note-tape { display: none; }
+
+.note.loose-text {
+  background: #fffdf7;
+  border: 1px dashed #b9ae95;
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+
+.note.loose-box,
+.note.loose-circle {
+  background: rgba(255, 253, 247, 0.55);
+  border: 2px solid #3a342b;
+}
+
+.note.loose-circle { border-radius: 50%; }
+
+.note.loose .loose-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  text-align: center;
+  font: 600 12px var(--ui);
+  color: #3a342b;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.note.loose .loose-acts {
+  position: absolute;
+  top: -11px;
+  right: 0;
+  display: none;
+  gap: 4px;
+}
+
+.note.loose:hover .loose-acts,
+.note.loose.sel .loose-acts { display: flex; }
+
+.note.loose .loose-acts button {
+  padding: 2px 6px;
+  font: 600 9px var(--ui);
+  color: #3a342b;
+  background: #f4efe2;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 /* Pie view: one slice for each stage, one dot for each card. */
 .pie-wrap {
   display: grid;

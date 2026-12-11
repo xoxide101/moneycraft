@@ -301,6 +301,15 @@ children, onto another board; the card keeps its place, so the new board shows
 it where it was, and the strings that held it stay on the old board. No move
 ever changes a card's place on the board it lands on, and no move deletes data.
 
+The board takes loose items too. **Insert → Add a loose note** puts a small text
+item on the board. **Add a loose box** and **Add a loose circle** put a bare
+shape there. A loose item is not a card: it has no body, no stage and no card
+number. Drag it where you want it, and give it a string like any other box.
+Hover it and click **Text** to change the words. Click **Card** when the item
+has enough context; it becomes a card with that text as its title, and the
+editor opens so you can add the body. A loose item with no string takes no part
+in the card tree, because it is not a card yet.
+
 A section shows its work in six views. **Board** draws cards. **List** draws a
 row for each card. **Explorer** groups the rows by kind. **Sheet** draws a table
 with sortable columns for name, kind, stage and string count; click a column

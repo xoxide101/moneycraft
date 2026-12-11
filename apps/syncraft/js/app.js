@@ -1204,6 +1204,7 @@ function cleanNotes(list) {
       stage: cleanStage(n.stage, n.class === 'index' ? 'index' : 'note'),
       num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
       kind: n.kind === 'list' ? 'list' : n.kind === 'doc' ? 'doc' : 'note',
+      loose: n.loose === 'text' || n.loose === 'box' || n.loose === 'circle' ? n.loose : undefined,
       list: cleanList(n.list),
       doc: cleanDoc(n.doc),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
@@ -3092,12 +3093,13 @@ function ensureCardNumbers() {
   const notes = activeNotes();
   const taken = new Set();
   for (const note of notes) {
+    if (note.loose) continue;
     if (Number.isInteger(note.num) && note.num > 0 && !taken.has(note.num)) taken.add(note.num);
     else note.num = 0;
   }
   let next = 1;
   for (const note of notes) {
-    if (note.num) continue;
+    if (note.loose || note.num) continue;
     while (taken.has(next)) next += 1;
     note.num = next;
     taken.add(next);
@@ -3338,6 +3340,7 @@ function cardLabel(note) {
 
 function noteEl(note) {
   const isIndex = note.class === 'index';
+  const isLoose = Boolean(note.loose);
   const capture = note.capture || null;
   const el = document.createElement('article');
   el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (note.restedAt ? ' rested' : '') + (selected.has(note.id) ? ' sel' : '');
@@ -3350,6 +3353,28 @@ function noteEl(note) {
   el.style.width = note.w + 'px';
   el.style.height = note.h + 'px';
   el.style.setProperty('--tilt', tiltFor(note.id) + 'deg');
+  if (isLoose) {
+    el.classList.add('loose', 'loose-' + note.loose);
+    el.style.setProperty('--tilt', '0deg');
+    const body = document.createElement('span');
+    body.className = 'loose-body';
+    body.textContent = note.text || (note.loose === 'text' ? 'Loose note' : '');
+    const acts = document.createElement('span');
+    acts.className = 'loose-acts';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.dataset.looseEdit = '1';
+    edit.textContent = 'Text';
+    edit.title = 'Change the text of this loose item';
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.dataset.looseCard = '1';
+    card.textContent = 'Card';
+    card.title = 'Make this loose item a card';
+    acts.append(edit, card);
+    el.append(body, acts, ...resizeHandles());
+    return el;
+  }
 
   const tape = document.createElement('span');
   tape.className = 'note-tape';
@@ -4991,6 +5016,58 @@ function toBoard(clientX, clientY) {
   };
 }
 
+// A loose item is text or a shape that sits on the board by itself. It has no
+// card body. Tie a string to it, or make it a card when it has context.
+function makeLoose(type, x, y) {
+  const size = type === 'circle' ? { w: 130, h: 130 } : type === 'box' ? { w: 190, h: 110 } : { w: 170, h: 44 };
+  const label = type === 'text' ? 'Loose note' : type === 'box' ? 'Loose box' : 'Loose circle';
+  const note = makeNote('', x - size.w / 2, y - size.h / 2, size.w, size.h, newColor, { parentId: viewParent || null });
+  note.loose = type;
+  note.title = '';
+  note.text = label;
+  return note;
+}
+
+function addLoose(type) {
+  const p = boardCenter();
+  const placed = activeNotes().filter((n) => n.loose).length % 6;
+  mark();
+  const note = makeLoose(type, p.x + placed * 36, p.y + placed * 26);
+  activeNotes().push(note);
+  sel = note.id;
+  selected = new Set([note.id]);
+  persist();
+  renderBoard();
+  renderChrome();
+  toast('Loose ' + (type === 'text' ? 'note' : type) + ' added. Drag it, or tie a string to it.');
+}
+
+async function editLoose(note) {
+  if (!note || !note.loose) return;
+  const next = await askName('Loose ' + (note.loose === 'text' ? 'note' : note.loose), note.text, 'Short text. Leave it empty for a bare shape.');
+  if (next == null) return;
+  mark();
+  note.text = next.trim();
+  persist();
+  renderBoard();
+}
+
+function makeLooseCard(note) {
+  if (!note || !note.loose) return;
+  mark();
+  const title = String(note.text || '').trim() || (note.loose === 'text' ? 'New card' : 'New card from shape');
+  delete note.loose;
+  note.title = truncateTitle(title);
+  note.text = '';
+  note.h = Math.max(note.h, 150);
+  note.w = Math.max(note.w, 230);
+  persist();
+  renderBoard();
+  renderChrome();
+  openEditor(note.id);
+  toast('It is a card now. Add the body text.');
+}
+
 function addNoteAt(x, y) {
   mark();
   const note = makeNote('', x - 115, y - 75, 230, 150, newColor, { parentId: viewParent || null });
@@ -5013,6 +5090,10 @@ function centerNote() {
 function openEditor(id) {
   const note = findActiveNote(id);
   if (!note || note.class === 'index') return;
+  if (note.loose) {
+    editLoose(note);
+    return;
+  }
   if (!window.CraftEditor || !window.CraftEditor.mount) {
     toast('The rich editor did not load.');
     return;
@@ -6935,7 +7016,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -6966,7 +7047,7 @@ canvas.addEventListener('dblclick', (event) => {
 });
 
 canvas.addEventListener('click', (event) => {
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -6977,7 +7058,9 @@ canvas.addEventListener('click', (event) => {
   const el = action.closest('.note');
   const note = el ? findActiveNote(el.dataset.id) : null;
   if (!note) return;
-  if (action.dataset.editGroup) openGroupEditor(note.id);
+  if (action.dataset.looseEdit) editLoose(note);
+  else if (action.dataset.looseCard) makeLooseCard(note);
+  else if (action.dataset.editGroup) openGroupEditor(note.id);
   else if (action.dataset.openGroup) openIndex(note.id);
   else if (action.dataset.openLink) openCaptureLink(note);
   else openCaptureEditor(note);
@@ -7497,6 +7580,9 @@ menuEl.addEventListener('click', (event) => {
   closeMenu();
   if (action === 'capture') captureFromClipboard();
   else if (action === 'capture-file') $('capture-file-input').click();
+  else if (action === 'loose-text') addLoose('text');
+  else if (action === 'loose-box') addLoose('box');
+  else if (action === 'loose-circle') addLoose('circle');
   else if (action === 'file') openFileDialog();
   else if (action === 'name') renameSelectedIdea();
   else if (action === 'rest') restSelected();
