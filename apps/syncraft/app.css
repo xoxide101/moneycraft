@@ -1720,6 +1720,10 @@ body.sectioning .stage .zoom { display: none; }
   background: #ffb27a;
 }
 
+body.tying .note {
+  cursor: crosshair;
+}
+
 .link-row em {
   color: var(--dim);
   font-style: normal;
@@ -2096,6 +2100,43 @@ body.flow .flow-pin { display: block; }
 
 .menu button:hover { background: #343840; }
 .menu hr { margin: 5px 4px; border: 0; border-top: 1px solid #343840; }
+
+.context-menu {
+  position: fixed;
+  z-index: 85;
+  min-width: 196px;
+  padding: 5px;
+  background: #23262d;
+  border: 1px solid #3a3f48;
+  border-radius: 10px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+}
+
+.context-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.context-menu button:hover {
+  background: #343840;
+}
+
+.context-menu button:disabled {
+  color: #6b7280;
+  cursor: default;
+}
+
+.context-menu button:disabled:hover {
+  background: transparent;
+}
 
 /* ----------------------------------------------------------------- dialogs */
 

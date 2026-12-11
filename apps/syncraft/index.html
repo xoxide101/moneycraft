@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=18" />
+    <link rel="stylesheet" href="./app.css?v=19" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -51,6 +51,7 @@
       <button data-group-act="edit" role="menuitem">Edit group</button>
       <button data-group-act="open" role="menuitem">Go to group</button>
     </div>
+    <div id="link-menu" class="context-menu" role="menu" hidden></div>
     <div id="tree-menu" class="group-menu" role="menu" hidden>
       <button data-tree-act="edit" role="menuitem">Edit idea</button>
       <button data-tree-act="copy" role="menuitem">Copy idea</button>
@@ -127,7 +128,7 @@
           <button id="ink-clear" class="zb" type="button" title="Clear the ink on this board">🗑</button>
           <span class="ink-sep" aria-hidden="true"></span>
           <button id="flow-toggle" class="zb" type="button" title="Flow: drag a pin to a card above. Click a string to style or cut it." aria-pressed="false">⛓</button>
-          <button id="flow-unlink" class="zb" type="button" title="Cut the string from the selected card">✂</button>
+          <button id="flow-unlink" class="zb" type="button" title="Cut the selected string, or the strings on the selected card">✂</button>
           <span class="ink-sep" aria-hidden="true"></span>
           <button id="todo-toggle" class="zb" type="button" title="To-do: list the open tasks on this board" aria-pressed="false">☑</button>
         </div>

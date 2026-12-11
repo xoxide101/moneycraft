@@ -169,6 +169,7 @@ const linkTitleEl = $('link-title');
 const linkStyleBox = $('link-style');
 const linkConnsEl = $('link-conns');
 const linkThreadEl = $('link-thread');
+const linkMenu = $('link-menu');
 const linkColorEl = $('link-color');
 const linkWeightEl = $('link-weight');
 const linkPinEl = $('link-pin');
@@ -261,6 +262,8 @@ let penColor = '#1f2228';
 let inkDraw = null;
 let flowOn = false;
 let todoOpen = false;
+let tieFrom = null;
+let menuTarget = null;
 let flowDrag = null;
 let selLink = null;
 let linkStyle = { color: LINK_COLORS[0], weight: 'string', pin: 'round' };
@@ -2875,7 +2878,7 @@ function renderFlow() {
       const total = group.get(key) || 1;
       const index = used.get(key) || 0;
       used.set(key, index + 1);
-      const shift = (index - (total - 1) / 2) * 18;
+      const shift = (index - (total - 1) / 2) * 24;
       let marginX = at.fx === 0 ? -9 : at.fx === 1 ? 9 : 0;
       let marginY = at.fy === 0 ? -9 : at.fy === 1 ? 9 : 0;
       if (at.fy === 0 || at.fy === 1) marginX += shift;
@@ -2887,9 +2890,10 @@ function renderFlow() {
       badge.style.top = at.fy * 100 + '%';
       badge.style.marginLeft = marginX + 'px';
       badge.style.marginTop = marginY + 'px';
-      badge.textContent = String(link.no || '?');
+      const mark = link.two ? '<>' : noteId === link.from ? '>' : '<';
+      badge.textContent = String(link.no || '?') + mark;
       const other = byId.get(noteId === link.from ? link.to : link.from);
-      badge.title = 'String ' + (link.no || '?') + (other ? ': ' + displayTitle(other) : '') + '. Drag it to another spot or card.';
+      badge.title = 'String ' + (link.no || '?') + (link.two ? ', two-way' : mark === '>' ? ', points up' : ', points down') + (other ? ': ' + displayTitle(other) : '') + '. Drag it to another spot or card.';
       el.append(badge);
     };
     for (const link of links) {
@@ -3221,7 +3225,7 @@ function linkAt(clientX, clientY) {
     const from = byId.get(link.from);
     const to = byId.get(link.to);
     if (!from || !to) continue;
-    const distance = segmentDistance(point, cardSpot(from), cardSpot(to));
+    const distance = segmentDistance(point, spotPoint(from, link.fromSpot), spotPoint(to, link.toSpot));
     if (distance <= bestDistance) {
       bestDistance = distance;
       best = link;
@@ -5289,6 +5293,126 @@ function closeGroupMenu() {
   groupMenuId = null;
 }
 
+/* --------------------------------------------------------------- string menu */
+
+function closeLinkMenu() {
+  linkMenu.hidden = true;
+  menuTarget = null;
+}
+
+function startTieFrom(noteId) {
+  tieFrom = noteId;
+  document.body.classList.add('tying');
+  toast('Click a card to tie a string from this card.');
+}
+
+function cancelTie() {
+  if (!tieFrom) return;
+  tieFrom = null;
+  document.body.classList.remove('tying');
+}
+
+function linkMenuItems(target) {
+  const links = activeLinks();
+  if (target.kind === 'note') {
+    const mine = links.filter((link) => link.from === target.noteId || link.to === target.noteId);
+    const note = findActiveNote(target.noteId);
+    return [
+      { key: 'tie', label: 'Add string from this card' },
+      { key: 'thread', label: 'Show this thread' },
+      { key: 'props', label: 'Edit this card' },
+      { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
+    ].filter((item) => item.key !== 'props' || (note && note.class !== 'index'));
+  }
+  const link = links.find((item) => item.id === target.linkId);
+  if (!link) return [];
+  return [
+    { key: 'props', label: 'Properties…' },
+    { key: 'two', label: link.two ? 'Make it one-way' : 'Make it two-way' },
+    { key: 'thread', label: 'Show this thread' },
+    { key: 'cut', label: 'Cut this string' },
+  ];
+}
+
+function openLinkMenu(x, y, target) {
+  closeGroupMenu();
+  if (!appMenuEl.hidden) closeAppMenu();
+  if (typeof closeTreeMenu === 'function') closeTreeMenu();
+  const items = linkMenuItems(target);
+  if (!items.length) return;
+  menuTarget = target;
+  linkMenu.innerHTML = items
+    .map((item) => `<button type="button" role="menuitem" data-link-menu="${item.key}"${item.off ? ' disabled' : ''}>${esc(item.label)}</button>`)
+    .join('');
+  linkMenu.hidden = false;
+  const left = Math.max(8, Math.min(x, window.innerWidth - linkMenu.offsetWidth - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - linkMenu.offsetHeight - 8));
+  linkMenu.style.left = left + 'px';
+  linkMenu.style.top = top + 'px';
+  renderLinkPanel();
+}
+
+function cutLinksFor(noteId) {
+  const links = activeLinks();
+  const keep = links.filter((link) => link.from !== noteId && link.to !== noteId);
+  const cut = links.length - keep.length;
+  if (!cut) {
+    toast('That card has no string.');
+    return;
+  }
+  mark();
+  links.length = 0;
+  links.push(...keep);
+  if (selLink) selLink = null;
+  persist();
+  renderAll();
+  toast(cut === 1 ? 'String cut.' : cut + ' strings cut.');
+}
+
+function runLinkMenu(key, target) {
+  const links = activeLinks();
+  if (key === 'tie' && target.kind === 'note') {
+    startTieFrom(target.noteId);
+    return;
+  }
+  if (key === 'props') {
+    if (target.kind === 'note') openEditor(target.noteId);
+    else selectLink(target.linkId);
+    return;
+  }
+  if (key === 'thread') {
+    if (target.kind === 'note') selectNote(target.noteId);
+    else selectLink(target.linkId);
+    renderLinkPanel();
+    return;
+  }
+  if (key === 'cut') {
+    if (target.kind === 'note') {
+      cutLinksFor(target.noteId);
+      return;
+    }
+    const at = links.findIndex((link) => link.id === target.linkId);
+    if (at < 0) return;
+    mark();
+    links.splice(at, 1);
+    selLink = null;
+    persist();
+    renderAll();
+    toast('String cut.');
+    return;
+  }
+  if (key === 'two' && target.kind === 'link') {
+    const link = links.find((item) => item.id === target.linkId);
+    if (!link) return;
+    mark();
+    link.two = !link.two;
+    selLink = link.id;
+    persist();
+    renderAll();
+    toast(link.two ? 'Two-way string. It is thicker now.' : 'One-way string. It is thinner now.');
+  }
+}
+
 function openIndex(id) {
   const item = findActiveNote(id);
   if (!item || item.class !== 'index') return;
@@ -5544,6 +5668,22 @@ function finishMarquee() {
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
+  if (tieFrom) {
+    const tieEl = event.target.closest('.note');
+    const fromId = tieFrom;
+    if (!tieEl) return;
+    if (tieEl.dataset.id === fromId) {
+      cancelTie();
+      toast('A card cannot tie to itself.');
+      return;
+    }
+    event.preventDefault();
+    cancelTie();
+    const fromNote = findActiveNote(fromId);
+    const toNote = findActiveNote(tieEl.dataset.id);
+    if (fromNote && toNote) tieString(fromId, tieEl.dataset.id, nearestSpot(fromNote, toNote), nearestSpot(toNote, fromNote));
+    return;
+  }
   const idxPin = event.target.closest('[data-link-id]');
   if (idxPin) {
     event.preventDefault();
@@ -5619,14 +5759,49 @@ canvas.addEventListener('click', (event) => {
 });
 
 canvas.addEventListener('contextmenu', (event) => {
-  const el = event.target.closest('.note.index');
-  if (!el) return;
+  const indexEl = event.target.closest('.note.index');
+  if (indexEl) {
+    event.preventDefault();
+    selectNote(indexEl.dataset.id);
+    openGroupMenu(event.clientX, event.clientY, indexEl.dataset.id);
+    return;
+  }
+  const badge = event.target.closest('[data-link-id]');
+  if (badge) {
+    event.preventDefault();
+    const link = activeLinks().find((item) => item.id === badge.dataset.linkId);
+    if (link) {
+      selectLink(link.id);
+      openLinkMenu(event.clientX, event.clientY, { kind: 'link', linkId: link.id });
+    }
+    return;
+  }
+  const noteEl = event.target.closest('.note');
+  if (noteEl) {
+    event.preventDefault();
+    selectNote(noteEl.dataset.id);
+    openLinkMenu(event.clientX, event.clientY, { kind: 'note', noteId: noteEl.dataset.id });
+    return;
+  }
+  const line = linkAt(event.clientX, event.clientY);
+  if (!line) return;
   event.preventDefault();
-  selectNote(el.dataset.id);
-  openGroupMenu(event.clientX, event.clientY, el.dataset.id);
+  selectLink(line.id);
+  openLinkMenu(event.clientX, event.clientY, { kind: 'link', linkId: line.id });
+});
+
+// A right-click on a string outside the canvas area still gets the string menu.
+stage.addEventListener('contextmenu', (event) => {
+  if (event.target.closest('.note, .zoom, .empty, .size-panel, #ink-bar, .link-panel, .todo-panel, .context-menu')) return;
+  const line = linkAt(event.clientX, event.clientY);
+  if (!line) return;
+  event.preventDefault();
+  selectLink(line.id);
+  openLinkMenu(event.clientX, event.clientY, { kind: 'link', linkId: line.id });
 });
 
 stage.addEventListener('pointerdown', (event) => {
+  if (!linkMenu.hidden) closeLinkMenu();
   if (event.target.closest('.note, .zoom, .empty, .size-panel, #ink-bar, .link-panel, .todo-panel')) return;
   if (event.button === 1 || spaceDown) {
     pan = { sx: event.clientX, sy: event.clientY, ox: view.x, oy: view.y };
@@ -5635,10 +5810,14 @@ stage.addEventListener('pointerdown', (event) => {
     return;
   }
   if (event.button === 0) {
-    if (sectionView) selectNote(null);
-    else if (linkAt(event.clientX, event.clientY)) {
-      // A click on a string picks the string, not the board.
-    } else startMarquee(event);
+    if (sectionView) {
+      selectNote(null);
+      return;
+    }
+    // A click on a string picks the string, not the board.
+    const hit = linkAt(event.clientX, event.clientY);
+    if (hit) selectLink(hit.id);
+    else startMarquee(event);
   }
 });
 
@@ -6456,6 +6635,19 @@ document.addEventListener('keydown', (event) => {
   }
   if (document.querySelector('dialog[open]')) return;
 
+  if (event.key === 'Escape' && !linkMenu.hidden) {
+    event.preventDefault();
+    closeLinkMenu();
+    return;
+  }
+
+  if (event.key === 'Escape' && tieFrom) {
+    event.preventDefault();
+    cancelTie();
+    toast('String cancelled.');
+    return;
+  }
+
   if (event.key === 'Escape' && todoOpen) {
     event.preventDefault();
     setTodoOpen(false);
@@ -6649,6 +6841,16 @@ linkPinEl.innerHTML = LINK_PINS.map((pin) => `<option value="${pin.key}">${pin.n
 linkColorEl.addEventListener('change', () => applyLinkStyle({ color: linkColorEl.value }));
 linkWeightEl.addEventListener('change', () => applyLinkStyle({ weight: linkWeightEl.value }));
 linkPinEl.addEventListener('change', () => applyLinkStyle({ pin: linkPinEl.value }));
+linkMenu.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-link-menu]');
+  if (!btn || btn.disabled) return;
+  const target = menuTarget;
+  closeLinkMenu();
+  if (target) runLinkMenu(btn.dataset.linkMenu, target);
+});
+document.addEventListener('click', (event) => {
+  if (!linkMenu.hidden && !event.target.closest('#link-menu')) closeLinkMenu();
+});
 linkThreadEl.addEventListener('click', (event) => {
   const row = event.target.closest('[data-link-goto]');
   if (!row) return;

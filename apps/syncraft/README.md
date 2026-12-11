@@ -53,6 +53,12 @@ Then open `http://localhost:8000/`.
   strings in the whole chain, and the chain as an indented list of flow numbers.
   The thread grows or shrinks as strings are added or cut. Click a row to go to
   that card.
+- Right-click a card for **Add string from this card**, **Show this thread**,
+  **Edit this card** and **Cut its strings**. After **Add string**, click another
+  card to tie it. Right-click a string, its line or its number for
+  **Properties…**, **Make it one-way** or **Make it two-way**, **Show this
+  thread** and **Cut this string**. A number shows its direction: `3>` points up,
+  `<3` points down, and `6<>` is two-way.
   Select a card to list the cards it ties up and down; click a row to go there.
   A card takes a number under its one string up: 1, then 1a and 1b, then 1a1. A
   loose card, or a card with two strings up, has no number.
