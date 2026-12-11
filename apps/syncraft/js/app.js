@@ -158,6 +158,7 @@ const inkColorEl = $('ink-color');
 const inkUndo = $('ink-undo');
 const inkClear = $('ink-clear');
 const flowLayer = $('flow-layer');
+const flowInside = $('flow-inside');
 const flowToggle = $('flow-toggle');
 const flowUnlink = $('flow-unlink');
 const linkPanel = $('link-panel');
@@ -621,13 +622,21 @@ function cleanLinks(rawLinks, notes) {
   // A string and its reverse are one two-way string. It is drawn thicker.
   const mergedOut = mergeReverseLinks(out);
   // Keep a number on every string, so a badge at each end shows which string
-  // it is. The number only goes up.
-  const kept = pruneLinkLoops(mergedOut, notes);
+  // it is. The number only goes up. A copy can hold one link twice, so keep
+  // one copy and one number for each link.
+  const pruned = pruneLinkLoops(mergedOut, notes);
+  const seenIds = new Set();
+  const kept = [];
+  for (const link of pruned) {
+    if (seenIds.has(link.id)) continue;
+    seenIds.add(link.id);
+    kept.push(link);
+  }
   const byId = new Map(notes.map((note) => [note.id, note]));
   const taken = new Set();
   for (const link of kept) {
     const no = Number(link.no);
-    link.no = Number.isInteger(no) && no > 0 && no < 1000000 ? no : 0;
+    link.no = Number.isInteger(no) && no > 0 && no < 1000000 && !taken.has(no) ? no : 0;
     if (link.no) taken.add(link.no);
   }
   let next = 1;
@@ -2900,23 +2909,49 @@ function listRowEl(note, itemId) {
   return canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .list-row[data-item="${CSS.escape(itemId)}"]`);
 }
 
-// Where a string meets a list card: the left or right end of an item line, or
-// the middle of the title bar.
+// An item string ends just inside the card, next to the item. The line meets
+// the card border and a short stub carries it in to the item end.
+const ITEM_INSET = 12;
+
+function itemRowY(note, itemId) {
+  const rect = cardRect(note);
+  const row = listRowEl(note, itemId);
+  if (!row) return null;
+  return rect.y + row.offsetTop + row.offsetHeight / 2;
+}
+
+// The point inside the card, at the left or right end of the item line.
 function anchorPoint(note, anchor) {
   if (!anchor) return null;
   const rect = cardRect(note);
   if (anchor === 'group') return [rect.x + rect.w / 2, rect.y];
   if (!anchor.startsWith('item:')) return null;
   const [, itemId, side] = anchor.split(':');
-  const row = listRowEl(note, itemId);
-  if (!row) return null;
-  const y = rect.y + row.offsetTop + row.offsetHeight / 2;
+  const y = itemRowY(note, itemId);
+  if (y === null) return null;
+  return [side === 'right' ? rect.x + rect.w - ITEM_INSET : rect.x + ITEM_INSET, y];
+}
+
+// The point where the stub meets the card border.
+function anchorEdgePoint(note, anchor) {
+  if (!anchor || !anchor.startsWith('item:')) return null;
+  const rect = cardRect(note);
+  const [, itemId, side] = anchor.split(':');
+  const y = itemRowY(note, itemId);
+  if (y === null) return null;
   return [side === 'right' ? rect.x + rect.w : rect.x, y];
+}
+
+// The outer point of any anchor: the border for an item, the inner point for
+// the list title.
+function linkPoint(note, anchor) {
+  if (!anchor) return null;
+  return anchor.startsWith('item:') ? anchorEdgePoint(note, anchor) : anchorPoint(note, anchor);
 }
 
 function endPoint(note, link, side) {
   const anchor = side === 'from' ? link.fromAnchor : link.toAnchor;
-  return anchorPoint(note, anchor) || spotPoint(note, side === 'from' ? link.fromSpot : link.toSpot);
+  return linkPoint(note, anchor) || spotPoint(note, side === 'from' ? link.fromSpot : link.toSpot);
 }
 
 // The visible name of one end of a string: '#7 L2' for item 2 of card 7.
@@ -2934,12 +2969,17 @@ function anchorLabel(noteId, anchor) {
 function drawFlowLines() {
   if (sectionView) {
     flowLayer.replaceChildren();
+    flowInside.replaceChildren();
     flowLayer.style.display = 'none';
+    flowInside.style.display = 'none';
     return;
   }
   const notes = shownNotes();
   const byId = new Map(notes.map((note) => [note.id, note]));
   const parts = [];
+  // A string that holds a list item runs over the card for a short way, so it
+  // is drawn on a layer above the cards.
+  const stubs = [];
   for (const link of activeLinks()) {
     const from = byId.get(link.from);
     const to = byId.get(link.to);
@@ -2964,9 +3004,28 @@ function drawFlowLines() {
     knot.style.fill = pin.color;
     knot.setAttribute('class', 'flow-knot');
     parts.push(line, knot);
+    const width = weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0) + 'px';
+    for (const [note, anchor] of [[from, link.fromAnchor], [to, link.toAnchor]]) {
+      if (!anchor || !anchor.startsWith('item:')) continue;
+      const edge = anchorEdgePoint(note, anchor);
+      const inner = anchorPoint(note, anchor);
+      if (!edge || !inner) continue;
+      const stub = document.createElementNS(SVG_NS, 'line');
+      stub.setAttribute('x1', edge[0]);
+      stub.setAttribute('y1', edge[1]);
+      stub.setAttribute('x2', inner[0]);
+      stub.setAttribute('y2', inner[1]);
+      stub.style.stroke = link.color;
+      stub.style.strokeWidth = width;
+      stub.style.strokeDasharray = weight.dash || '';
+      stub.setAttribute('class', 'flow-line flow-stub' + (link.id === selLink ? ' sel' : ''));
+      stubs.push(stub);
+    }
   }
   flowLayer.replaceChildren(...parts);
   flowLayer.style.display = '';
+  flowInside.replaceChildren(...stubs);
+  flowInside.style.display = '';
 }
 
 let flowFrame = 0;
@@ -3038,7 +3097,7 @@ function renderFlow() {
         const row = note ? listRowEl(note, itemId) : null;
         badge.style.left = itemSide === 'right' ? '100%' : '0%';
         badge.style.top = (row ? row.offsetTop + row.offsetHeight / 2 : 40) + 'px';
-        badge.style.marginLeft = ((itemSide === 'right' ? 9 : -9) + shift) + 'px';
+        badge.style.marginLeft = ((itemSide === 'right' ? -ITEM_INSET - 9 : ITEM_INSET - 9) + shift) + 'px';
         badge.style.marginTop = '-9px';
       } else {
         let marginX = at.fx === 0 ? -9 : at.fx === 1 ? 9 : 0;
@@ -3137,7 +3196,7 @@ function startFlowDrag(event, id, anchor = '') {
   const note = findActiveNote(id);
   if (!note) return;
   const spot = spotAtPoint(note, toBoard(event.clientX, event.clientY));
-  const [sx, sy] = (anchor && anchorPoint(note, anchor)) || spotPoint(note, spot);
+  const [sx, sy] = (anchor && linkPoint(note, anchor)) || spotPoint(note, spot);
   const line = document.createElementNS(SVG_NS, 'line');
   line.setAttribute('class', 'flow-line live');
   line.setAttribute('x1', sx);
@@ -3227,7 +3286,7 @@ function flowMove(event) {
     }
     if (note) {
       spot = spotAtPoint(note, point);
-      end = (anchor && anchorPoint(note, anchor)) || spotPoint(note, spot);
+      end = (anchor && linkPoint(note, anchor)) || spotPoint(note, spot);
     }
   }
   drag.line.setAttribute('x2', end[0]);
@@ -3670,6 +3729,7 @@ function applyView() {
   canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
   inkLayer.style.transform = canvas.style.transform;
   flowLayer.style.transform = canvas.style.transform;
+  flowInside.style.transform = canvas.style.transform;
   $('zoom-label').textContent = Math.round(view.z * 100) + '%';
 }
 

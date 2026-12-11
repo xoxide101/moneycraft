@@ -34,9 +34,10 @@ Then open `http://localhost:8000/`.
   becomes a list with two items. Right-click it again for **Add item to the
   list**. Double-click an item to rename it, then press Enter.
 - A list item is its own string end. Turn on **⛓** and a small dot shows at the
-  left and the right end of each item line. Drag a dot to a card to tie that
-  item. Drag a card pin onto an item line to tie the card to that item. The
-  string meets the row at its left or right end, not at the card border.
+  left and the right end of each item line, inside the card. Drag a dot to a
+  card to tie that item. Drag a card pin onto an item line to tie the card to
+  that item. The string runs into the card and stops at the dot beside the item.
+  Its number sits on the card border, next to the dot.
 - The list title has one dot at the top of the card. Drag it to tie the whole
   list. The panel names each end: `#5 L2` is item 2 of card 5, and `#5 list` is
   the list title.

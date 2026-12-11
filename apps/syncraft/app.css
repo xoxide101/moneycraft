@@ -1548,6 +1548,10 @@ body.sectioning .stage .zoom { display: none; }
   pointer-events: none;
 }
 
+.flow-inside {
+  z-index: 55;
+}
+
 .flow-line {
   fill: none;
   stroke: #c2410c;
@@ -2593,11 +2597,11 @@ body.flow .flow-pin { display: block; }
 }
 
 .list-row .list-anchor[data-anchor$=":left"] {
-  left: -6px;
+  left: 6px;
 }
 
 .list-row .list-anchor[data-anchor$=":right"] {
-  right: -6px;
+  right: 6px;
 }
 
 .list-anchor.group {
