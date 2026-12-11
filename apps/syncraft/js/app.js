@@ -2617,7 +2617,7 @@ function listBody(note) {
     span.className = 'list-text';
     span.dataset.item = item.id;
     span.textContent = item.text || 'Item ' + (index + 1);
-    span.title = 'Double-click to rename';
+    span.title = (item.text ? item.text + ' · ' : '') + 'Double-click to rename';
     row.append(listAnchorBtn('item:' + item.id + ':left'), num, span, listAnchorBtn('item:' + item.id + ':right'));
     body.append(row);
   });
@@ -3140,9 +3140,13 @@ function renderFlow() {
         const [, itemId, itemSide] = anchor.split(':');
         const note = byId.get(noteId);
         const row = note ? listRowEl(note, itemId) : null;
-        badge.style.left = itemSide === 'right' ? '100%' : '0%';
+        if (row) row.classList.add('has-link');
+        const rowLeft = row ? row.offsetLeft : 0;
+        const rowWidth = row ? row.offsetWidth : 0;
+        const centre = itemSide === 'right' ? rowLeft + rowWidth - ITEM_INSET : rowLeft + ITEM_INSET;
+        badge.style.left = (centre + shift) + 'px';
         badge.style.top = (row ? row.offsetTop + row.offsetHeight / 2 : 40) + 'px';
-        badge.style.marginLeft = ((itemSide === 'right' ? -ITEM_INSET - 9 : ITEM_INSET - 9) + shift) + 'px';
+        badge.style.marginLeft = '-9px';
         badge.style.marginTop = '-9px';
       } else {
         let marginX = at.fx === 0 ? -9 : at.fx === 1 ? 9 : 0;

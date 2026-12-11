@@ -752,6 +752,7 @@ body.sectioning .stage .zoom { display: none; }
   border: 1px solid #e4dbc7;
   border-left: 5px solid var(--c, #ffd166);
   border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
   cursor: pointer;
 }
 
@@ -2653,7 +2654,12 @@ body.flow .flow-pin { display: block; }
 /* List cards: one line for each item. Each line has an anchor at its left and
    right end. The list title has one anchor for the whole list. */
 .list-body {
-  margin: 5px 0 2px;
+  margin: 7px 2px 4px;
+  padding: 3px 0;
+  background: #fffdf6;
+  border: 1px solid rgba(26, 28, 33, 0.35);
+  border-radius: 6px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
 }
 
 .list-row {
@@ -2663,11 +2669,11 @@ body.flow .flow-pin { display: block; }
   gap: 6px;
   min-height: 26px;
   padding: 2px 8px;
-  border-bottom: 1px solid rgba(26, 28, 33, 0.12);
+  border-bottom: 1px solid rgba(26, 28, 33, 0.14);
   font-family: var(--ui);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.35;
-  color: var(--ink);
+  color: #1f2228;
 }
 
 .list-row:last-of-type {
@@ -2712,9 +2718,10 @@ body.flow .flow-pin { display: block; }
   height: 12px;
   margin-top: -6px;
   padding: 0;
-  border: 1px solid rgba(26, 28, 33, 0.5);
+  border: 1px solid #1f2228;
   border-radius: 50%;
   background: #fff8e8;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   cursor: crosshair;
   z-index: 7;
 }
@@ -2737,6 +2744,12 @@ body.flow .flow-pin { display: block; }
 body.flow .list-anchor {
   display: block;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+}
+
+/* Leave room for the string number at each end of the row. */
+.list-row.has-link {
+  padding-left: 28px;
+  padding-right: 28px;
 }
 
 .class-badge .card-no {
