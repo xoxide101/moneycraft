@@ -2939,6 +2939,104 @@ body.flow .list-anchor {
 
 .tree-btn:hover { background: #ece4d2; }
 
+/* A pinned document line: a small readable card on the board. */
+.note.excerpt {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  background: #fffdf7;
+  border: 1px solid #e4dbc7;
+  border-left: 4px solid #d6336c;
+  border-radius: 4px;
+  box-shadow: 0 6px 16px rgba(64, 51, 22, 0.16);
+  transform: none;
+}
+
+.excerpt-head {
+  overflow: hidden;
+  font: 600 9px var(--ui);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #9b7a86;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.excerpt-text {
+  flex: 1 1 auto;
+  overflow: auto;
+  font: 13px/1.35 var(--ui);
+  color: #24201a;
+  white-space: pre-wrap;
+}
+
+.excerpt-text mark {
+  padding: 0 2px;
+  background: #ffe066;
+}
+
+.excerpt-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.excerpt-where {
+  max-width: 52%;
+  overflow: hidden;
+  font: 600 9px var(--ui);
+  color: #8a8578;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.excerpt-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.excerpt-acts button {
+  padding: 2px 6px;
+  font: 600 9px var(--ui);
+  color: #3a342b;
+  background: #f4efe2;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.excerpt-tag {
+  font: 700 8px var(--ui);
+  letter-spacing: 0.08em;
+  color: #d6336c;
+}
+
+/* The pin control on each document line. */
+.doc-pin {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  font: 600 8px var(--ui);
+  color: #7d7668;
+  background: #fffdf7;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.doc-sec:hover .doc-pin,
+.doc-pin.on { opacity: 1; }
+
+.doc-pin.on {
+  color: #d6336c;
+  border-color: #e7b5c6;
+  background: #fff0f5;
+}
+
 /* Loose items: text and shapes that sit on the board by themselves. */
 .note.loose {
   background: transparent;

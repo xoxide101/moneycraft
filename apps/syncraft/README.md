@@ -232,6 +232,16 @@ The full model, the class ladder and the rules for wrap and open are in
 
 ## Limit of this version
 
+A line of a document can go on the board by itself. Hover the line and click
+**Pin**. A small card appears to the right of the document. It shows the text
+of that line, the heading above it, and the name of the document. It is a
+readable focus point, not the whole document. Edit the line in the document and
+the card shows the new text at once. Drag it, or resize it. **Open** moves the
+board to the document. **Unpin** takes the card off the board. The card keeps
+no copy of the text: it reads the document each time it draws, so the two can
+never disagree. If the document or the line is deleted, the card says the
+source is gone and still offers Unpin.
+
 This is the first version. Page text is an idea on a board, not a long document.
 A document card is a short page of fixed lines, not a full word processor: no
 tables, no columns and no page breaks. A line holds up to 400 characters.
