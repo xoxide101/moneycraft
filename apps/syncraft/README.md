@@ -37,7 +37,10 @@ Then open `http://localhost:8000/`.
   card above it to tie a string. A card can hold more than one string, to more
   than one card. Click a string to pick its colour, its thickness (thread,
   string, yarn, rope) and its pin (round, red for important, blue for
-  reference). **✂** cuts the picked string, or every string on the picked card.
+  reference). A string meets a card at one of eight spots: the four corners and
+  the four middle edges. A small number at each spot shows which string it is,
+  and the panel shows the same number. **✂** cuts the picked string, or every
+  string on the picked card.
   Select a card to list the cards it ties up and down; click a row to go there.
   A card takes a number under its one string up: 1, then 1a and 1b, then 1a1. A
   loose card, or a card with two strings up, has no number.

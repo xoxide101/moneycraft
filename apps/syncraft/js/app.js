@@ -110,6 +110,19 @@ const LINK_PINS = [
   { key: 'blue', name: 'Blue pin (reference)', color: '#1971c2', size: 4.5 },
 ];
 
+// A string attaches at one of eight places on a card: the four corners and the
+// four middle edges.
+const LINK_SPOTS = [
+  { key: 'tl', name: 'Top left', fx: 0, fy: 0 },
+  { key: 'tm', name: 'Top middle', fx: 0.5, fy: 0 },
+  { key: 'tr', name: 'Top right', fx: 1, fy: 0 },
+  { key: 'rm', name: 'Right middle', fx: 1, fy: 0.5 },
+  { key: 'br', name: 'Bottom right', fx: 1, fy: 1 },
+  { key: 'bm', name: 'Bottom middle', fx: 0.5, fy: 1 },
+  { key: 'bl', name: 'Bottom left', fx: 0, fy: 1 },
+  { key: 'lm', name: 'Left middle', fx: 0, fy: 0.5 },
+];
+
 const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
 
 function isColor(value) {
@@ -575,6 +588,9 @@ function cleanLinks(rawLinks, notes) {
       color: LINK_COLORS.includes(style && style.color) ? style.color : LINK_COLORS[0],
       weight: LINK_WEIGHTS.some((w) => w.key === (style && style.weight)) ? style.weight : 'string',
       pin: LINK_PINS.some((p) => p.key === (style && style.pin)) ? style.pin : 'round',
+      no: Number(style && style.no) || 0,
+      fromSpot: style && style.fromSpot,
+      toSpot: style && style.toSpot,
     });
   };
   for (const link of Array.isArray(rawLinks) ? rawLinks : []) {
@@ -587,7 +603,29 @@ function cleanLinks(rawLinks, notes) {
     add(note.id, note.flowParentId, {});
     note.flowParentId = null;
   }
-  return pruneLinkLoops(out, notes);
+  // Keep a number on every string, so a badge at each end shows which string
+  // it is. The number only goes up.
+  const kept = pruneLinkLoops(out, notes);
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const taken = new Set();
+  for (const link of kept) {
+    const no = Number(link.no);
+    link.no = Number.isInteger(no) && no > 0 && no < 1000000 ? no : 0;
+    if (link.no) taken.add(link.no);
+  }
+  let next = 1;
+  for (const link of kept) {
+    if (!link.no) {
+      while (taken.has(next)) next += 1;
+      link.no = next;
+      taken.add(next);
+    }
+    const from = byId.get(link.from);
+    const to = byId.get(link.to);
+    link.fromSpot = cleanSpot(link.fromSpot, nearestSpot(from, to));
+    link.toSpot = cleanSpot(link.toSpot, nearestSpot(to, from));
+  }
+  return kept;
 }
 
 function pruneLinkLoops(links, notes) {
@@ -2613,13 +2651,51 @@ function flowMap(notes, links) {
   return { numbers, children };
 }
 
-// A string starts and ends on the card corner. Read the place from the card
-// itself, so a string follows a card while the card moves.
-function cardSpot(note) {
+// Read the card rect from the card itself, so a string follows a card while
+// the card moves.
+function cardRect(note) {
   const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
   const x = el ? parseFloat(el.style.left) : note.x;
   const y = el ? parseFloat(el.style.top) : note.y;
-  return [Number.isFinite(x) ? x : note.x, Number.isFinite(y) ? y : note.y];
+  const w = el ? parseFloat(el.style.width) || el.offsetWidth : note.w;
+  const h = el ? parseFloat(el.style.height) || el.offsetHeight : note.h;
+  return {
+    x: Number.isFinite(x) ? x : note.x,
+    y: Number.isFinite(y) ? y : note.y,
+    w: w || note.w || 230,
+    h: h || note.h || 150,
+  };
+}
+
+function spotPoint(note, spot) {
+  const rect = cardRect(note);
+  const at = LINK_SPOTS[spot] || LINK_SPOTS[0];
+  return [rect.x + at.fx * rect.w, rect.y + at.fy * rect.h];
+}
+
+// Pick the spot on one card that looks at the middle of the other card.
+function nearestSpot(note, other) {
+  const a = cardRect(note);
+  const b = cardRect(other);
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  let best = 0;
+  let bestDistance = Infinity;
+  LINK_SPOTS.forEach((spot, index) => {
+    const dx = a.x + spot.fx * a.w - cx;
+    const dy = a.y + spot.fy * a.h - cy;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = index;
+    }
+  });
+  return best;
+}
+
+function cleanSpot(value, fallback) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 && n < LINK_SPOTS.length ? n : fallback;
 }
 
 function drawFlowLines() {
@@ -2637,8 +2713,8 @@ function drawFlowLines() {
     if (!from || !to) continue;
     const weight = LINK_WEIGHTS.find((item) => item.key === link.weight) || LINK_WEIGHTS[1];
     const pin = LINK_PINS.find((item) => item.key === link.pin) || LINK_PINS[0];
-    const [x1, y1] = cardSpot(from);
-    const [x2, y2] = cardSpot(to);
+    const [x1, y1] = spotPoint(from, link.fromSpot);
+    const [x2, y2] = spotPoint(to, link.toSpot);
     const line = document.createElementNS(SVG_NS, 'line');
     line.setAttribute('x1', x1);
     line.setAttribute('y1', y1);
@@ -2671,7 +2747,7 @@ function drawFlowLinesSoon() {
 
 function renderFlow() {
   const notes = sectionView ? [] : shownNotes();
-  canvas.querySelectorAll('.flow-no').forEach((badge) => badge.remove());
+  canvas.querySelectorAll('.flow-no, .flow-idx').forEach((badge) => badge.remove());
   for (const [id, number] of flowMap(notes, activeLinks()).numbers) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
     if (!el) continue;
@@ -2680,6 +2756,51 @@ function renderFlow() {
     badge.textContent = number;
     badge.title = 'Flow number ' + number;
     el.append(badge);
+  }
+  // Put the string number on the spot where the string meets the card, so a
+  // string can be found on the board and in the panel by the same number.
+  if (!sectionView) {
+    const links = activeLinks();
+    const byId = new Map(notes.map((note) => [note.id, note]));
+    // Count the strings on each spot, so two strings on one spot do not hide
+    // each other.
+    const group = new Map();
+    for (const link of links) {
+      for (const [noteId, spot] of [[link.from, link.fromSpot], [link.to, link.toSpot]]) {
+        const key = noteId + ':' + spot;
+        group.set(key, (group.get(key) || 0) + 1);
+      }
+    }
+    const used = new Map();
+    const addBadge = (noteId, spot, link) => {
+      const el = byId.has(noteId) ? canvas.querySelector(`.note[data-id="${CSS.escape(noteId)}"]`) : null;
+      if (!el) return;
+      const at = LINK_SPOTS[spot] || LINK_SPOTS[0];
+      const key = noteId + ':' + spot;
+      const total = group.get(key) || 1;
+      const index = used.get(key) || 0;
+      used.set(key, index + 1);
+      const shift = (index - (total - 1) / 2) * 18;
+      let marginX = at.fx === 0 ? -9 : at.fx === 1 ? 9 : 0;
+      let marginY = at.fy === 0 ? -9 : at.fy === 1 ? 9 : 0;
+      if (at.fy === 0 || at.fy === 1) marginX += shift;
+      else marginY += shift;
+      const badge = document.createElement('span');
+      badge.className = 'flow-idx' + (link.id === selLink ? ' sel' : '');
+      badge.dataset.linkId = link.id;
+      badge.style.left = at.fx * 100 + '%';
+      badge.style.top = at.fy * 100 + '%';
+      badge.style.marginLeft = marginX + 'px';
+      badge.style.marginTop = marginY + 'px';
+      badge.textContent = String(link.no || '?');
+      const other = byId.get(noteId === link.from ? link.to : link.from);
+      badge.title = 'String ' + (link.no || '?') + (other ? ': ' + displayTitle(other) : '');
+      el.append(badge);
+    };
+    for (const link of links) {
+      addBadge(link.from, link.fromSpot, link);
+      addBadge(link.to, link.toSpot, link);
+    }
   }
   drawFlowLines();
 }
@@ -2695,12 +2816,15 @@ function setFlow(on) {
 function startFlowDrag(event, id) {
   const note = findActiveNote(id);
   if (!note) return;
+  const rect = cardRect(note);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2;
   const line = document.createElementNS(SVG_NS, 'line');
   line.setAttribute('class', 'flow-line live');
-  line.setAttribute('x1', note.x);
-  line.setAttribute('y1', note.y);
-  line.setAttribute('x2', note.x);
-  line.setAttribute('y2', note.y);
+  line.setAttribute('x1', cx);
+  line.setAttribute('y1', cy);
+  line.setAttribute('x2', cx);
+  line.setAttribute('y2', cy);
   flowLayer.append(line);
   flowDrag = { id, line, target: null, over: null, sx: event.clientX, sy: event.clientY, moved: false };
   document.body.classList.add('stringing');
@@ -2759,7 +2883,21 @@ function flowEnd() {
     return;
   }
   mark();
-  links.push({ id: uid(), from: id, to: target, color: linkStyle.color, weight: linkStyle.weight, pin: linkStyle.pin });
+  let nextNo = 0;
+  for (const link of links) if (link.no > nextNo) nextNo = link.no;
+  const fromNote = findActiveNote(id);
+  const toNote = findActiveNote(target);
+  links.push({
+    id: uid(),
+    no: nextNo + 1,
+    from: id,
+    to: target,
+    fromSpot: nearestSpot(fromNote, toNote),
+    toSpot: nearestSpot(toNote, fromNote),
+    color: linkStyle.color,
+    weight: linkStyle.weight,
+    pin: linkStyle.pin,
+  });
   selLink = links[links.length - 1].id;
   persist();
   renderAll();
@@ -2874,7 +3012,7 @@ function renderLinkPanel() {
   if (link) {
     const from = findActiveNote(link.from);
     const to = findActiveNote(link.to);
-    linkTitleEl.textContent = (from ? displayTitle(from) : 'Card') + ' ↑ ' + (to ? displayTitle(to) : 'Card');
+    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + (from ? displayTitle(from) : 'Card') + ' ↑ ' + (to ? displayTitle(to) : 'Card');
     linkColorEl.value = link.color;
     linkWeightEl.value = link.weight;
     linkPinEl.value = link.pin;
@@ -2882,9 +3020,12 @@ function renderLinkPanel() {
   }
   linkTitleEl.textContent = displayTitle(note);
   const numbers = flowMap(shownNotes(), links).numbers;
-  const ups = links.filter((item) => item.from === note.id).map((item) => findActiveNote(item.to)).filter(Boolean);
-  const downs = links.filter((item) => item.to === note.id).map((item) => findActiveNote(item.from)).filter(Boolean);
-  const row = (arrow, item) => `<button type="button" class="link-row" data-link-goto="${esc(item.id)}"><span>${arrow} ${esc(numbers.get(item.id) || '·')}</span> ${esc(displayTitle(item))}</button>`;
+  const pick = (list, side) => list
+    .map((link) => ({ link, note: findActiveNote(side === 'to' ? link.to : link.from) }))
+    .filter((row) => row.note);
+  const ups = pick(links.filter((item) => item.from === note.id), 'to');
+  const downs = pick(links.filter((item) => item.to === note.id), 'from');
+  const row = (arrow, item) => `<button type="button" class="link-row" data-link-goto="${esc(item.note.id)}"><span>${arrow} ${esc(String(item.link.no || '·'))}</span><em>${esc(numbers.get(item.note.id) || '·')}</em> ${esc(displayTitle(item.note))}</button>`;
   linkConnsEl.innerHTML =
     (ups.length ? ups.map((item) => row('↑', item)).join('') : '<p class="link-none">No string up.</p>') +
     (downs.length ? downs.map((item) => row('↓', item)).join('') : '<p class="link-none">No string down.</p>');
@@ -4999,6 +5140,13 @@ function finishMarquee() {
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
+  const idxPin = event.target.closest('[data-link-id]');
+  if (idxPin) {
+    event.preventDefault();
+    event.stopPropagation();
+    selectLink(idxPin.dataset.linkId);
+    return;
+  }
   const flowPin = event.target.closest('[data-flow-pin]');
   if (flowPin) {
     const holder = flowPin.closest('.note');

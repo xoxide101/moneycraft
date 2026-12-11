@@ -9,7 +9,8 @@ Built 2026-12-11.
 
 A string takes a colour, a thickness (thread, string, yarn, rope) and a pin. One
 card can tie strings to more than one card above it, and the link panel lists
-the cards it ties up and down.
+the cards it ties up and down. A string meets a card at one of eight spots, and
+a small number at each spot names the string.
 
 The open view comes back after a reload: the app saves the group you were in.
 A click on the layer rail shows the work at that layer. A note takes tags, the
