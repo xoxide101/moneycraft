@@ -2,6 +2,7 @@
 // Notes, pages and boards live in this browser only. Export makes a copy.
 
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
+import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 
 const KEY = 'syncraft.v1';
 const LINK_RULES_KEY = 'syncraft.link-rules.v1';
@@ -233,6 +234,7 @@ const editorTitle = $('editor-title');
 const editorSubcategoryEl = $('editor-subcategory');
 const editorInfoEl = $('editor-info');
 const editorTagsEl = $('editor-tags');
+const editorStageEl = $('editor-stage');
 const editorColorsEl = $('editor-colors');
 const editorTodosEl = $('editor-todos');
 const editorCaptureNote = $('editor-capture-note');
@@ -250,6 +252,8 @@ let outlineCollapsed = new Set();
 let outlineSections = { board: true, loose: true, resting: true };
 // How a section shows its work: cards on a board, a list, or a tree.
 let sectionMode = 'board';
+// How the sheet view sorts its rows. Kept with the other view settings.
+let sheetSort = { key: 'name', dir: 1 };
 let lastBoardId = null;
 let active = { kind: 'inbox' };
 let sel = null;
@@ -810,6 +814,20 @@ function cleanTags(raw) {
   return out;
 }
 
+// A card moves up the ladder: idea, sketch, outline, group ... product.
+const STAGES = ['idea', 'sketch', 'outline', 'group', 'folder', 'binder', 'shelf', 'library', 'collection', 'volume', 'product'];
+const STAGE_LABEL = {
+  idea: 'Idea', sketch: 'Sketch', outline: 'Outline', group: 'Group', folder: 'Folder',
+  binder: 'Binder', shelf: 'Shelf', library: 'Library', collection: 'Collection',
+  volume: 'Volume', product: 'Product',
+};
+
+function cleanStage(value, noteClass) {
+  const raw = String(value || '').toLowerCase();
+  if (STAGES.includes(raw)) return raw;
+  return noteClass === 'index' ? 'group' : 'idea';
+}
+
 function cleanNotes(list) {
   const notes = (Array.isArray(list) ? list : [])
     .filter((n) => n && n.id)
@@ -822,6 +840,7 @@ function cleanNotes(list) {
       info: String(n.info == null ? '' : n.info).slice(0, 2000),
       tags: cleanTags(n.tags),
       todos: cleanTodos(n.todos),
+      stage: cleanStage(n.stage, n.class === 'index' ? 'index' : 'note'),
       num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
       kind: n.kind === 'list' ? 'list' : n.kind === 'doc' ? 'doc' : 'note',
       list: cleanList(n.list),
@@ -903,7 +922,9 @@ function applySaved(saved) {
         resting: sections.resting !== false,
       };
     }
-    if (saved.ui.sectionMode === 'list' || saved.ui.sectionMode === 'explorer' || saved.ui.sectionMode === 'board') sectionMode = saved.ui.sectionMode;
+    if (['board', 'list', 'explorer', 'sheet', 'pie'].includes(saved.ui.sectionMode)) sectionMode = saved.ui.sectionMode;
+    const sort = saved.ui.sheetSort;
+    if (sort && ['name', 'kind', 'stageKey', 'strings'].includes(sort.key) && (sort.dir === 1 || sort.dir === -1)) sheetSort = { key: sort.key, dir: sort.dir };
     if (saved.ui.lastBoardId && typeof saved.ui.lastBoardId === 'string') lastBoardId = saved.ui.lastBoardId;
     if (saved.ui.active && (saved.ui.active.kind === 'inbox' || saved.ui.active.kind === 'page')) active = saved.ui.active;
     if (active.kind === 'page') lastBoardId = active.pageId;
@@ -957,6 +978,7 @@ function persist() {
       outlineCollapsed: [...outlineCollapsed],
       outlineSections,
       sectionMode,
+      sheetSort,
       lastBoardId,
       active,
       open: { parent: viewParent, stack: indexStack },
@@ -969,6 +991,9 @@ function persist() {
   } catch {
     stored = false;
   }
+  // Guest mode stops here. With a server setting, a slow timer sends the same
+  // document up, so a drag never waits for the network.
+  if (stored) queueSync();
   // The same document goes to this app's own database. That copy comes back
   // when localStorage is cleared or full.
   saveToIDB(saved)
@@ -977,6 +1002,62 @@ function persist() {
     })
     .catch(() => {});
   return stored;
+}
+
+let syncRev = 0;
+let syncTimer = 0;
+let syncBusy = false;
+let syncWarned = false;
+
+function queueSync() {
+  if (!syncConfig()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(runSync, 1200);
+}
+
+async function runSync() {
+  syncTimer = 0;
+  const cfg = syncConfig();
+  if (!cfg || syncBusy) return;
+  syncBusy = true;
+  try {
+    const doc = load();
+    if (!doc) return;
+    const out = await pushBoard(cfg, doc, syncRev);
+    if (out.conflict) {
+      if (!syncWarned) {
+        syncWarned = true;
+        toast('The server copy is newer. Your work stays here.');
+      }
+      return;
+    }
+    syncRev = out.revision;
+    syncWarned = false;
+  } catch (err) {
+    console.warn('Syncraft sync: the push failed.', err);
+  } finally {
+    syncBusy = false;
+  }
+}
+
+// On open, take the server copy when it is newer than this browser's copy.
+async function startSync() {
+  const cfg = syncConfig();
+  if (!cfg) return;
+  try {
+    const remote = await pullBoard(cfg);
+    syncRev = remote.revision || 0;
+    const board = remote.board;
+    if (!board || board.format !== 'syncraft' || !board.data) return;
+    const localAt = Number((load() || {}).savedAt) || 0;
+    if ((Number(board.savedAt) || 0) <= localAt) return;
+    applySaved(board);
+    renderAll();
+    fitSoon();
+    toast('The server copy is newer. It is on this screen now.');
+  } catch (err) {
+    console.warn('Syncraft sync: the pull failed.', err);
+  }
 }
 
 function openViewKey() {
@@ -1510,6 +1591,8 @@ function renderSection() {
           <button type="button" data-view-mode="board" class="${sectionMode === 'board' ? 'on' : ''}" aria-pressed="${sectionMode === 'board'}">Board</button>
           <button type="button" data-view-mode="list" class="${sectionMode === 'list' ? 'on' : ''}" aria-pressed="${sectionMode === 'list'}">List</button>
           <button type="button" data-view-mode="explorer" class="${sectionMode === 'explorer' ? 'on' : ''}" aria-pressed="${sectionMode === 'explorer'}">Explorer</button>
+          <button type="button" data-view-mode="sheet" class="${sectionMode === 'sheet' ? 'on' : ''}" aria-pressed="${sectionMode === 'sheet'}">Sheet</button>
+          <button type="button" data-view-mode="pie" class="${sectionMode === 'pie' ? 'on' : ''}" aria-pressed="${sectionMode === 'pie'}">Pie</button>
         </div>
         <button class="section-back" data-back-board="1">← Back to board</button>
       </div>
@@ -1540,6 +1623,8 @@ function sectionBodyHtml(cards, gridClass, emptyText) {
         <span class="row-meta">${esc(card.meta)}</span>
       </button>`).join('')}</div>`;
   }
+  if (sectionMode === 'sheet') return sheetHtml(cards);
+  if (sectionMode === 'pie') return pieHtml(cards);
   if (sectionMode === 'explorer') {
     const groups = new Map();
     for (const card of cards) {
@@ -1557,6 +1642,131 @@ function sectionBodyHtml(cards, gridClass, emptyText) {
       </section>`).join('')}</div>`;
   }
   return `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`;
+}
+
+const STAGE_HEX = {
+  idea: '#ffd166', sketch: '#ef6f6c', outline: '#6fb3ff', group: '#f4a7b9',
+  folder: '#6fb3ff', binder: '#ef6f6c', shelf: '#ffd166', library: '#8ad07a',
+  collection: '#f4a7b9', volume: '#ef6f6c', product: '#8ad07a',
+};
+
+// One row of the sheet view. The stage and the string count come from the
+// same card the board draws, so no view keeps its own copy.
+function sheetRow(card) {
+  const note = findActiveNote(card.id);
+  const links = activeLinks();
+  return {
+    id: card.id,
+    kind: card.kicker || '',
+    name: card.title || '',
+    color: card.color,
+    stageKey: note ? note.stage : '',
+    stage: note ? STAGE_LABEL[note.stage] || '' : '',
+    strings: note ? links.filter((link) => link.from === note.id || link.to === note.id).length : 0,
+  };
+}
+
+function sheetHtml(cards) {
+  if (!cards.length) return '<p class="section-empty">Nothing here yet.</p>';
+  const rows = cards.map(sheetRow);
+  const key = sheetSort.key;
+  const dir = sheetSort.dir;
+  rows.sort((a, b) => {
+    const pick = (row) => (key === 'strings' ? row.strings : String(row[key] || '').toLowerCase());
+    const one = pick(a);
+    const two = pick(b);
+    return (one < two ? -1 : one > two ? 1 : 0) * dir;
+  });
+  const head = (label, name) => `<button type="button" class="sheet-sort${key === name ? ' on' : ''}" data-sort-key="${name}">${label}${key === name ? (dir > 0 ? ' \u25b2' : ' \u25bc') : ''}</button>`;
+  return `<div class="sheet-wrap">
+    <div class="sheet-head">${head('Name', 'name')}${head('Kind', 'kind')}${head('Stage', 'stageKey')}${head('Strings', 'strings')}</div>
+    ${rows.map((row) => `
+      <button type="button" class="sheet-row" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
+        <span class="sheet-name">${esc(truncateTitle(row.name))}</span>
+        <span class="sheet-kind">${esc(row.kind)}</span>
+        <span class="sheet-stage"${row.stageKey ? ` style="--s:${STAGE_HEX[row.stageKey] || '#e6e2d8'}"` : ''}>${esc(row.stage || '\u2014')}</span>
+        <span class="sheet-strings">${row.strings}</span>
+      </button>`).join('')}
+  </div>`;
+}
+
+function arcPath(cx, cy, inner, outer, from, to) {
+  const at = (radius, angle) => [cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius];
+  const [x0, y0] = at(outer, from);
+  const [x1, y1] = at(outer, to);
+  const [x2, y2] = at(inner, to);
+  const [x3, y3] = at(inner, from);
+  const large = to - from > Math.PI ? 1 : 0;
+  return `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${outer} ${outer} 0 ${large} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)} A ${inner} ${inner} 0 ${large} 0 ${x3.toFixed(1)} ${y3.toFixed(1)} Z`;
+}
+
+// The pie view: one slice for each stage, one dot for each card.
+function pieHtml(cards) {
+  if (!cards.length) return '<p class="section-empty">Nothing here yet.</p>';
+  const rows = cards.map(sheetRow);
+  const groups = new Map();
+  for (const row of rows) {
+    const label = row.stage || 'Other';
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(row);
+  }
+  const size = 720;
+  const cx = size / 2;
+  const cy = size / 2;
+  const inner = 96;
+  const outer = 316;
+  const parts = [];
+  const dots = [];
+  const labels = [];
+  const only = groups.size === 1;
+  let angle = -Math.PI / 2;
+  for (const [label, list] of groups) {
+    const span = (list.length / rows.length) * Math.PI * 2;
+    const from = angle;
+    const to = angle + span;
+    angle = to;
+    const color = STAGE_HEX[(list[0] && list[0].stageKey) || ''] || '#cfc8b8';
+    if (only) {
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${(inner + outer) / 2}" fill="none" stroke="${color}" stroke-width="${outer - inner}" opacity="0.35" />`);
+    } else {
+      parts.push(`<path d="${arcPath(cx, cy, inner, outer, from, to)}" fill="${color}" opacity="0.32" stroke="${color}" stroke-width="1.5" />`);
+    }
+    const mid = from + span / 2;
+    labels.push(`<text x="${(cx + Math.cos(mid) * (outer + 26)).toFixed(1)}" y="${(cy + Math.sin(mid) * (outer + 26)).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" class="pie-label">${esc(label)} ${list.length}</text>`);
+    // Dots sit in short rows inside the slice, so they do not pile up.
+    const perRow = Math.max(3, Math.ceil(list.length / 3));
+    const rowCount = Math.ceil(list.length / perRow);
+    list.forEach((row, index) => {
+      const band = Math.floor(index / perRow);
+      const col = index % perRow;
+      const inRow = Math.min(perRow, list.length - band * perRow);
+      const share = (col + 0.5) / inRow;
+      const at = from + span * share;
+      const radius = inner + (outer - inner) * (0.22 + (rowCount === 1 ? 0.15 : (band / (rowCount - 1)) * 0.62));
+      dots.push({ row, x: cx + Math.cos(at) * radius, y: cy + Math.sin(at) * radius });
+    });
+  }
+  const pos = new Map(dots.map((dot) => [dot.row.id, dot]));
+  const lines = [];
+  for (const link of activeLinks()) {
+    const a = pos.get(link.from);
+    const b = pos.get(link.to);
+    if (!a || !b) continue;
+    lines.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${esc(link.color)}" stroke-width="1.5" opacity="0.55" />`);
+  }
+  const nodes = dots.map((dot) => `<g class="pie-dot" data-pie-card="${esc(dot.row.id)}" tabindex="0" role="button" aria-label="${esc(dot.row.name)}">
+      <circle cx="${dot.x.toFixed(1)}" cy="${dot.y.toFixed(1)}" r="14" fill="${dot.row.color}" stroke="#1f2228" stroke-width="2" />
+      <title>${esc(dot.row.name)}</title>
+    </g>`).join('');
+  return `<div class="pie-wrap">
+    <svg class="pie-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="Cards by stage">
+      ${parts.join('')}
+      ${lines.join('')}
+      ${nodes}
+      ${labels.join('')}
+    </svg>
+    <p class="pie-hint">One slice for each stage. One dot for each card. Click a dot to open the card on the board.</p>
+  </div>`;
 }
 
 function explorerLabel(kind) {
@@ -2706,6 +2916,15 @@ function listBody(note) {
   return body;
 }
 
+// The word on the card: its stage, or the kind of card it is.
+function cardLabel(note) {
+  if (note.class === 'index') return 'Group';
+  if (note.capture) return note.capture.type;
+  if (note.kind === 'list') return 'List';
+  if (note.kind === 'doc') return 'Doc';
+  return STAGE_LABEL[note.stage] || 'Idea';
+}
+
 function noteEl(note) {
   const isIndex = note.class === 'index';
   const capture = note.capture || null;
@@ -2727,7 +2946,7 @@ function noteEl(note) {
 
   const badge = document.createElement('span');
   badge.className = 'class-badge';
-  badge.textContent = isIndex ? 'Group' : capture ? capture.type : note.kind === 'list' ? 'List' : note.kind === 'doc' ? 'Doc' : 'Idea';
+  badge.textContent = cardLabel(note);
   const badgeNo = document.createElement('b');
   badgeNo.className = 'card-no';
   badgeNo.textContent = '#' + cardNumber(note);
@@ -4396,6 +4615,8 @@ function openEditor(id) {
   editorSubcategoryEl.value = note.subcategory || 'General';
   editorInfoEl.value = note.info || '';
   editorTagsEl.value = cleanTags(note.tags).join(', ');
+  editorStageEl.innerHTML = STAGES.map((stage) => `<option value="${stage}">${STAGE_LABEL[stage]}</option>`).join('');
+  editorStageEl.value = note.stage || 'idea';
   editorTodosEl.value = todosToText(note.todos);
   editorColor = isColor(note.color) ? note.color : 'yellow';
   renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; });
@@ -4475,13 +4696,14 @@ function saveEditor() {
     toast('Empty note removed.');
     return true;
   }
-  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos };
+  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage };
   const wasDone = new Map(cleanTodos(note.todos).map((task) => [task.text, task.done]));
   mark();
   note.text = text;
   note.html = html;
   note.title = truncateTitle(editorTitle.value) || truncateTitle(contentTitle({ text, html, capture: note.capture, class: note.class }));
   note.subcategory = truncateTitle(editorSubcategoryEl.value) || 'General';
+  note.stage = cleanStage(editorStageEl.value, note.class);
   note.info = String(editorInfoEl.value || '').trim().slice(0, 2000);
   note.tags = cleanTags(editorTagsEl.value);
   note.todos = cleanTodos(
@@ -4506,6 +4728,7 @@ function saveEditor() {
     note.tags = before.tags;
     note.todos = before.todos;
     note.color = before.color;
+    note.stage = before.stage;
     return false;
   }
   editorWasNew = false;
@@ -7723,6 +7946,20 @@ window.addEventListener('resize', closeGroupMenu);
 window.addEventListener('resize', closeTreeMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const sortBtn = event.target.closest('[data-sort-key]');
+  if (sortBtn) {
+    const key = sortBtn.dataset.sortKey;
+    sheetSort = { key, dir: sheetSort.key === key ? -sheetSort.dir : 1 };
+    persist();
+    renderSection();
+    return;
+  }
+  const pieDot = event.target.closest('[data-pie-card]');
+  if (pieDot) {
+    backToBoard();
+    selectNote(pieDot.dataset.pieCard);
+    return;
+  }
   const modeBtn = event.target.closest('[data-view-mode]');
   if (modeBtn) {
     sectionMode = modeBtn.dataset.viewMode;
@@ -7757,6 +7994,8 @@ renderAll();
 fitSoon();
 
 // localStorage can be cleared or full. Keep the newer of the two copies.
+startSync();
+
 loadFromIDB()
   .then((saved) => {
     if (!saved || !saved.doc || saved.doc.format !== 'syncraft' || !saved.doc.data) return;

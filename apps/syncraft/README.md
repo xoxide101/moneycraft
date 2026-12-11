@@ -256,6 +256,12 @@ form itself is still a view, not a full editor.
 Rich notes are saved as HTML in this browser. A picture in the text is limited
 to 400 KB so one note does not fill the storage. Tables, links and colours are
 kept as HTML. Imported HTML is cleaned before it is shown.
+Every card has a stage on the same ladder as the layer rail: Idea, Sketch,
+Outline, Group, Folder, Binder, Shelf, Library, Collection, Volume, Product. A
+new card starts at Idea, and its badge shows the stage (`Outline #5`). The
+Stage field in the card editor moves it up or down. The stage is one value on
+the card, so the badge, the Sheet view and the Pie view always agree.
+
 A card can become a document too. Right-click a plain card and pick **Make it a
 document**. A document holds named lines: a title, a heading, text, bullet rows,
 numbered rows, check rows and highlighted text. Each line has a string end at its
@@ -268,6 +274,24 @@ A picture card holds an image. Paste one, or point the card at a file in `img/`.
 The test page in `testdata/seed-docs.js` adds three picture cards, three
 documents (one with a list of random things and highlighted lines), a question
 card and an answer card to the Launch board.
+
+A section shows its work in five views. **Board** draws cards. **List** draws a
+row for each card. **Explorer** groups the rows by kind. **Sheet** draws a table
+with sortable columns for name, kind, stage and string count; click a column
+head to sort, and click it again to turn the sort around. **Pie** draws one
+slice for each stage and one dot for each card, with the strings as spokes;
+click a dot to open that card on the board. The view and the sheet sort come
+back after a reload.
+
+The app is guest-only by default: no account, no server call. A server copy is
+optional. Save one setting in this browser to turn it on:
+`localStorage.setItem('syncraft.sync', JSON.stringify({ url, token, boardId }))`.
+With no setting there is no network call at all. With a setting, the app reads
+`GET {url}/boards/{boardId}` on open (the answer holds the saved document and a
+revision), and sends the whole document back 1.2 seconds after the last change
+with `PUT` and `If-Match: <revision>`. A 409 or 412 answer means another copy
+got there first: the app keeps the local copy and says so. The contract is in
+`js/core/sync.js`. No server ships with this app.
 
 The open view comes back after a reload: the app remembers the group you were
 in.

@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=36" />
+    <link rel="stylesheet" href="./app.css?v=37" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -264,6 +264,10 @@
             <span>Information</span>
             <textarea id="editor-info" rows="1" maxlength="2000" placeholder="Details that travel with this note"></textarea>
           </label>
+          <label class="field">
+            <span>Stage</span>
+            <select id="editor-stage"></select>
+          </label>
           <label class="field field-wide">
             <span>Tags (up to 8, separated by commas)</span>
             <input id="editor-tags" type="text" maxlength="200" autocomplete="off" placeholder="cork, sample, supplier" />
@@ -462,6 +466,6 @@
     <script src="./js/vendor/craft-colors.js"></script>
     <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=2"></script>
+    <script type="module" src="./js/app.js?v=5"></script>
   </body>
 </html>
