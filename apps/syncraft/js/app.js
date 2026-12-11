@@ -173,6 +173,7 @@ const linkMenu = $('link-menu');
 const linkColorEl = $('link-color');
 const linkWeightEl = $('link-weight');
 const linkPinEl = $('link-pin');
+const linkDirEl = $('link-dir');
 const searchEl = $('search');
 const menuEl = $('menu');
 const menuBtn = $('menu-btn');
@@ -753,6 +754,7 @@ function cleanNotes(list) {
       info: String(n.info == null ? '' : n.info).slice(0, 2000),
       tags: cleanTags(n.tags),
       todos: cleanTodos(n.todos),
+      num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
       flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
@@ -2367,7 +2369,33 @@ function sectionRow(nb, section, q, depth) {
   return html;
 }
 
+// Every card gets a steady number, so a card can be named while you debug.
+function ensureCardNumbers() {
+  const notes = activeNotes();
+  const taken = new Set();
+  for (const note of notes) {
+    if (Number.isInteger(note.num) && note.num > 0 && !taken.has(note.num)) taken.add(note.num);
+    else note.num = 0;
+  }
+  let next = 1;
+  for (const note of notes) {
+    if (note.num) continue;
+    while (taken.has(next)) next += 1;
+    note.num = next;
+    taken.add(next);
+  }
+}
+
+function cardNumber(note) {
+  return note && Number(note.num) > 0 ? note.num : '?';
+}
+
+function numberLabel(noteId) {
+  return '#' + cardNumber(findActiveNote(noteId));
+}
+
 function renderBoard() {
+  ensureCardNumbers();
   const visible = shownNotes();
   canvas.replaceChildren(...visible.map(noteEl));
   fitBoardNotes(visible);
@@ -2498,6 +2526,11 @@ function noteEl(note) {
   const badge = document.createElement('span');
   badge.className = 'class-badge';
   badge.textContent = isIndex ? 'Group' : capture ? capture.type : 'Idea';
+  const badgeNo = document.createElement('b');
+  badgeNo.className = 'card-no';
+  badgeNo.textContent = '#' + cardNumber(note);
+  badgeNo.title = 'Card number ' + cardNumber(note);
+  badge.append(' ', badgeNo);
 
   if (isIndex) {
     const held = activeNotes().filter((n) => n.parentId === note.id).length;
@@ -3077,11 +3110,19 @@ function flowEnd() {
   canvas.querySelectorAll('.flow-target').forEach((el) => el.classList.remove('flow-target'));
   if (!drag.moved) return;
   if (drag.mode === 'repoint') {
+    if (!drag.target) {
+      toast('No card under the pointer. Drop the string end on a card.');
+      return;
+    }
     repointLink(drag);
     return;
   }
+  if (drag.over === drag.id) {
+    toast('That is the same card (' + numberLabel(drag.id) + '). Drop it on another card.');
+    return;
+  }
   if (!drag.target) {
-    toast('Drop the string on a card above.');
+    toast('No card under the pointer. Drop the string on a card.');
     return;
   }
   tieString(drag.id, drag.target, drag.startSpot, drag.targetSpot);
@@ -3091,7 +3132,7 @@ function tieString(from, to, fromSpot, toSpot) {
   const links = activeLinks();
   if (!from || !to || from === to) return;
   if (links.some((link) => link.from === from && link.to === to)) {
-    toast('That string is already there.');
+    toast(numberLabel(from) + ' already ties to ' + numberLabel(to) + '.');
     return;
   }
   // The same pair the other way round makes one two-way string.
@@ -3102,11 +3143,11 @@ function tieString(from, to, fromSpot, toSpot) {
     selLink = twin.id;
     persist();
     renderAll();
-    toast('Two-way string. It is thicker now.');
+    toast('Cards ' + numberLabel(from) + ' and ' + numberLabel(to) + ' are two-way now. The string is thicker.');
     return;
   }
   if (reachesUp(links, to, from, null)) {
-    toast('That string would make a loop.');
+    toast('That would loop back to card ' + numberLabel(from) + '.');
     return;
   }
   const fromNote = findActiveNote(from);
@@ -3129,7 +3170,7 @@ function tieString(from, to, fromSpot, toSpot) {
   selLink = links[links.length - 1].id;
   persist();
   renderAll();
-  toast('String tied to the card above.');
+  toast('String tied: ' + numberLabel(from) + ' → ' + numberLabel(to) + '.');
 }
 
 function repointLink(drag) {
@@ -3143,12 +3184,12 @@ function repointLink(drag) {
     return;
   }
   if (links.some((item) => item.id !== link.id && item.from === from && item.to === to)) {
-    toast('That string is already there.');
+    toast(numberLabel(from) + ' already ties to ' + numberLabel(to) + '.');
     return;
   }
   const twin = links.find((item) => item.id !== link.id && item.from === to && item.to === from);
   if (!twin && reachesUp(links, to, from, link.id)) {
-    toast('That string would make a loop.');
+    toast('That would loop back to card ' + numberLabel(from) + '.');
     return;
   }
   mark();
@@ -3164,7 +3205,7 @@ function repointLink(drag) {
   else link.toSpot = cleanSpot(drag.targetSpot, link.toSpot);
   persist();
   renderAll();
-  toast(twin ? 'Two-way string. It is thicker now.' : 'String moved.');
+  toast(twin ? 'Two-way string. It is thicker now.' : 'String moved to ' + numberLabel(to) + '.');
 }
 
 function unlinkFlow() {
@@ -3278,13 +3319,14 @@ function renderLinkPanel() {
   if (link) {
     const from = findActiveNote(link.from);
     const to = findActiveNote(link.to);
-    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + (from ? displayTitle(from) : 'Card') + (link.two ? ' ↔ ' : ' ↑ ') + (to ? displayTitle(to) : 'Card');
+    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + numberLabel(link.from) + (link.two ? ' ↔ ' : ' ↑ ') + numberLabel(link.to);
     linkColorEl.value = link.color;
     linkWeightEl.value = link.weight;
     linkPinEl.value = link.pin;
+    linkDirEl.value = link.two ? 'two' : 'one';
     return;
   }
-  linkTitleEl.textContent = displayTitle(note);
+  linkTitleEl.textContent = numberLabel(note.id) + ' ' + displayTitle(note);
   const numbers = flowMap(shownNotes(), links).numbers;
   const pick = (list, side) => list
     .map((link) => ({ link, note: findActiveNote(side === 'to' ? link.to : link.from) }))
@@ -5303,7 +5345,7 @@ function closeLinkMenu() {
 function startTieFrom(noteId) {
   tieFrom = noteId;
   document.body.classList.add('tying');
-  toast('Click a card to tie a string from this card.');
+  toast('Click a card to tie a string from card ' + numberLabel(noteId) + '.');
 }
 
 function cancelTie() {
@@ -6841,6 +6883,17 @@ linkPinEl.innerHTML = LINK_PINS.map((pin) => `<option value="${pin.key}">${pin.n
 linkColorEl.addEventListener('change', () => applyLinkStyle({ color: linkColorEl.value }));
 linkWeightEl.addEventListener('change', () => applyLinkStyle({ weight: linkWeightEl.value }));
 linkPinEl.addEventListener('change', () => applyLinkStyle({ pin: linkPinEl.value }));
+linkDirEl.addEventListener('change', () => {
+  const link = activeLinks().find((item) => item.id === selLink);
+  if (!link) return;
+  const two = linkDirEl.value === 'two';
+  if (link.two === two) return;
+  mark();
+  link.two = two;
+  persist();
+  renderAll();
+  toast(two ? 'Two-way string. It is thicker now.' : 'One-way string. It is thinner now.');
+});
 linkMenu.addEventListener('click', (event) => {
   const btn = event.target.closest('[data-link-menu]');
   if (!btn || btn.disabled) return;

@@ -2519,6 +2519,11 @@ body.flow .flow-pin { display: block; }
 
 /* ---------------------------------------------------------- classes and ideas */
 
+.class-badge .card-no {
+  color: #ffb27a;
+  font-weight: 700;
+}
+
 .class-badge {
   position: absolute;
   top: 7px;

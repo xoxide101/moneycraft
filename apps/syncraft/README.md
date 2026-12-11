@@ -30,6 +30,10 @@ Then open `http://localhost:8000/`.
   item in export and import. The default sub category is **General**.
 - A note takes up to 8 tags, separated by commas. The card shows the first three.
   Search finds a tag.
+- Every card shows a steady **card number** in its label: `Idea #7`, `Note #10`.
+  The panel names cards by that number, and a message names the two cards when a
+  string is tied or refused. Click a card first to bring it, and its pin, to the
+  front.
 - A card takes a to-do list. Add up to 20 tasks in the editor, one per line. A
   line that starts with `[x]` is done. Click a task on the card to mark it done
   or not done. **☑** on the board bar lists every open task on the board. Click
@@ -41,7 +45,8 @@ Then open `http://localhost:8000/`.
   card above it to tie a string. A card can hold more than one string, to more
   than one card. Click a string to pick its colour, its thickness (thread,
   string, yarn, rope) and its pin (round, red for important, blue for
-  reference). A string meets a card at one of eight spots: the four corners and
+  reference). The panel also has **Direction**: `One way →` or `Two way ↔`. A
+  two-way string is thicker than a one-way string. A string meets a card at one of eight spots: the four corners and
   the four middle edges. A small number at each spot shows which string it is,
   and the panel shows the same number. While you drag a string, every card shows
   its eight spots and the string snaps to the nearest spot. Drag a number badge
