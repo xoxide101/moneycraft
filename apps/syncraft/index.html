@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=7" />
+    <link rel="stylesheet" href="./app.css?v=9" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -126,8 +126,21 @@
           <button id="ink-undo" class="zb" type="button" title="Remove the last stroke">↶</button>
           <button id="ink-clear" class="zb" type="button" title="Clear the ink on this board">🗑</button>
           <span class="ink-sep" aria-hidden="true"></span>
-          <button id="flow-toggle" class="zb" type="button" title="Flow: drag a pin to the card above, or drag a string off to cut it" aria-pressed="false">⛓</button>
+          <button id="flow-toggle" class="zb" type="button" title="Flow: drag a pin to a card above. Click a string to style or cut it." aria-pressed="false">⛓</button>
           <button id="flow-unlink" class="zb" type="button" title="Cut the string from the selected card">✂</button>
+        </div>
+
+        <div id="link-panel" class="link-panel" hidden>
+          <div class="link-head">
+            <b id="link-title">Connections</b>
+            <button id="link-close" class="link-x" type="button" title="Close">×</button>
+          </div>
+          <div id="link-style" class="link-style">
+            <label>Colour <select id="link-color"></select></label>
+            <label>Thickness <select id="link-weight"></select></label>
+            <label>Pin <select id="link-pin"></select></label>
+          </div>
+          <div id="link-conns" class="link-conns"></div>
         </div>
 
         <div class="zoom" role="group" aria-label="Zoom">

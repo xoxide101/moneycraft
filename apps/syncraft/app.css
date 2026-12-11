@@ -1553,7 +1553,115 @@ body.sectioning .stage .zoom { display: none; }
   stroke: #c2410c;
   stroke-width: 2;
   stroke-linecap: round;
-  opacity: 0.65;
+  opacity: 0.7;
+}
+
+.flow-line.sel {
+  opacity: 1;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+}
+
+.link-panel {
+  position: absolute;
+  left: 14px;
+  bottom: 56px;
+  z-index: 12;
+  width: min(300px, calc(100% - 28px));
+  max-height: 42vh;
+  overflow: auto;
+  padding: 8px 10px;
+  color: var(--ink);
+  font: 12px var(--ui);
+  background: rgba(26, 28, 33, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+.link-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.link-head b {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-x {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.link-style {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.link-style label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.link-style select {
+  height: 26px;
+  padding: 0 4px;
+  font: 11px var(--ui);
+  color: var(--ink);
+  background: #191b20;
+  border: 1px solid #3a3f48;
+  border-radius: 6px;
+}
+
+.link-conns {
+  display: grid;
+  gap: 3px;
+}
+
+.link-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink);
+  font: 11px var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.link-row span {
+  color: #ffb27a;
+  font-weight: 600;
+}
+
+.link-none {
+  margin: 2px 0;
+  font-size: 11px;
+  color: var(--dim);
 }
 
 .flow-line.live {
@@ -2133,6 +2241,7 @@ body.flow .flow-pin { display: block; }
   left: 50%;
   bottom: 54px;
   z-index: 90;
+  pointer-events: none;
   transform: translateX(-50%);
   max-width: 80vw;
   padding: 9px 14px;
