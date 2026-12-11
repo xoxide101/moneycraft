@@ -161,6 +161,10 @@ const flowLayer = $('flow-layer');
 const flowToggle = $('flow-toggle');
 const flowUnlink = $('flow-unlink');
 const linkPanel = $('link-panel');
+const todoPanel = $('todo-panel');
+const todoListEl = $('todo-list');
+const todoTitleEl = $('todo-title');
+const todoToggle = $('todo-toggle');
 const linkTitleEl = $('link-title');
 const linkStyleBox = $('link-style');
 const linkConnsEl = $('link-conns');
@@ -226,6 +230,7 @@ const editorSubcategoryEl = $('editor-subcategory');
 const editorInfoEl = $('editor-info');
 const editorTagsEl = $('editor-tags');
 const editorColorsEl = $('editor-colors');
+const editorTodosEl = $('editor-todos');
 const editorCaptureNote = $('editor-capture-note');
 let captureDraft = null;
 let captureEditId = null;
@@ -254,6 +259,7 @@ let penOn = false;
 let penColor = '#1f2228';
 let inkDraw = null;
 let flowOn = false;
+let todoOpen = false;
 let flowDrag = null;
 let selLink = null;
 let linkStyle = { color: LINK_COLORS[0], weight: 'string', pin: 'round' };
@@ -296,6 +302,7 @@ function makeNote(text, x, y, w, h, color, extra = {}) {
     subcategory: 'General',
     info: '',
     tags: [],
+    todos: [],
     ...extra,
     title: truncateTitle(String(extra.title || '').trim() || firstLine(text) || ''),
   };
@@ -675,6 +682,29 @@ function cleanRichHtml(value) {
 
 const TAG_MAX = 24;
 const TAGS_MAX = 8;
+const TODOS_MAX = 20;
+const TODO_TEXT_MAX = 200;
+
+function cleanTodos(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const item of list) {
+    const text = String(item && item.text != null ? item.text : item == null ? '' : item)
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, TODO_TEXT_MAX);
+    if (!text) continue;
+    out.push({ text, done: !!(item && item.done) });
+    if (out.length >= TODOS_MAX) break;
+  }
+  return out;
+}
+
+function todosToText(list) {
+  return cleanTodos(list)
+    .map((task) => (task.done ? '[x] ' : '') + task.text)
+    .join('\n');
+}
 
 function cleanTags(raw) {
   const list = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(',');
@@ -702,6 +732,7 @@ function cleanNotes(list) {
       subcategory: truncateTitle(n.subcategory) || 'General',
       info: String(n.info == null ? '' : n.info).slice(0, 2000),
       tags: cleanTags(n.tags),
+      todos: cleanTodos(n.todos),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
       flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
@@ -1084,6 +1115,7 @@ function renderAll() {
   renderFlow();
   renderChrome();
   renderLinkPanel();
+  renderTodoPanel();
   renderRail();
   renderTabs();
   renderCats();
@@ -2380,6 +2412,41 @@ function noteTags(note) {
   return row;
 }
 
+// The to-do list of a card. A click on a row marks the task done.
+function noteTodos(note) {
+  const list = cleanTodos(note.todos);
+  if (!list.length) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'note-todos';
+  const open = list.filter((task) => !task.done).length;
+  const head = document.createElement('span');
+  head.className = 'note-todos-head';
+  head.textContent = open ? open + (open === 1 ? ' task' : ' tasks') : 'All done';
+  wrap.append(head);
+  list.slice(0, 6).forEach((task, index) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'todo-row' + (task.done ? ' done' : '');
+    row.dataset.todo = String(index);
+    row.title = task.done ? 'Mark as not done' : 'Mark as done';
+    const box = document.createElement('span');
+    box.className = 'todo-box';
+    box.textContent = task.done ? '✓' : '';
+    const label = document.createElement('span');
+    label.className = 'todo-text';
+    label.textContent = task.text;
+    row.append(box, label);
+    wrap.append(row);
+  });
+  if (list.length > 6) {
+    const more = document.createElement('span');
+    more.className = 'todo-more';
+    more.textContent = '+' + (list.length - 6) + ' more';
+    wrap.append(more);
+  }
+  return wrap;
+}
+
 function noteInfoLine(note) {
   if (!String(note.info || '').trim()) return null;
   const info = document.createElement('div');
@@ -2475,6 +2542,8 @@ function noteEl(note) {
   if (info) el.append(info);
   const tags = noteTags(note);
   if (tags) el.append(tags);
+  const todos = noteTodos(note);
+  if (todos) el.append(todos);
   el.append(text);
   if (capture) {
     const meta = document.createElement('div');
@@ -3029,6 +3098,56 @@ function renderLinkPanel() {
   linkConnsEl.innerHTML =
     (ups.length ? ups.map((item) => row('↑', item)).join('') : '<p class="link-none">No string up.</p>') +
     (downs.length ? downs.map((item) => row('↓', item)).join('') : '<p class="link-none">No string down.</p>');
+}
+
+// The to-do panel gathers every open task on this board.
+function setTodoOpen(on) {
+  todoOpen = !!on;
+  renderTodoPanel();
+}
+
+function renderTodoPanel() {
+  if (!todoPanel) return;
+  todoToggle.classList.toggle('on', todoOpen);
+  todoToggle.setAttribute('aria-pressed', todoOpen ? 'true' : 'false');
+  if (!todoOpen || sectionView) {
+    todoPanel.hidden = true;
+    return;
+  }
+  const notes = shownNotes();
+  const rows = [];
+  let open = 0;
+  let total = 0;
+  for (const note of notes) {
+    cleanTodos(note.todos).forEach((task, index) => {
+      total += 1;
+      if (task.done) return;
+      open += 1;
+      rows.push({ note, task, index });
+    });
+  }
+  todoPanel.hidden = false;
+  todoTitleEl.textContent = 'To-do · ' + open + ' open / ' + total;
+  if (!rows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'link-none';
+    empty.textContent = total ? 'All done on this board.' : 'No tasks on this board. Open a card and write a to-do.';
+    todoListEl.replaceChildren(empty);
+    return;
+  }
+  rows.sort((a, b) => (a.note.y - b.note.y) || (a.note.x - b.note.x) || (a.index - b.index));
+  todoListEl.innerHTML = rows
+    .map((row) => `<div class="todo-line"><button type="button" class="todo-check" data-todo-done="${esc(row.note.id)}:${row.index}" title="Mark as done"></button><span class="todo-label">${esc(row.task.text)}</span><button type="button" class="todo-card" data-todo-goto="${esc(row.note.id)}" title="Show this card">${esc(displayTitle(row.note))}</button></div>`)
+    .join('');
+}
+
+function toggleTodo(noteId, index) {
+  const note = findActiveNote(noteId);
+  if (!note || !Array.isArray(note.todos) || !note.todos[index]) return;
+  mark();
+  note.todos[index].done = !note.todos[index].done;
+  persist();
+  renderAll();
 }
 
 function boardPoint(event) {
@@ -3608,11 +3727,12 @@ function openEditor(id) {
   document.querySelectorAll('.cre-pop').forEach((pop) => pop.remove());
   editorMount.replaceChildren();
   editorNoteId = note.id;
-  editorWasNew = !String(note.text || '').trim() && !note.html && !String(note.title || '').trim() && !String(note.info || '').trim();
+  editorWasNew = !String(note.text || '').trim() && !note.html && !String(note.title || '').trim() && !String(note.info || '').trim() && !cleanTodos(note.todos).length;
   editorTitle.value = String(note.title || '').trim() || (String(note.text || '').trim() || note.html ? contentTitle(note) : '');
   editorSubcategoryEl.value = note.subcategory || 'General';
   editorInfoEl.value = note.info || '';
   editorTagsEl.value = cleanTags(note.tags).join(', ');
+  editorTodosEl.value = todosToText(note.todos);
   editorColor = isColor(note.color) ? note.color : 'yellow';
   renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; });
   editorCaptureNote.hidden = !note.capture;
@@ -3673,7 +3793,7 @@ function saveEditor() {
     return false;
   }
   const html = sanitizeRich(rawHtml) || textToHtml(text);
-  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || /<(img|table|hr)\b/i.test(html);
+  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || /<(img|table|hr)\b/i.test(html);
   if (!hasBody && !note.capture) {
     mark();
     const notes = activeNotes();
@@ -3691,7 +3811,8 @@ function saveEditor() {
     toast('Empty note removed.');
     return true;
   }
-  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags };
+  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos };
+  const wasDone = new Map(cleanTodos(note.todos).map((task) => [task.text, task.done]));
   mark();
   note.text = text;
   note.html = html;
@@ -3699,6 +3820,18 @@ function saveEditor() {
   note.subcategory = truncateTitle(editorSubcategoryEl.value) || 'General';
   note.info = String(editorInfoEl.value || '').trim().slice(0, 2000);
   note.tags = cleanTags(editorTagsEl.value);
+  note.todos = cleanTodos(
+    editorTodosEl.value
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, TODOS_MAX)
+      .map((line) => ({
+        text: line.replace(/^\[x\]\s*/i, '').replace(/^x\s+/i, '').trim(),
+        done: /^(\[x\]|x\s)/i.test(line),
+      })),
+  );
+  for (const task of note.todos) if (!task.done && wasDone.get(task.text)) task.done = true;
   note.color = isColor(editorColor) ? editorColor : note.color;
   if (!persist()) {
     note.text = before.text;
@@ -3707,6 +3840,7 @@ function saveEditor() {
     note.subcategory = before.subcategory;
     note.info = before.info;
     note.tags = before.tags;
+    note.todos = before.todos;
     note.color = before.color;
     return false;
   }
@@ -5160,7 +5294,7 @@ canvas.addEventListener('pointerdown', (event) => {
   const el = event.target.closest('.note');
   if (!el) {
     if (spaceDown || sectionView) return;
-    if (event.target.closest('.zoom, .empty, .size-panel, .link-panel, #ink-bar')) return;
+    if (event.target.closest('.zoom, .empty, .size-panel, .link-panel, .todo-panel, #ink-bar')) return;
     const hitLink = linkAt(event.clientX, event.clientY);
     if (hitLink) {
       event.preventDefault();
@@ -5171,7 +5305,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -5184,7 +5318,7 @@ canvas.addEventListener('dblclick', (event) => {
   const el = event.target.closest('.note');
   if (el) {
     event.preventDefault();
-    if (event.target.closest('[data-edit-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url]')) return;
+    if (event.target.closest('[data-edit-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
     if (el.dataset.class === 'index') openIndex(el.dataset.id);
     else openEditor(el.dataset.id);
     return;
@@ -5220,7 +5354,7 @@ canvas.addEventListener('contextmenu', (event) => {
 });
 
 stage.addEventListener('pointerdown', (event) => {
-  if (event.target.closest('.note, .zoom, .empty, .size-panel, #ink-bar, .link-panel')) return;
+  if (event.target.closest('.note, .zoom, .empty, .size-panel, #ink-bar, .link-panel, .todo-panel')) return;
   if (event.button === 1 || spaceDown) {
     pan = { sx: event.clientX, sy: event.clientY, ox: view.x, oy: view.y };
     stage.classList.add('panning');
@@ -6049,6 +6183,12 @@ document.addEventListener('keydown', (event) => {
   }
   if (document.querySelector('dialog[open]')) return;
 
+  if (event.key === 'Escape' && todoOpen) {
+    event.preventDefault();
+    setTodoOpen(false);
+    return;
+  }
+
   if (event.key === 'Escape' && selLink) {
     event.preventDefault();
     selLink = null;
@@ -6252,6 +6392,29 @@ $('link-close').addEventListener('click', () => {
   renderChrome();
   renderFlow();
   renderLinkPanel();
+});
+
+todoToggle.addEventListener('click', () => setTodoOpen(!todoOpen));
+$('todo-close').addEventListener('click', () => setTodoOpen(false));
+todoListEl.addEventListener('click', (event) => {
+  const done = event.target.closest('[data-todo-done]');
+  if (done) {
+    const [noteId, index] = done.dataset.todoDone.split(':');
+    toggleTodo(noteId, Number(index));
+    return;
+  }
+  const goto = event.target.closest('[data-todo-goto]');
+  if (goto) {
+    selectNote(goto.dataset.todoGoto);
+    renderTodoPanel();
+  }
+});
+canvas.addEventListener('click', (event) => {
+  const row = event.target.closest('[data-todo]');
+  if (!row) return;
+  event.preventDefault();
+  const holder = row.closest('.note');
+  if (holder) toggleTodo(holder.dataset.id, Number(row.dataset.todo));
 });
 window.addEventListener('pointermove', flowMove);
 window.addEventListener('pointerup', flowEnd);

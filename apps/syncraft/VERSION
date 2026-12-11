@@ -7,6 +7,9 @@ Built 2026-12-11.
   js/core/storage.js    v1 (the syncraft-db copy)
   js/vendor/            the shared Craft editor, colour tool and colours
 
+A card holds a to-do list of up to 20 tasks. A click marks a task done, and the
+☑ button lists every open task on the board.
+
 A string takes a colour, a thickness (thread, string, yarn, rope) and a pin. One
 card can tie strings to more than one card above it, and the link panel lists
 the cards it ties up and down. A string meets a card at one of eight spots, and

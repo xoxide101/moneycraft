@@ -1561,6 +1561,124 @@ body.sectioning .stage .zoom { display: none; }
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 
+.note-todos {
+  display: grid;
+  gap: 1px;
+  margin: 0 13px 4px;
+  flex: 0 0 auto;
+}
+
+.note-todos-head {
+  color: rgba(42, 36, 24, 0.55);
+  font: 600 9px var(--ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.todo-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 11.5px var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.todo-box {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  margin-top: 1px;
+  color: var(--note);
+  font: 700 9px/11px var(--ui);
+  text-align: center;
+  border: 1.5px solid rgba(42, 36, 24, 0.5);
+  border-radius: 3px;
+}
+
+.todo-row.done .todo-box {
+  color: var(--note);
+  background: rgba(42, 36, 24, 0.7);
+  border-color: transparent;
+}
+
+.todo-row.done .todo-text {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.todo-text {
+  overflow-wrap: anywhere;
+}
+
+.todo-more {
+  color: rgba(42, 36, 24, 0.55);
+  font: 10px var(--ui);
+}
+
+.todo-panel {
+  position: absolute;
+  right: 14px;
+  bottom: 56px;
+  z-index: 12;
+  width: min(310px, calc(100% - 28px));
+  max-height: 42vh;
+  overflow: auto;
+  padding: 8px 10px;
+  color: var(--ink);
+  font: 12px var(--ui);
+  background: rgba(26, 28, 33, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+.todo-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.todo-check {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  background: none;
+  border: 1.5px solid #6b7280;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.todo-check:hover {
+  border-color: #ffb27a;
+}
+
+.todo-label {
+  flex: 1 1 auto;
+  font: 11px var(--ui);
+  overflow-wrap: anywhere;
+}
+
+.todo-card {
+  flex: 0 0 auto;
+  max-width: 110px;
+  padding: 0;
+  overflow: hidden;
+  color: #ffb27a;
+  font: 10px var(--ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
 .flow-idx {
   position: absolute;
   z-index: 4;

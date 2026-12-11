@@ -30,6 +30,10 @@ Then open `http://localhost:8000/`.
   item in export and import. The default sub category is **General**.
 - A note takes up to 8 tags, separated by commas. The card shows the first three.
   Search finds a tag.
+- A card takes a to-do list. Add up to 20 tasks in the editor, one per line. A
+  line that starts with `[x]` is done. Click a task on the card to mark it done
+  or not done. **☑** on the board bar lists every open task on the board. Click
+  a task there to finish it, or its card name to go to the card.
 - The pen in the bottom left draws on the open board. The ink stays with the page
   and does not move with the ideas. **↶** removes the last stroke. **🗑** clears
   the board, and Undo brings it back. Press Esc to stop drawing.
