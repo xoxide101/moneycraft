@@ -682,6 +682,30 @@ function cleanList(raw) {
 
 // A document card holds named sections: headings, paragraphs, bullets,
 // checks and highlighted text. Each section can hold a string.
+const CHART_TYPES = [
+  { v: 'bar', label: 'Bar' },
+  { v: 'bar3d', label: 'Bar 3D' },
+  { v: 'hbar', label: 'Bar flat' },
+  { v: 'pie', label: 'Pie' },
+  { v: 'pie3d', label: 'Pie 3D' },
+  { v: 'donut', label: 'Donut' },
+  { v: 'line', label: 'Line' },
+  { v: 'area', label: 'Area' },
+  { v: 'scatter', label: 'Scatter' },
+];
+
+const CHART_COLORS = ['#e8590c', '#1864ab', '#2b8a3e', '#c2255c', '#7048e8', '#0c8599', '#f08c00', '#5c940d', '#a61e4d', '#495057'];
+
+function cleanChart(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = CHART_TYPES.some((item) => item.v === raw.type) ? raw.type : 'bar';
+  const data = (Array.isArray(raw.data) ? raw.data : [])
+    .filter((item) => item && typeof item === 'object')
+    .slice(0, 12)
+    .map((item) => ({ label: String(item.label == null ? '' : item.label).slice(0, 24), value: Number(item.value) || 0 }));
+  return { type, data };
+}
+
 const DOC_KINDS = [
   { v: 'h1', label: 'Title' },
   { v: 'h2', label: 'Heading' },
@@ -1299,6 +1323,7 @@ function cleanNotes(list) {
       kind: n.kind === 'list' ? 'list' : n.kind === 'doc' ? 'doc' : 'note',
       loose: n.loose === 'text' || n.loose === 'box' || n.loose === 'circle' ? n.loose : undefined,
       excerpt: cleanExcerpt(n.excerpt),
+      chart: cleanChart(n.chart),
       list: cleanList(n.list),
       doc: cleanDoc(n.doc),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
@@ -3244,13 +3269,13 @@ function ensureCardNumbers() {
   const notes = activeNotes();
   const taken = new Set();
   for (const note of notes) {
-    if (note.loose || note.excerpt) continue;
+    if (note.loose || note.excerpt || note.chart) continue;
     if (Number.isInteger(note.num) && note.num > 0 && !taken.has(note.num)) taken.add(note.num);
     else note.num = 0;
   }
   let next = 1;
   for (const note of notes) {
-    if (note.loose || note.excerpt || note.num) continue;
+    if (note.loose || note.excerpt || note.chart || note.num) continue;
     while (taken.has(next)) next += 1;
     note.num = next;
     taken.add(next);
@@ -3751,7 +3776,190 @@ function openExcerptSource(note) {
   flashDocLine(doc.id, note.excerpt.sectionId);
 }
 
+// A chart card: a small set of values drawn as one of nine chart types.
+function chartSeries(note) {
+  const data = (note.chart && note.chart.data) || [];
+  return data.length ? data : [{ label: 'A', value: 3 }, { label: 'B', value: 5 }, { label: 'C', value: 2 }];
+}
+
+function shadeColor(hex, percent) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const amt = Math.round(2.55 * percent);
+  const r = Math.min(255, Math.max(0, (n >> 16) + amt));
+  const g = Math.min(255, Math.max(0, ((n >> 8) & 0xff) + amt));
+  const b = Math.min(255, Math.max(0, (n & 0xff) + amt));
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+}
+
+function chartSvg(note, width, height) {
+  const type = (note.chart && note.chart.type) || 'bar';
+  const data = chartSeries(note);
+  const W = Math.max(140, width - 14);
+  const H = Math.max(90, height - 46);
+  const pad = { l: 12, r: 12, t: 14, b: 22 };
+  const innerW = Math.max(20, W - pad.l - pad.r);
+  const innerH = Math.max(20, H - pad.t - pad.b);
+  const max = Math.max(1, ...data.map((item) => Math.max(0, Number(item.value) || 0)));
+  const parts = [];
+  const colour = (i) => CHART_COLORS[i % CHART_COLORS.length];
+  const label = (text, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="8" fill="#6b6b6b">${esc(String(text).slice(0, 7))}</text>`;
+  if (type === 'pie' || type === 'donut' || type === 'pie3d') {
+    const cx = W / 2;
+    const cy = H / 2 + 4;
+    const r = Math.min(innerW, innerH) / 2;
+    const inner = type === 'donut' ? r * 0.52 : 0;
+    const tilt = type === 'pie3d' ? 0.62 : 1;
+    const total = data.reduce((sum, item) => sum + Math.max(0, Number(item.value) || 0), 0) || 1;
+    parts.push(`<g transform="translate(${cx} ${cy}) scale(1 ${tilt})">`);
+    let a0 = -Math.PI / 2;
+    data.forEach((item, i) => {
+      const frac = Math.max(0, Number(item.value) || 0) / total;
+      const a1 = a0 + frac * Math.PI * 2;
+      if (frac <= 0) { a0 = a1; return; }
+      const at = (rad, ang) => [Math.cos(ang) * rad, Math.sin(ang) * rad];
+      const [x0, y0] = at(r, a0);
+      const [x1, y1] = at(r, a1);
+      const large = frac > 0.5 ? 1 : 0;
+      let d;
+      if (inner) {
+        const [ix1, iy1] = at(inner, a1);
+        const [ix0, iy0] = at(inner, a0);
+        d = `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} L ${ix1} ${iy1} A ${inner} ${inner} 0 ${large} 0 ${ix0} ${iy0} Z`;
+      } else {
+        d = `M 0 0 L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
+      }
+      parts.push(`<path d="${d}" fill="${colour(i)}" stroke="#fffdf7" stroke-width="1"/>`);
+      a0 = a1;
+    });
+    parts.push('</g>');
+  } else if (type === 'bar' || type === 'bar3d') {
+    const gap = innerW / data.length;
+    const bw = Math.max(5, gap * 0.55);
+    const depth = type === 'bar3d' ? Math.min(9, bw * 0.32) : 0;
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const bh = (value / max) * innerH;
+      const x = pad.l + i * gap + (gap - bw) / 2;
+      const y = pad.t + innerH - bh;
+      parts.push(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
+      if (depth) {
+        parts.push(`<path d="M ${x} ${y} l ${depth} ${-depth} h ${bw} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -12)}"/>`);
+        parts.push(`<path d="M ${x + bw} ${y} l ${depth} ${-depth} v ${bh} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -28)}"/>`);
+      }
+      parts.push(label(item.label, x + bw / 2, pad.t + innerH + 12));
+    });
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else if (type === 'hbar') {
+    const gap = innerH / data.length;
+    const bh = Math.max(5, gap * 0.55);
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const bw = (value / max) * innerW;
+      const y = pad.t + i * gap + (gap - bh) / 2;
+      parts.push(`<rect x="${pad.l}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
+      parts.push(`<text x="${pad.l + 2}" y="${y + bh + 8}" font-size="7" fill="#6b6b6b">${esc(String(item.label).slice(0, 10))}</text>`);
+    });
+  } else if (type === 'line' || type === 'area') {
+    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
+    const pts = data.map((item, i) => [pad.l + i * step, pad.t + innerH - (Math.max(0, Number(item.value) || 0) / max) * innerH]);
+    if (type === 'area') {
+      parts.push(`<path d="M ${pts[0][0]} ${pad.t + innerH} L ${pts.map((p) => p.join(' ')).join(' L ')} L ${pts[pts.length - 1][0]} ${pad.t + innerH} Z" fill="${colour(0)}" opacity="0.22"/>`);
+    }
+    parts.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${colour(0)}" stroke-width="2"/>`);
+    pts.forEach((p, i) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${colour(0)}"/>`));
+    data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else {
+    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const x = pad.l + i * step;
+      const y = pad.t + innerH - (value / max) * innerH;
+      parts.push(`<circle cx="${x}" cy="${y}" r="${Math.max(2.5, 2.5 + (value / max) * 4)}" fill="${colour(i)}" opacity="0.85"/>`);
+    });
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(type)} chart">${parts.join('')}</svg>`;
+}
+
+function chartEl(note) {
+  const el = document.createElement('article');
+  el.className = 'note chart' + (selected.has(note.id) ? ' sel' : '');
+  el.dataset.id = note.id;
+  el.dataset.class = note.class;
+  el.style.left = note.x + 'px';
+  el.style.top = note.y + 'px';
+  el.style.width = note.w + 'px';
+  el.style.height = note.h + 'px';
+  el.style.setProperty('--tilt', '0deg');
+
+  const body = document.createElement('div');
+  body.className = 'chart-body';
+  body.innerHTML = chartSvg(note, note.w, note.h);
+
+  const bar = document.createElement('div');
+  bar.className = 'chart-bar';
+  const pick = document.createElement('select');
+  pick.className = 'chart-pick';
+  pick.dataset.chartType = '1';
+  pick.title = 'The chart type';
+  CHART_TYPES.forEach((item) => {
+    const option = document.createElement('option');
+    option.value = item.v;
+    option.textContent = item.label;
+    if (item.v === note.chart.type) option.selected = true;
+    pick.append(option);
+  });
+  const dataBtn = document.createElement('button');
+  dataBtn.type = 'button';
+  dataBtn.dataset.chartData = '1';
+  dataBtn.textContent = 'Data';
+  dataBtn.title = 'Change the values of this chart';
+  bar.append(pick, dataBtn);
+
+  el.append(body, bar, ...resizeHandles());
+  return el;
+}
+
+// A chart from the Insert menu: a bar chart with example values.
+function addChart() {
+  const p = boardCenter();
+  const placed = activeNotes().filter((n) => n.chart).length % 4;
+  mark();
+  const note = makeNote('', p.x - 130 + placed * 20, p.y - 100 + placed * 20, 260, 200, 'yellow', { parentId: viewParent || null });
+  note.chart = { type: 'bar', data: [{ label: 'Plan', value: 3 }, { label: 'Build', value: 6 }, { label: 'Test', value: 4 }] };
+  note.title = 'Chart';
+  activeNotes().push(note);
+  sel = note.id;
+  selected = new Set([note.id]);
+  persist();
+  renderBoard();
+  renderChrome();
+  toast('Chart added. Pick a type, or change its data.');
+}
+
+async function editChartData(note) {
+  if (!note || !note.chart) return;
+  const current = chartSeries(note).map((item) => item.label + ' ' + item.value).join('; ');
+  const text = await askName('Chart data', current, 'One pair for each item: name value. Use ; between pairs.');
+  if (text == null) return;
+  const data = String(text).split(';').map((part) => part.trim()).filter(Boolean).slice(0, 12).map((part) => {
+    const hit = part.match(/^(.*?)\s+(-?\d+(?:\.\d+)?)$/);
+    return hit ? { label: hit[1].trim().slice(0, 24) || 'Item', value: Number(hit[2]) } : { label: part.slice(0, 24), value: 1 };
+  });
+  if (!data.length) {
+    toast('Write at least one pair, like: Plan 3; Build 6.');
+    return;
+  }
+  mark();
+  note.chart.data = data;
+  persist();
+  renderBoard();
+  toast('Chart data saved.');
+}
+
 function noteEl(note) {
+  if (note.chart) return chartEl(note);
   if (note.excerpt) return excerptEl(note);
   const isIndex = note.class === 'index';
   const isLoose = Boolean(note.loose);
@@ -7492,7 +7700,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-doc-pin], [data-doc-add], [data-doc-file], [data-doc-kind], [data-excerpt-open], [data-excerpt-unpin]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-file], [data-doc-kind], [data-excerpt-open], [data-excerpt-unpin]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -7523,7 +7731,7 @@ canvas.addEventListener('dblclick', (event) => {
 });
 
 canvas.addEventListener('click', (event) => {
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-doc-pin], [data-doc-add], [data-doc-file], [data-excerpt-open], [data-excerpt-unpin]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-file], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -7539,6 +7747,7 @@ canvas.addEventListener('click', (event) => {
   else if (action.dataset.docFile) openDocFile(note.id, action.dataset.docFile);
   else if (action.dataset.excerptOpen) openExcerptSource(note);
   else if (action.dataset.excerptUnpin) pinDocSection(note.excerpt.docId || note.excerpt.cardId, note.excerpt.sectionId);
+  else   if (action.dataset.chartData) editChartData(note);
   else if (action.dataset.looseEdit) editLoose(note);
   else if (action.dataset.looseCard) makeLooseCard(note);
   else if (action.dataset.editGroup) openGroupEditor(note.id);
@@ -8061,6 +8270,7 @@ menuEl.addEventListener('click', (event) => {
   closeMenu();
   if (action === 'capture') captureFromClipboard();
   else if (action === 'capture-file') $('capture-file-input').click();
+  else if (action === 'chart') addChart();
   else if (action === 'loose-text') addLoose('text');
   else if (action === 'loose-box') addLoose('box');
   else if (action === 'loose-circle') addLoose('circle');
@@ -8761,6 +8971,18 @@ todoListEl.addEventListener('click', (event) => {
   }
 });
 canvas.addEventListener('change', (event) => {
+  const chartPick = event.target.closest('[data-chart-type]');
+  if (chartPick) {
+    const holder = chartPick.closest('.note');
+    const note = holder ? findActiveNote(holder.dataset.id) : null;
+    if (note && note.chart) {
+      mark();
+      note.chart.type = CHART_TYPES.some((item) => item.v === chartPick.value) ? chartPick.value : 'bar';
+      persist();
+      renderBoard();
+    }
+    return;
+  }
   const pick = event.target.closest('[data-doc-kind]');
   if (!pick) return;
   const holder = pick.closest('.note');

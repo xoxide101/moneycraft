@@ -340,6 +340,14 @@ children, onto another board; the card keeps its place, so the new board shows
 it where it was, and the strings that held it stay on the old board. No move
 ever changes a card's place on the board it lands on, and no move deletes data.
 
+**Insert → Add a chart** puts a chart card on the board. Pick the type in the
+box at the foot of the card: **Bar**, **Bar 3D**, **Bar flat**, **Pie**,
+**Pie 3D**, **Donut**, **Line**, **Area** or **Scatter**. **Data** changes the
+values: write one pair for each item, like `Plan 4; Build 9; Test 6`. A bar
+with no number counts as 1. Up to 12 items. The drawing is made in the page, so
+it stays sharp at any zoom, and a chart has no card number. Anything the shapes
+do not cover can still come in as a picture card.
+
 The board takes loose items too. **Insert → Add a loose note** puts a small text
 item on the board. **Add a loose box** and **Add a loose circle** put a bare
 shape there. A loose item is not a card: it has no body, no stage and no card

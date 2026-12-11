@@ -3068,6 +3068,58 @@ body.flow .list-anchor {
   background: #fff0f5;
 }
 
+/* Chart cards: a paper card with a small drawing and a type picker. */
+.note.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: #fffdf7;
+  border: 1px solid #e4dbc7;
+  border-radius: 4px;
+  box-shadow: 0 6px 16px rgba(64, 51, 22, 0.14);
+  transform: none;
+}
+
+.chart-body {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.chart-body svg { max-width: 100%; }
+
+.chart-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+  font: 600 10px var(--ui);
+  color: #3a342b;
+  background: #f4efe2;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.chart-bar button {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  font: 600 10px var(--ui);
+  color: #3a342b;
+  background: #f4efe2;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 /* Loose items: text and shapes that sit on the board by themselves. */
 .note.loose {
   background: transparent;

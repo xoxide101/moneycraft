@@ -28,6 +28,10 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+Insert adds a chart card with nine types: bar, bar 3D, bar flat, pie, pie 3D,
+donut, line, area and scatter. Data writes one pair for each item. The drawing
+is made in the page, so it stays sharp at any zoom.
+
 A document line can be a quote, a code block, a table, a date or a file. A kind
 box on each line changes it. A table writes rows with `;` and cells with `|`.
 A line takes `[label](url)` for a link and `{blue}text{/}` for colour. The
