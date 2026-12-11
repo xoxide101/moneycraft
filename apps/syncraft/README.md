@@ -49,6 +49,10 @@ Then open `http://localhost:8000/`.
   other way and the two strings become one two-way string: it is drawn thicker,
   the panel shows **↔**, and the two flow numbers take a **<>** mark. **✂** cuts
   the picked string, or every string on the picked card.
+- Select a card or a string to see its **Thread**: the number of cards and
+  strings in the whole chain, and the chain as an indented list of flow numbers.
+  The thread grows or shrinks as strings are added or cut. Click a row to go to
+  that card.
   Select a card to list the cards it ties up and down; click a row to go there.
   A card takes a number under its one string up: 1, then 1a and 1b, then 1a1. A
   loose card, or a card with two strings up, has no number.

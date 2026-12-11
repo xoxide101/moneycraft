@@ -1623,7 +1623,7 @@ body.sectioning .stage .zoom { display: none; }
 .todo-panel {
   position: absolute;
   right: 14px;
-  bottom: 56px;
+  bottom: 96px;
   z-index: 12;
   width: min(310px, calc(100% - 28px));
   max-height: 42vh;
@@ -1728,7 +1728,7 @@ body.sectioning .stage .zoom { display: none; }
 .link-panel {
   position: absolute;
   left: 14px;
-  bottom: 56px;
+  bottom: 96px;
   z-index: 12;
   width: min(300px, calc(100% - 28px));
   max-height: 42vh;
@@ -1796,6 +1796,66 @@ body.sectioning .stage .zoom { display: none; }
 .link-conns {
   display: grid;
   gap: 3px;
+}
+
+.link-thread {
+  display: grid;
+  gap: 1px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.thread-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.thread-head b {
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.thread-row {
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  overflow: hidden;
+  color: var(--ink);
+  font: 11px var(--ui);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.thread-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.thread-row em {
+  margin-right: 3px;
+  color: #ffb27a;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.thread-row.on {
+  background: rgba(255, 178, 122, 0.16);
+}
+
+.thread-loose {
+  margin: 3px 4px 0;
+  color: var(--dim);
+  font-size: 10px;
 }
 
 .link-row {

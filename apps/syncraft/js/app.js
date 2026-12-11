@@ -168,6 +168,7 @@ const todoToggle = $('todo-toggle');
 const linkTitleEl = $('link-title');
 const linkStyleBox = $('link-style');
 const linkConnsEl = $('link-conns');
+const linkThreadEl = $('link-thread');
 const linkColorEl = $('link-color');
 const linkWeightEl = $('link-weight');
 const linkPinEl = $('link-pin');
@@ -2720,6 +2721,7 @@ function flowMap(notes, links) {
   for (const note of notes) if ((children.get(note.id) || []).length) tied.add(note.id);
   const place = (a, b) => (a.y - b.y) || (a.x - b.x);
   const numbers = new Map();
+  const order = [];
   const seen = new Set();
   const walk = (list, prefix, depth) => {
     list.sort(place);
@@ -2729,11 +2731,12 @@ function flowMap(notes, links) {
       const label = depth % 2 === 1 ? String(index + 1) : letterLabel(index);
       const number = prefix + label;
       numbers.set(note.id, number);
+      order.push({ id: note.id, number, depth });
       walk(children.get(note.id) || [], number, depth + 1);
     });
   };
   walk(roots.filter((note) => tied.has(note.id)), '', 1);
-  return { numbers, children };
+  return { numbers, children, order };
 }
 
 // Read the card rect from the card itself, so a string follows a card while
@@ -3253,6 +3256,7 @@ function renderLinkPanel() {
   if (!linkPanel) return;
   if (sectionView) {
     linkPanel.hidden = true;
+    linkThreadEl.replaceChildren();
     return;
   }
   const links = activeLinks();
@@ -3260,8 +3264,10 @@ function renderLinkPanel() {
   const note = !link && selected.size === 1 ? findActiveNote(sel) : null;
   if (!link && !note) {
     linkPanel.hidden = true;
+    linkThreadEl.replaceChildren();
     return;
   }
+  renderThreadBlock(link ? findActiveNote(link.from) || findActiveNote(link.to) : note);
   linkPanel.hidden = false;
   linkStyleBox.hidden = !link;
   linkConnsEl.hidden = !!link;
@@ -3287,6 +3293,81 @@ function renderLinkPanel() {
   linkConnsEl.innerHTML =
     (ups.length ? ups.map((item) => row(item.link.two ? '↕' : '↑', item)).join('') : hasTwo ? '' : '<p class="link-none">No string up.</p>') +
     (downs.length ? downs.map((item) => row(item.link.two ? '↕' : '↓', item)).join('') : hasTwo ? '' : '<p class="link-none">No string down.</p>');
+}
+
+// All the cards joined to a card by strings, near or far.
+function threadIds(startId, links) {
+  const ids = new Set([startId]);
+  const stack = [startId];
+  while (stack.length) {
+    const at = stack.pop();
+    for (const link of links) {
+      const next = link.from === at ? link.to : link.to === at ? link.from : null;
+      if (!next || ids.has(next)) continue;
+      ids.add(next);
+      stack.push(next);
+    }
+  }
+  return ids;
+}
+
+// The mini thread dialog: the whole chain the picked card belongs to.
+function renderThreadBlock(anchor) {
+  if (!linkThreadEl) return;
+  if (!anchor) {
+    linkThreadEl.replaceChildren();
+    return;
+  }
+  const links = activeLinks();
+  const notes = activeInfo().notes;
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const ids = threadIds(anchor.id, links);
+  const inside = links.filter((link) => ids.has(link.from) && ids.has(link.to));
+  const list = notes.filter((note) => ids.has(note.id));
+  const map = flowMap(list, inside);
+  const both = new Set();
+  for (const link of inside) {
+    if (!link.two) continue;
+    both.add(link.from);
+    both.add(link.to);
+  }
+  const head = document.createElement('div');
+  head.className = 'thread-head';
+  const title = document.createElement('b');
+  title.textContent = 'Thread';
+  const count = document.createElement('span');
+  count.textContent = list.length + (list.length === 1 ? ' card · ' : ' cards · ') + inside.length + (inside.length === 1 ? ' string' : ' strings');
+  head.append(title, count);
+  const parts = [head];
+  if (list.length <= 1) {
+    const none = document.createElement('p');
+    none.className = 'link-none';
+    none.textContent = 'No string yet. Drag a pin to start a thread.';
+    parts.push(none);
+  } else {
+    for (const entry of map.order) {
+      const note = byId.get(entry.id);
+      if (!note) continue;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'thread-row' + (selected.has(note.id) ? ' on' : '');
+      row.dataset.linkGoto = note.id;
+      row.style.paddingLeft = 6 + (entry.depth - 1) * 10 + 'px';
+      const no = document.createElement('em');
+      no.textContent = entry.number + (both.has(note.id) ? '<>' : '');
+      row.append(no, document.createTextNode(' ' + displayTitle(note)));
+      row.title = 'Flow number ' + entry.number + ' · ' + displayTitle(note);
+      parts.push(row);
+    }
+    const loose = list.filter((note) => !map.numbers.has(note.id));
+    if (loose.length) {
+      const note = document.createElement('p');
+      note.className = 'thread-loose';
+      note.textContent = loose.length + (loose.length === 1 ? ' card has' : ' cards have') + ' two strings up, so no number.';
+      parts.push(note);
+    }
+  }
+  linkThreadEl.replaceChildren(...parts);
 }
 
 // The to-do panel gathers every open task on this board.
@@ -6568,6 +6649,14 @@ linkPinEl.innerHTML = LINK_PINS.map((pin) => `<option value="${pin.key}">${pin.n
 linkColorEl.addEventListener('change', () => applyLinkStyle({ color: linkColorEl.value }));
 linkWeightEl.addEventListener('change', () => applyLinkStyle({ weight: linkWeightEl.value }));
 linkPinEl.addEventListener('change', () => applyLinkStyle({ pin: linkPinEl.value }));
+linkThreadEl.addEventListener('click', (event) => {
+  const row = event.target.closest('[data-link-goto]');
+  if (!row) return;
+  const note = findActiveNote(row.dataset.linkGoto);
+  if (!note) return;
+  selectNote(note.id);
+  renderLinkPanel();
+});
 linkConnsEl.addEventListener('click', (event) => {
   const row = event.target.closest('[data-link-goto]');
   if (!row) return;

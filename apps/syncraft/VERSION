@@ -16,7 +16,8 @@ the cards it ties up and down. A string meets a card at one of eight spots, and
 a small number at each spot names the string. While you drag, the string snaps
 to a spot, and you can drag a number to move that end to another spot or card.
 Tie the same pair the other way and the strings become one thicker two-way
-string, marked <> on the flow numbers.
+string, marked <> on the flow numbers. Pick a card or a string to see its whole
+thread: the card and string count, and an indented list of flow numbers.
 
 The open view comes back after a reload: the app saves the group you were in.
 A click on the layer rail shows the work at that layer. A note takes tags, the
