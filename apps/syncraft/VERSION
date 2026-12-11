@@ -28,6 +28,11 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+Boards at the foot of the window is a holder for every board. It opens as a
+list: Inbox, then each board with its book and folder. A board with sub-boards
+has a box to close or open that branch. + sub makes a sub-board. A sub-board
+has its own cards, strings and ink, apart from the board above it.
+
 Insert adds a chart card with nine types: bar, bar 3D, bar flat, pie, pie 3D,
 donut, line, area and scatter. Data writes one pair for each item. The drawing
 is made in the page, so it stays sharp at any zoom.

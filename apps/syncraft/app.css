@@ -767,6 +767,30 @@ body.sectioning .stage .zoom { display: none; }
   white-space: nowrap;
 }
 
+.row-fold {
+  display: inline-block;
+  width: 14px;
+  margin-right: 2px;
+  color: #7d7668;
+  text-align: center;
+  cursor: pointer;
+}
+
+.row-sub {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  font: 600 9px var(--ui);
+  color: #3a342b;
+  vertical-align: middle;
+  background: #f4efe2;
+  border: 1px solid #d8d0bd;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.row-sub:hover { background: #ece4d2; }
+
 .section-row .row-kicker {
   font: 600 10px var(--ui);
   letter-spacing: 0.1em;

@@ -556,7 +556,15 @@ function normalize(raw) {
             .filter((p) => p && p.id && p.name)
             .map((p) => {
               const notes = cleanNotes(p.notes);
-              return { id: String(p.id), name: truncateTitle(p.name), notes, ink: cleanInk(p.ink), links: cleanLinks(p.links, notes), tree: cleanTree(p.tree) };
+              return {
+                id: String(p.id),
+                name: truncateTitle(p.name),
+                parentId: p.parentId ? String(p.parentId) : null,
+                notes,
+                ink: cleanInk(p.ink),
+                links: cleanLinks(p.links, notes),
+                tree: cleanTree(p.tree),
+              };
             }),
         })),
     }));
@@ -1075,6 +1083,7 @@ const TREE_SOURCE = {
 // The whole work as a tree: every binder, book, section, page and card. Here
 // you can rename a row and move a page into another book or a card onto
 // another board. Nothing here changes a card's place on its board.
+const boardClosed = new Set();
 const treeOpen = new Set();
 const treeClosed = new Set();
 
@@ -2100,9 +2109,9 @@ function sectionBodyHtml(cards, gridClass, emptyText) {
     return `<div class="section-list">
       <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
       ${cards.map((card) => `
-      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
-        <span class="row-kicker">${esc(card.kicker)}</span>
-        <b>${esc(truncateTitle(card.title))}</b>
+      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${card.depth || 0};margin-left:${(card.depth || 0) * 18}px">
+        <span class="row-kicker">${card.fold ? `<span class="row-fold" data-board-fold="${esc(card.fold)}">${card.closed ? '▸' : '▾'}</span>` : ''}${esc(card.kicker)}</span>
+        <b>${esc(truncateTitle(card.title))}${card.sub ? `<span class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</span>` : ''}</b>
         <span class="row-meta">${esc(card.meta)}</span>
       </button>`).join('')}</div>`;
   }
@@ -2482,18 +2491,51 @@ function sectionCards(key) {
       meta: plural(data.inbox.notes.length, 'idea'),
       color: '#9aa0aa',
     };
-    return [inbox, ...allPages().map(({ page, section, notebook }) => {
-      const binder = notebook.binderId ? data.binders.find((b) => b.id === notebook.binderId) : null;
-      const ideas = page.notes.filter((n) => n.class === 'note').length;
-      return {
+    // Every board, with its sub-boards under it. A board stays closed until
+    // you open it, so a big work reads as a few lines.
+    const pages = allPages();
+    const ids = new Set(pages.map((entry) => entry.page.id));
+    const kids = new Map();
+    for (const entry of pages) {
+      const parent = entry.page.parentId && ids.has(entry.page.parentId) && entry.page.parentId !== entry.page.id ? entry.page.parentId : '';
+      if (!kids.has(parent)) kids.set(parent, []);
+      kids.get(parent).push(entry);
+    }
+    const rows = [];
+    const seen = new Set();
+    // A closed board hides its sub-boards; they are still accounted for, so the
+    // fallback below does not lift them back to the root.
+    const known = new Set();
+    const pushRow = (entry, depth) => {
+      seen.add(entry.page.id);
+      known.add(entry.page.id);
+      const binder = entry.notebook.binderId ? data.binders.find((b) => b.id === entry.notebook.binderId) : null;
+      const ideas = entry.page.notes.filter((n) => n.class === 'note').length;
+      const sub = kids.get(entry.page.id) || [];
+      rows.push({
         kind: 'board',
-        id: page.id,
-        title: page.name,
-        kicker: [binder && binder.name, notebook.name, section.name].filter(Boolean).join(' / '),
-        meta: plural(ideas, 'idea'),
+        id: entry.page.id,
+        title: entry.page.name,
+        kicker: [binder && binder.name, entry.notebook.name, entry.section.name].filter(Boolean).join(' / '),
+        meta: [plural(ideas, 'idea'), sub.length ? plural(sub.length, 'sub-board') : ''].filter(Boolean).join(' · '),
         color: '#8ad07a',
-      };
-    })];
+        depth,
+        fold: sub.length ? entry.page.id : null,
+        closed: boardClosed.has(entry.page.id),
+        sub: entry.page.id,
+      });
+    };
+    const walk = (parentId, depth) => {
+      for (const entry of kids.get(parentId) || []) {
+        if (seen.has(entry.page.id)) continue;
+        pushRow(entry, depth);
+        for (const child of kids.get(entry.page.id) || []) known.add(child.page.id);
+        if (!boardClosed.has(entry.page.id)) walk(entry.page.id, depth + 1);
+      }
+    };
+    walk('', 0);
+    for (const entry of pages) if (!known.has(entry.page.id)) pushRow(entry, 0);
+    return [inbox, ...rows];
   }
   if (key === 'groups') {
     const info = activeInfo();
@@ -5517,6 +5559,27 @@ async function addSection(notebookId) {
   persist();
   renderAll();
   fitSoon();
+}
+
+// A sub-board sits under a board and keeps its own cards, strings and ink.
+async function addSubBoard(pageId) {
+  const hit = findPage(pageId);
+  if (!hit) return;
+  const name = await askName('New sub-board', '', 'It sits under "' + hit.page.name + '" and holds its own cards.');
+  if (name == null || !String(name).trim()) return;
+  mark();
+  const page = { id: uid(), name: truncateTitle(String(name).trim()), parentId: pageId, notes: [], links: [], ink: [], tree: { ignored: [], order: {} } };
+  hit.section.pages.push(page);
+  boardClosed.delete(pageId);
+  expanded.add('sec:' + hit.section.id);
+  active = { kind: 'page', pageId: page.id };
+  viewParent = null;
+  indexStack = [];
+  selected.clear();
+  persist();
+  renderAll();
+  fitSoon();
+  toast('Sub-board added under ' + hit.page.name + '.');
 }
 
 async function addPage(sectionId) {
@@ -9124,6 +9187,11 @@ railList?.addEventListener('click', (event) => {
 catsEl.addEventListener('click', (event) => {
   const cat = event.target.closest('[data-cat]');
   if (!cat) return;
+  // Boards open as a holder, so the list shows every board and sub-board.
+  if (cat.dataset.cat === 'boards' && (sectionMode === 'board' || sectionMode === 'calendar')) {
+    sectionMode = 'list';
+    persist();
+  }
   openSection(cat.dataset.cat);
 });
 
@@ -9202,6 +9270,21 @@ window.addEventListener('resize', closeGroupMenu);
 window.addEventListener('resize', closeTreeMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const boardFoldBtn = event.target.closest('[data-board-fold]');
+  if (boardFoldBtn) {
+    const id = boardFoldBtn.dataset.boardFold;
+    if (id) {
+      if (boardClosed.has(id)) boardClosed.delete(id);
+      else boardClosed.add(id);
+      renderSection();
+    }
+    return;
+  }
+  const subBtn = event.target.closest('[data-board-child]');
+  if (subBtn) {
+    addSubBoard(subBtn.dataset.boardChild);
+    return;
+  }
   const pinBtn = event.target.closest('[data-tree-pin]');
   if (pinBtn) {
     const [childId, parentId] = pinBtn.dataset.treePin.split('>');
