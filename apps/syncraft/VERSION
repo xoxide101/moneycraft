@@ -28,6 +28,12 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+A board shows its cards as a tree. The tree is a proposal from the strings,
+the stages, the title prefixes and the layout. Each branch shows its reason and
+score. Pin sets the normal parent on the card; Ignore drops one proposal;
+Unpin removes a pin. A proposal is never saved, and a proposal that would make
+a loop is dropped. List indents by depth; Sheet has Depth and Parent columns.
+
 Every card has a stage: Idea, Sketch, Outline, Group, Folder, Binder, Shelf,
 Library, Collection, Volume or Product. The badge shows it, and the editor
 moves it. A section has five views: Board, List, Explorer, Sheet and Pie. The

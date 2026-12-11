@@ -556,7 +556,7 @@ function normalize(raw) {
             .filter((p) => p && p.id && p.name)
             .map((p) => {
               const notes = cleanNotes(p.notes);
-              return { id: String(p.id), name: truncateTitle(p.name), notes, ink: cleanInk(p.ink), links: cleanLinks(p.links, notes) };
+              return { id: String(p.id), name: truncateTitle(p.name), notes, ink: cleanInk(p.ink), links: cleanLinks(p.links, notes), tree: cleanTree(p.tree) };
             }),
         })),
     }));
@@ -828,9 +828,186 @@ function cleanStage(value, noteClass) {
   return noteClass === 'index' ? 'group' : 'idea';
 }
 
+// The manual part of the tree: strings the user told the tree to skip, and a
+// hand-made order under one parent. The parent itself stays in parentId.
+function cleanTree(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const ignored = (Array.isArray(raw.ignored) ? raw.ignored : [])
+    .filter((key) => typeof key === 'string' && key.includes('>'))
+    .slice(0, 200);
+  const order = {};
+  if (raw.order && typeof raw.order === 'object') {
+    for (const [parent, list] of Object.entries(raw.order)) {
+      if (!Array.isArray(list)) continue;
+      const ids = list.filter((id) => typeof id === 'string').slice(0, 200);
+      if (ids.length) order[parent] = ids;
+    }
+  }
+  return { ignored, order };
+}
+
+function activePage() {
+  if (active.kind !== 'page') return null;
+  const hit = findPage(active.pageId);
+  return hit ? hit.page : null;
+}
+
+// Layer 2: a proposal. Each card gets at most one parent, with a reason and a
+// score. Nothing is saved here, so moving a card or changing a title only
+// changes the proposal.
+function inferTree(notes, links) {
+  const cards = notes.filter((n) => n.class === 'note');
+  const byId = new Map(cards.map((n) => [n.id, n]));
+  const best = new Map();
+  const take = (childId, parentId, confidence, source, reason) => {
+    if (childId === parentId) return;
+    const seen = best.get(childId);
+    if (seen && seen.confidence >= confidence) return;
+    best.set(childId, { parentId, confidence, source, reason });
+  };
+  const rank = (note) => STAGES.indexOf(note.stage || 'idea');
+  const prefix = (note) => {
+    const hit = String(note.title || '').match(/^([A-Za-z][\w-]{1,16}):\s/);
+    return hit ? hit[1].toLowerCase() : '';
+  };
+  // A string is the strongest signal: it already points from one card to another.
+  for (const link of links) {
+    if (!byId.has(link.from) || !byId.has(link.to)) continue;
+    const no = link.no ? '#' + link.no + ' ' : '';
+    take(link.from, link.to, link.two ? 80 : 95, 'string', no + 'points up');
+    if (link.two) take(link.to, link.from, 55, 'string', no + 'goes both ways');
+  }
+  for (const child of cards) {
+    for (const parent of cards) {
+      if (child === parent) continue;
+      const gap = rank(parent) - rank(child);
+      if (gap > 0) {
+        take(child.id, parent.id, Math.min(46, 18 + gap * 5), 'stage',
+          (STAGE_LABEL[parent.stage] || 'Idea') + ' is higher than ' + (STAGE_LABEL[child.stage] || 'Idea'));
+      }
+      const above = parent.y + parent.h <= child.y + 30;
+      if (above) {
+        const left = Math.max(parent.x, child.x);
+        const right = Math.min(parent.x + parent.w, child.x + child.w);
+        const overlap = Math.max(0, right - left) / Math.max(1, Math.min(parent.w, child.w));
+        const near = child.y - (parent.y + parent.h);
+        if (overlap >= 0.55 && near <= 220) {
+          take(child.id, parent.id, 20 + Math.round(overlap * 10), 'layout', 'card sits under it');
+        }
+      }
+      const a = prefix(child);
+      if (a && a === prefix(parent)) {
+        take(child.id, parent.id, 30, 'title', 'same title prefix "' + a + ':"');
+      }
+    }
+  }
+  return best;
+}
+
+// Layer 3: merge. A stored parent is always first. An ignored string is skipped.
+// A parent that would make a loop is dropped.
+function finalTree(notes, links, overrides) {
+  const cards = notes.filter((n) => n.class === 'note');
+  const byId = new Map(cards.map((n) => [n.id, n]));
+  const parentOf = new Map();
+  for (const note of cards) {
+    if (note.parentId && byId.has(note.parentId)) {
+      parentOf.set(note.id, { parentId: note.parentId, confidence: 100, source: 'manual', reason: 'you set this parent' });
+    }
+  }
+  const ignored = new Set((overrides && overrides.ignored) || []);
+  for (const [childId, edge] of inferTree(cards, links)) {
+    if (parentOf.has(childId) || !byId.has(edge.parentId)) continue;
+    if (ignored.has(childId + '>' + edge.parentId)) continue;
+    parentOf.set(childId, edge);
+  }
+  for (const childId of [...parentOf.keys()]) {
+    let cursor = parentOf.get(childId);
+    let steps = 0;
+    const seen = new Set([childId]);
+    while (cursor && steps < 40) {
+      // Drop this edge only when it loops back to this same card. A loop
+      // higher up belongs to another card and is dropped there.
+      if (cursor.parentId === childId) {
+        parentOf.delete(childId);
+        break;
+      }
+      if (seen.has(cursor.parentId)) break;
+      seen.add(cursor.parentId);
+      cursor = parentOf.get(cursor.parentId);
+      steps += 1;
+    }
+  }
+  const children = new Map();
+  for (const [childId, edge] of parentOf) {
+    if (!children.has(edge.parentId)) children.set(edge.parentId, []);
+    children.get(edge.parentId).push(childId);
+  }
+  const order = (overrides && overrides.order) || {};
+  for (const list of children.values()) {
+    list.sort((a, b) => {
+      const one = byId.get(a);
+      const two = byId.get(b);
+      const rank = (id) => {
+        const place = (order[parentOf.get(id).parentId] || []).indexOf(id);
+        return place < 0 ? 9999 : place;
+      };
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      if (one.y !== two.y) return one.y - two.y;
+      return String(one.title).localeCompare(String(two.title));
+    });
+  }
+  const rows = [];
+  const seenIds = new Set();
+  const walk = (id, depth) => {
+    if (seenIds.has(id)) return;
+    seenIds.add(id);
+    const note = byId.get(id);
+    if (!note) return;
+    rows.push({ note, depth, edge: parentOf.get(id) || null });
+    for (const kid of children.get(id) || []) walk(kid, depth + 1);
+  };
+  for (const note of cards) if (!parentOf.has(note.id)) walk(note.id, 0);
+  for (const note of cards) if (!seenIds.has(note.id)) walk(note.id, 0);
+  return { rows, parentOf };
+}
+
+const TREE_SOURCE = {
+  string: 'String', stage: 'Stage', layout: 'Place', title: 'Title', manual: 'You',
+};
+
+// The explorer tree over one page: the proposal and the manual parent together.
+function treeHtml() {
+  const page = activePage();
+  if (!page) return '<p class="section-empty">Open a board to see its tree.</p>';
+  const notes = activeNotes();
+  if (!notes.filter((n) => n.class === 'note').length) return '<p class="section-empty">This board has no cards yet.</p>';
+  const { rows } = finalTree(notes, activeLinks(), page.tree || { ignored: [] });
+  return `<div class="tree-wrap">
+    <p class="tree-hint">Each branch shows why the tree put it there. Pin keeps a parent. Ignore drops one proposal.</p>
+    ${rows.map(({ note, depth, edge }) => {
+      const manual = edge && edge.source === 'manual';
+      const why = edge
+        ? `<span class="tree-why ${edge.source}">${esc(TREE_SOURCE[edge.source] || edge.source)} \u00b7 ${edge.confidence}% \u00b7 ${esc(edge.reason)}</span>`
+        : '<span class="tree-why root">Root</span>';
+      const acts = edge
+        ? manual
+          ? `<button type="button" class="tree-btn" data-tree-unpin="${esc(note.id)}">Unpin</button>`
+          : `<button type="button" class="tree-btn" data-tree-pin="${esc(note.id)}>${esc(edge.parentId)}">Pin</button><button type="button" class="tree-btn" data-tree-ignore="${esc(note.id)}>${esc(edge.parentId)}">Ignore</button>`
+        : '';
+      return `<div class="tree-row${manual ? ' pinned' : ''}" data-card-kind="idea" data-card-id="${esc(note.id)}" style="--depth:${depth};--c:${colorHex(note.color)}">
+        <span class="tree-name">${esc(truncateTitle(displayTitle(note)))}</span>
+        ${why}
+        <span class="tree-acts">${acts}</span>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
 function cleanNotes(list) {
-  const notes = (Array.isArray(list) ? list : [])
-    .filter((n) => n && n.id)
+  const notes = (Array.isArray(list) ? list : []).filter((n) => n && n.id)
     .map((n) => ({
       id: String(n.id),
       class: n.class === 'index' ? 'index' : 'note',
@@ -922,9 +1099,9 @@ function applySaved(saved) {
         resting: sections.resting !== false,
       };
     }
-    if (['board', 'list', 'explorer', 'sheet', 'pie'].includes(saved.ui.sectionMode)) sectionMode = saved.ui.sectionMode;
+    if (['board', 'list', 'explorer', 'sheet', 'tree', 'pie'].includes(saved.ui.sectionMode)) sectionMode = saved.ui.sectionMode;
     const sort = saved.ui.sheetSort;
-    if (sort && ['name', 'kind', 'stageKey', 'strings'].includes(sort.key) && (sort.dir === 1 || sort.dir === -1)) sheetSort = { key: sort.key, dir: sort.dir };
+    if (sort && ['name', 'kind', 'stageKey', 'depth', 'strings'].includes(sort.key) && (sort.dir === 1 || sort.dir === -1)) sheetSort = { key: sort.key, dir: sort.dir };
     if (saved.ui.lastBoardId && typeof saved.ui.lastBoardId === 'string') lastBoardId = saved.ui.lastBoardId;
     if (saved.ui.active && (saved.ui.active.kind === 'inbox' || saved.ui.active.kind === 'page')) active = saved.ui.active;
     if (active.kind === 'page') lastBoardId = active.pageId;
@@ -1592,6 +1769,7 @@ function renderSection() {
           <button type="button" data-view-mode="list" class="${sectionMode === 'list' ? 'on' : ''}" aria-pressed="${sectionMode === 'list'}">List</button>
           <button type="button" data-view-mode="explorer" class="${sectionMode === 'explorer' ? 'on' : ''}" aria-pressed="${sectionMode === 'explorer'}">Explorer</button>
           <button type="button" data-view-mode="sheet" class="${sectionMode === 'sheet' ? 'on' : ''}" aria-pressed="${sectionMode === 'sheet'}">Sheet</button>
+          <button type="button" data-view-mode="tree" class="${sectionMode === 'tree' ? 'on' : ''}" aria-pressed="${sectionMode === 'tree'}">Tree</button>
           <button type="button" data-view-mode="pie" class="${sectionMode === 'pie' ? 'on' : ''}" aria-pressed="${sectionMode === 'pie'}">Pie</button>
         </div>
         <button class="section-back" data-back-board="1">← Back to board</button>
@@ -1614,16 +1792,22 @@ function renderSection() {
 function sectionBodyHtml(cards, gridClass, emptyText) {
   if (!cards.length) return `<p class="section-empty">${esc(emptyText)}</p>`;
   if (sectionMode === 'list') {
+    const page = activePage();
+    const tree = page ? finalTree(activeNotes(), activeLinks(), page.tree || { ignored: [] }) : null;
     return `<div class="section-list">
       <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
-      ${cards.map((card) => `
-      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+      ${cards.map((card) => {
+        const depth = tree ? treeDepth(tree.parentOf, card.id) : 0;
+        return `
+      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${depth}">
         <span class="row-kicker">${esc(card.kicker)}</span>
-        <b>${esc(truncateTitle(card.title))}</b>
+        <b class="row-name">${esc(truncateTitle(card.title))}</b>
         <span class="row-meta">${esc(card.meta)}</span>
-      </button>`).join('')}</div>`;
+      </button>`;
+      }).join('')}</div>`;
   }
   if (sectionMode === 'sheet') return sheetHtml(cards);
+  if (sectionMode === 'tree') return treeHtml();
   if (sectionMode === 'pie') return pieHtml(cards);
   if (sectionMode === 'explorer') {
     const groups = new Map();
@@ -1652,9 +1836,32 @@ const STAGE_HEX = {
 
 // One row of the sheet view. The stage and the string count come from the
 // same card the board draws, so no view keeps its own copy.
-function sheetRow(card) {
+// How deep a card sits in the merged tree. The list view indents with it.
+function treeDepth(parentOf, id) {
+  let depth = 0;
+  let cursor = parentOf.get(id);
+  while (cursor && depth < 30) {
+    depth += 1;
+    cursor = parentOf.get(cursor.parentId);
+  }
+  return depth;
+}
+
+function sheetRow(card, tree) {
   const note = findActiveNote(card.id);
   const links = activeLinks();
+  let depth = 0;
+  let parentName = '';
+  if (note && tree) {
+    let cursor = tree.parentOf.get(note.id);
+    while (cursor && depth < 30) {
+      depth += 1;
+      if (cursor.parentId) parentName = cursor.parentId;
+      cursor = tree.parentOf.get(cursor.parentId);
+    }
+    const parent = parentName ? findActiveNote(parentName) : null;
+    parentName = parent ? truncateTitle(displayTitle(parent)) : '';
+  }
   return {
     id: card.id,
     // The type ('board', 'group', 'loose') opens the card. The kicker is text.
@@ -1665,28 +1872,34 @@ function sheetRow(card) {
     stageKey: note ? note.stage : '',
     stage: note ? STAGE_LABEL[note.stage] || '' : '',
     strings: note ? links.filter((link) => link.from === note.id || link.to === note.id).length : 0,
+    depth,
+    parentName,
   };
 }
 
 function sheetHtml(cards) {
   if (!cards.length) return '<p class="section-empty">Nothing here yet.</p>';
-  const rows = cards.map(sheetRow);
+  const page = activePage();
+  const tree = page ? finalTree(activeNotes(), activeLinks(), page.tree || { ignored: [] }) : null;
+  const rows = cards.map((card) => sheetRow(card, tree));
   const key = sheetSort.key;
   const dir = sheetSort.dir;
   rows.sort((a, b) => {
-    const pick = (row) => (key === 'strings' ? row.strings : String(row[key] || '').toLowerCase());
+    const pick = (row) => (key === 'strings' || key === 'depth' ? row[key] : String(row[key] || '').toLowerCase());
     const one = pick(a);
     const two = pick(b);
     return (one < two ? -1 : one > two ? 1 : 0) * dir;
   });
   const head = (label, name) => `<button type="button" class="sheet-sort${key === name ? ' on' : ''}" data-sort-key="${name}">${label}${key === name ? (dir > 0 ? ' \u25b2' : ' \u25bc') : ''}</button>`;
   return `<div class="sheet-wrap">
-    <div class="sheet-head">${head('Name', 'name')}${head('Kind', 'kind')}${head('Stage', 'stageKey')}${head('Strings', 'strings')}</div>
+    <div class="sheet-head">${head('Name', 'name')}${head('Kind', 'kind')}${head('Stage', 'stageKey')}${head('Depth', 'depth')}<span>Parent</span>${head('Strings', 'strings')}</div>
     ${rows.map((row) => `
       <button type="button" class="sheet-row" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
         <span class="sheet-name">${esc(truncateTitle(row.name))}</span>
         <span class="sheet-kind" title="${esc(row.kicker)}">${esc(row.kind)}</span>
         <span class="sheet-stage"${row.stageKey ? ` style="--s:${STAGE_HEX[row.stageKey] || '#e6e2d8'}"` : ''}>${esc(row.stage || '\u2014')}</span>
+        <span class="sheet-depth">${row.depth}</span>
+        <span class="sheet-parent">${esc(row.parentName || '\u2014')}</span>
         <span class="sheet-strings">${row.strings}</span>
       </button>`).join('')}
   </div>`;
@@ -7989,6 +8202,43 @@ window.addEventListener('resize', closeGroupMenu);
 window.addEventListener('resize', closeTreeMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const pinBtn = event.target.closest('[data-tree-pin]');
+  if (pinBtn) {
+    const [childId, parentId] = pinBtn.dataset.treePin.split('>');
+    const note = findActiveNote(childId);
+    if (note && parentId && parentId !== childId) {
+      mark();
+      note.parentId = parentId;
+      persist();
+      renderSection();
+    }
+    return;
+  }
+  const unpinBtn = event.target.closest('[data-tree-unpin]');
+  if (unpinBtn) {
+    const note = findActiveNote(unpinBtn.dataset.treeUnpin);
+    if (note) {
+      mark();
+      note.parentId = null;
+      persist();
+      renderSection();
+    }
+    return;
+  }
+  const ignoreBtn = event.target.closest('[data-tree-ignore]');
+  if (ignoreBtn) {
+    const [childId, parentId] = ignoreBtn.dataset.treeIgnore.split('>');
+    const page = activePage();
+    if (page && childId && parentId) {
+      mark();
+      const tree = page.tree || { ignored: [], order: {} };
+      const key = childId + '>' + parentId;
+      page.tree = cleanTree({ ignored: [...(tree.ignored || []), key], order: tree.order || {} });
+      persist();
+      renderSection();
+    }
+    return;
+  }
   const sortBtn = event.target.closest('[data-sort-key]');
   if (sortBtn) {
     const key = sortBtn.dataset.sortKey;

@@ -282,13 +282,24 @@ The test page in `testdata/seed-docs.js` adds three picture cards, three
 documents (one with a list of random things and highlighted lines), a question
 card and an answer card to the Launch board.
 
-A section shows its work in five views. **Board** draws cards. **List** draws a
+A board can show a tree of its cards. The tree has three parts. First, the cards
+as they are: position, stage, title, strings. Second, a proposal: a string is the
+strongest sign of a parent, then a higher stage, a shared title prefix, and a
+card that sits just under another. Every proposed branch keeps a reason and a
+score. Third, your own choices: **Pin** writes the normal parent on the card,
+**Ignore** drops one proposal, and **Unpin** removes a pin. The app never saves
+a proposed parent. Move a card or change a title and the proposal changes; your
+pins stay. The **Tree** view shows the result with the reason on each row, and
+the proposal is dropped when it would make a loop.
+
+A section shows its work in six views. **Board** draws cards. **List** draws a
 row for each card. **Explorer** groups the rows by kind. **Sheet** draws a table
 with sortable columns for name, kind, stage and string count; click a column
 head to sort, and click it again to turn the sort around. **Pie** draws one
 slice for each stage and one dot for each card, with the strings as spokes;
-click a dot to open that card on the board. The view and the sheet sort come
-back after a reload.
+click a dot to open that card on the board. **Tree** shows the branches, their
+reason and their score. List indents each card by its depth, and Sheet has a
+Depth and a Parent column. The view and the sheet sort come back after a reload.
 
 The app is guest-only by default: no account, no server call. A server copy is
 optional. Save one setting in this browser to turn it on:
