@@ -604,6 +604,8 @@ function cleanLinks(rawLinks, notes) {
       no: Number(style && style.no) || 0,
       fromSpot: style && style.fromSpot,
       toSpot: style && style.toSpot,
+      fromAnchor: style && style.fromAnchor,
+      toAnchor: style && style.toAnchor,
     });
   };
   for (const link of Array.isArray(rawLinks) ? rawLinks : []) {
@@ -639,8 +641,37 @@ function cleanLinks(rawLinks, notes) {
     const to = byId.get(link.to);
     link.fromSpot = cleanSpot(link.fromSpot, nearestSpot(from, to));
     link.toSpot = cleanSpot(link.toSpot, nearestSpot(to, from));
+    link.fromAnchor = cleanAnchor(link.fromAnchor, from);
+    link.toAnchor = cleanAnchor(link.toAnchor, to);
   }
   return kept;
+}
+
+// A list card holds named items. A string can hold one item, not the card.
+function cleanList(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const items = (Array.isArray(raw.items) ? raw.items : [])
+    .filter((item) => item && typeof item === 'object')
+    .slice(0, 60)
+    .map((item) => ({
+      id: item.id ? String(item.id) : uid(),
+      text: String(item.text == null ? '' : item.text).slice(0, 300),
+    }));
+  return {
+    title: truncateTitle(raw.title) || '',
+    items,
+  };
+}
+
+// '' means a spot on the card edge. 'group' is the list title bar.
+// 'item:<id>:left' and 'item:<id>:right' are the two ends of one item line.
+function cleanAnchor(value, note) {
+  const raw = String(value || '');
+  if (raw === 'group' && note && note.list) return 'group';
+  if (!note || !note.list || !raw.startsWith('item:')) return '';
+  const [, itemId, side] = raw.split(':');
+  if (side !== 'left' && side !== 'right') return '';
+  return note.list.items.some((item) => item.id === itemId) ? 'item:' + itemId + ':' + side : '';
 }
 
 function mergeReverseLinks(links) {
@@ -755,6 +786,8 @@ function cleanNotes(list) {
       tags: cleanTags(n.tags),
       todos: cleanTodos(n.todos),
       num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
+      kind: n.kind === 'list' ? 'list' : 'note',
+      list: cleanList(n.list),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
       flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
@@ -2504,6 +2537,46 @@ function noteInfoLine(note) {
   return info;
 }
 
+function listAnchorBtn(anchor) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'list-anchor' + (anchor === 'group' ? ' group' : '');
+  btn.dataset.anchor = anchor;
+  btn.setAttribute('aria-label', 'String anchor');
+  btn.title = anchor === 'group' ? 'Drag a string from the list title' : 'Drag a string from this item';
+  return btn;
+}
+
+// The rows of a list card. Each item has an anchor at its left and right end,
+// and the title has one anchor for the whole list.
+function listBody(note) {
+  const body = document.createElement('div');
+  body.className = 'list-body';
+  note.list.items.forEach((item, index) => {
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    row.dataset.item = item.id;
+    const num = document.createElement('span');
+    num.className = 'list-num';
+    num.textContent = 'L' + (index + 1);
+    const span = document.createElement('span');
+    span.className = 'list-text';
+    span.dataset.item = item.id;
+    span.textContent = item.text || 'Item ' + (index + 1);
+    span.title = 'Double-click to rename';
+    row.append(listAnchorBtn('item:' + item.id + ':left'), num, span, listAnchorBtn('item:' + item.id + ':right'));
+    body.append(row);
+  });
+  if (!note.list.items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'list-empty';
+    empty.textContent = 'No item yet. Right-click the card and pick Add item.';
+    body.append(empty);
+  }
+  body.append(listAnchorBtn('group'));
+  return body;
+}
+
 function noteEl(note) {
   const isIndex = note.class === 'index';
   const capture = note.capture || null;
@@ -2525,7 +2598,7 @@ function noteEl(note) {
 
   const badge = document.createElement('span');
   badge.className = 'class-badge';
-  badge.textContent = isIndex ? 'Group' : capture ? capture.type : 'Idea';
+  badge.textContent = isIndex ? 'Group' : capture ? capture.type : note.kind === 'list' ? 'List' : 'Idea';
   const badgeNo = document.createElement('b');
   badgeNo.className = 'card-no';
   badgeNo.textContent = '#' + cardNumber(note);
@@ -2597,6 +2670,7 @@ function noteEl(note) {
   if (tags) el.append(tags);
   const todos = noteTodos(note);
   if (todos) el.append(todos);
+  if (note.kind === 'list' && note.list) el.append(listBody(note));
   el.append(text);
   if (capture) {
     const meta = document.createElement('div');
@@ -2822,6 +2896,41 @@ function cleanSpot(value, fallback) {
   return Number.isInteger(n) && n >= 0 && n < LINK_SPOTS.length ? n : fallback;
 }
 
+function listRowEl(note, itemId) {
+  return canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .list-row[data-item="${CSS.escape(itemId)}"]`);
+}
+
+// Where a string meets a list card: the left or right end of an item line, or
+// the middle of the title bar.
+function anchorPoint(note, anchor) {
+  if (!anchor) return null;
+  const rect = cardRect(note);
+  if (anchor === 'group') return [rect.x + rect.w / 2, rect.y];
+  if (!anchor.startsWith('item:')) return null;
+  const [, itemId, side] = anchor.split(':');
+  const row = listRowEl(note, itemId);
+  if (!row) return null;
+  const y = rect.y + row.offsetTop + row.offsetHeight / 2;
+  return [side === 'right' ? rect.x + rect.w : rect.x, y];
+}
+
+function endPoint(note, link, side) {
+  const anchor = side === 'from' ? link.fromAnchor : link.toAnchor;
+  return anchorPoint(note, anchor) || spotPoint(note, side === 'from' ? link.fromSpot : link.toSpot);
+}
+
+// The visible name of one end of a string: '#7 L2' for item 2 of card 7.
+function anchorLabel(noteId, anchor) {
+  const note = findActiveNote(noteId);
+  let text = numberLabel(noteId);
+  if (!note || !note.list || !anchor) return text;
+  if (anchor === 'group') return text + ' list';
+  if (!anchor.startsWith('item:')) return text;
+  const [, itemId] = anchor.split(':');
+  const index = note.list.items.findIndex((item) => item.id === itemId);
+  return index >= 0 ? text + ' L' + (index + 1) : text;
+}
+
 function drawFlowLines() {
   if (sectionView) {
     flowLayer.replaceChildren();
@@ -2837,8 +2946,8 @@ function drawFlowLines() {
     if (!from || !to) continue;
     const weight = LINK_WEIGHTS.find((item) => item.key === link.weight) || LINK_WEIGHTS[1];
     const pin = LINK_PINS.find((item) => item.key === link.pin) || LINK_PINS[0];
-    const [x1, y1] = spotPoint(from, link.fromSpot);
-    const [x2, y2] = spotPoint(to, link.toSpot);
+    const [x1, y1] = endPoint(from, link, 'from');
+    const [x2, y2] = endPoint(to, link, 'to');
     const line = document.createElementNS(SVG_NS, 'line');
     line.setAttribute('x1', x1);
     line.setAttribute('y1', y1);
@@ -2896,33 +3005,51 @@ function renderFlow() {
     // Count the strings on each spot, so two strings on one spot do not hide
     // each other.
     const group = new Map();
+    const keyOf = (noteId, anchor, spot) => noteId + ':' + (anchor || spot);
     for (const link of links) {
-      for (const [noteId, spot] of [[link.from, link.fromSpot], [link.to, link.toSpot]]) {
-        const key = noteId + ':' + spot;
+      for (const [noteId, anchor, spot] of [[link.from, link.fromAnchor, link.fromSpot], [link.to, link.toAnchor, link.toSpot]]) {
+        const key = keyOf(noteId, anchor, spot);
         group.set(key, (group.get(key) || 0) + 1);
       }
     }
     const used = new Map();
-    const addBadge = (noteId, spot, link) => {
+    const addBadge = (noteId, link, side) => {
       const el = byId.has(noteId) ? canvas.querySelector(`.note[data-id="${CSS.escape(noteId)}"]`) : null;
       if (!el) return;
+      const anchor = side === 'from' ? link.fromAnchor : link.toAnchor;
+      const spot = side === 'from' ? link.fromSpot : link.toSpot;
       const at = LINK_SPOTS[spot] || LINK_SPOTS[0];
-      const key = noteId + ':' + spot;
+      const key = keyOf(noteId, anchor, spot);
       const total = group.get(key) || 1;
       const index = used.get(key) || 0;
       used.set(key, index + 1);
       const shift = (index - (total - 1) / 2) * 24;
-      let marginX = at.fx === 0 ? -9 : at.fx === 1 ? 9 : 0;
-      let marginY = at.fy === 0 ? -9 : at.fy === 1 ? 9 : 0;
-      if (at.fy === 0 || at.fy === 1) marginX += shift;
-      else marginY += shift;
       const badge = document.createElement('span');
       badge.className = 'flow-idx' + (link.id === selLink ? ' sel' : '');
       badge.dataset.linkId = link.id;
-      badge.style.left = at.fx * 100 + '%';
-      badge.style.top = at.fy * 100 + '%';
-      badge.style.marginLeft = marginX + 'px';
-      badge.style.marginTop = marginY + 'px';
+      if (anchor === 'group') {
+        badge.style.left = '50%';
+        badge.style.top = '0%';
+        badge.style.marginLeft = (shift - 9) + 'px';
+        badge.style.marginTop = '-20px';
+      } else if (anchor && anchor.startsWith('item:')) {
+        const [, itemId, itemSide] = anchor.split(':');
+        const note = byId.get(noteId);
+        const row = note ? listRowEl(note, itemId) : null;
+        badge.style.left = itemSide === 'right' ? '100%' : '0%';
+        badge.style.top = (row ? row.offsetTop + row.offsetHeight / 2 : 40) + 'px';
+        badge.style.marginLeft = ((itemSide === 'right' ? 9 : -9) + shift) + 'px';
+        badge.style.marginTop = '-9px';
+      } else {
+        let marginX = at.fx === 0 ? -9 : at.fx === 1 ? 9 : 0;
+        let marginY = at.fy === 0 ? -9 : at.fy === 1 ? 9 : 0;
+        if (at.fy === 0 || at.fy === 1) marginX += shift;
+        else marginY += shift;
+        badge.style.left = at.fx * 100 + '%';
+        badge.style.top = at.fy * 100 + '%';
+        badge.style.marginLeft = marginX + 'px';
+        badge.style.marginTop = marginY + 'px';
+      }
       const mark = link.two ? '<>' : noteId === link.from ? '>' : '<';
       badge.textContent = String(link.no || '?') + mark;
       const other = byId.get(noteId === link.from ? link.to : link.from);
@@ -2930,8 +3057,8 @@ function renderFlow() {
       el.append(badge);
     };
     for (const link of links) {
-      addBadge(link.from, link.fromSpot, link);
-      addBadge(link.to, link.toSpot, link);
+      addBadge(link.from, link, 'from');
+      addBadge(link.to, link, 'to');
     }
   }
   drawFlowLines();
@@ -3006,11 +3133,11 @@ function reachesUp(links, start, goal, skipId) {
   return false;
 }
 
-function startFlowDrag(event, id) {
+function startFlowDrag(event, id, anchor = '') {
   const note = findActiveNote(id);
   if (!note) return;
   const spot = spotAtPoint(note, toBoard(event.clientX, event.clientY));
-  const [sx, sy] = spotPoint(note, spot);
+  const [sx, sy] = (anchor && anchorPoint(note, anchor)) || spotPoint(note, spot);
   const line = document.createElementNS(SVG_NS, 'line');
   line.setAttribute('class', 'flow-line live');
   line.setAttribute('x1', sx);
@@ -3022,9 +3149,11 @@ function startFlowDrag(event, id) {
     mode: 'new',
     id,
     startSpot: spot,
+    startAnchor: anchor,
     line,
     target: null,
     targetSpot: null,
+    targetAnchor: '',
     over: null,
     sx: event.clientX,
     sy: event.clientY,
@@ -3042,8 +3171,8 @@ function startRepointDrag(event, link, side) {
   const fixed = findActiveNote(side === 'from' ? link.to : link.from);
   if (!moving || !fixed) return;
   selectLink(link.id);
-  const [fx, fy] = spotPoint(fixed, side === 'from' ? link.toSpot : link.fromSpot);
-  const [mx, my] = spotPoint(moving, side === 'from' ? link.fromSpot : link.toSpot);
+  const [fx, fy] = endPoint(fixed, link, side === 'from' ? 'to' : 'from');
+  const [mx, my] = endPoint(moving, link, side === 'from' ? 'from' : 'to');
   const line = document.createElementNS(SVG_NS, 'line');
   line.setAttribute('class', 'flow-line live');
   line.style.stroke = link.color;
@@ -3059,6 +3188,7 @@ function startRepointDrag(event, link, side) {
     line,
     target: null,
     targetSpot: null,
+    targetAnchor: '',
     over: null,
     sx: event.clientX,
     sy: event.clientY,
@@ -3075,17 +3205,29 @@ function flowMove(event) {
   const drag = flowDrag;
   const point = toBoard(event.clientX, event.clientY);
   if (Math.hypot(event.clientX - drag.sx, event.clientY - drag.sy) > 4) drag.moved = true;
-  const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('.note');
+  const hitEl = document.elementFromPoint(event.clientX, event.clientY);
+  const under = hitEl?.closest('.note');
   const underId = under ? under.dataset.id : null;
   const blocked = drag.mode === 'new' ? drag.id : drag.fixed;
   const target = underId && underId !== blocked ? underId : null;
   let end = [point.x, point.y];
   let spot = null;
+  let anchor = '';
   if (target) {
     const note = findActiveNote(target);
+    if (note && note.list) {
+      const dot = hitEl.closest('.list-anchor');
+      const row = hitEl.closest('.list-row');
+      if (dot && dot.dataset.anchor) anchor = dot.dataset.anchor;
+      else if (row && row.dataset.item) {
+        const box = row.getBoundingClientRect();
+        const side = event.clientX > box.left + box.width / 2 ? 'right' : 'left';
+        anchor = 'item:' + row.dataset.item + ':' + side;
+      }
+    }
     if (note) {
       spot = spotAtPoint(note, point);
-      end = spotPoint(note, spot);
+      end = (anchor && anchorPoint(note, anchor)) || spotPoint(note, spot);
     }
   }
   drag.line.setAttribute('x2', end[0]);
@@ -3096,6 +3238,7 @@ function flowMove(event) {
   }
   drag.target = target;
   drag.targetSpot = spot;
+  drag.targetAnchor = anchor;
   if (target && under) under.classList.add('flow-target');
   markFlowSpot(target, spot);
 }
@@ -3125,12 +3268,14 @@ function flowEnd() {
     toast('No card under the pointer. Drop the string on a card.');
     return;
   }
-  tieString(drag.id, drag.target, drag.startSpot, drag.targetSpot);
+  tieString(drag.id, drag.target, drag.startSpot, drag.targetSpot, drag.startAnchor, drag.targetAnchor);
 }
 
-function tieString(from, to, fromSpot, toSpot) {
+function tieString(from, to, fromSpot, toSpot, fromAnchor = '', toAnchor = '') {
   const links = activeLinks();
   if (!from || !to || from === to) return;
+  const fromAnchorOk = cleanAnchor(fromAnchor, findActiveNote(from));
+  const toAnchorOk = cleanAnchor(toAnchor, findActiveNote(to));
   if (links.some((link) => link.from === from && link.to === to)) {
     toast(numberLabel(from) + ' already ties to ' + numberLabel(to) + '.');
     return;
@@ -3163,6 +3308,8 @@ function tieString(from, to, fromSpot, toSpot) {
     two: false,
     fromSpot: cleanSpot(fromSpot, nearestSpot(fromNote, toNote)),
     toSpot: cleanSpot(toSpot, nearestSpot(toNote, fromNote)),
+    fromAnchor: fromAnchorOk,
+    toAnchor: toAnchorOk,
     color: linkStyle.color,
     weight: linkStyle.weight,
     pin: linkStyle.pin,
@@ -3183,6 +3330,8 @@ function repointLink(drag) {
     toast('A string needs two cards.');
     return;
   }
+  if (drag.side === 'from') link.fromAnchor = cleanAnchor(drag.targetAnchor, findActiveNote(from));
+  else link.toAnchor = cleanAnchor(drag.targetAnchor, findActiveNote(to));
   if (links.some((item) => item.id !== link.id && item.from === from && item.to === to)) {
     toast(numberLabel(from) + ' already ties to ' + numberLabel(to) + '.');
     return;
@@ -3266,7 +3415,7 @@ function linkAt(clientX, clientY) {
     const from = byId.get(link.from);
     const to = byId.get(link.to);
     if (!from || !to) continue;
-    const distance = segmentDistance(point, spotPoint(from, link.fromSpot), spotPoint(to, link.toSpot));
+    const distance = segmentDistance(point, endPoint(from, link, 'from'), endPoint(to, link, 'to'));
     if (distance <= bestDistance) {
       bestDistance = distance;
       best = link;
@@ -3319,7 +3468,8 @@ function renderLinkPanel() {
   if (link) {
     const from = findActiveNote(link.from);
     const to = findActiveNote(link.to);
-    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + numberLabel(link.from) + (link.two ? ' ↔ ' : ' ↑ ') + numberLabel(link.to);
+    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + anchorLabel(link.from, link.fromAnchor) + (link.two ? ' ↔ ' : ' ↑ ') + anchorLabel(link.to, link.toAnchor);
+    linkConnsEl.replaceChildren();
     linkColorEl.value = link.color;
     linkWeightEl.value = link.weight;
     linkPinEl.value = link.pin;
@@ -5361,10 +5511,15 @@ function linkMenuItems(target) {
     const note = findActiveNote(target.noteId);
     return [
       { key: 'tie', label: 'Add string from this card' },
+      note && note.class !== 'index' && note.list
+        ? { key: 'item', label: 'Add item to the list' }
+        : note && note.class !== 'index'
+          ? { key: 'list', label: 'Add list to this card' }
+          : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
-    ].filter((item) => item.key !== 'props' || (note && note.class !== 'index'));
+    ].filter(Boolean).filter((item) => item.key !== 'props' || (note && note.class !== 'index'));
   }
   const link = links.find((item) => item.id === target.linkId);
   if (!link) return [];
@@ -5394,6 +5549,75 @@ function openLinkMenu(x, y, target) {
   renderLinkPanel();
 }
 
+function makeList(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note || note.class === 'index' || note.list) return;
+  mark();
+  note.kind = 'list';
+  note.list = {
+    title: note.title,
+    items: [
+      { id: uid(), text: 'First item' },
+      { id: uid(), text: 'Second item' },
+    ],
+  };
+  persist();
+  renderAll();
+  toast('List added to card ' + numberLabel(noteId) + '. Double-click an item to rename it.');
+}
+
+function addListItem(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note || !note.list) return;
+  mark();
+  note.list.items.push({ id: uid(), text: 'New item' });
+  persist();
+  renderAll();
+  toast('Item added. It is L' + note.list.items.length + ' on card ' + numberLabel(noteId) + '.');
+}
+
+// Rename one item in place.
+function editListItem(noteId, span) {
+  const note = findActiveNote(noteId);
+  const item = note && note.list ? note.list.items.find((row) => row.id === span.dataset.item) : null;
+  if (!note || !item) return;
+  span.contentEditable = 'true';
+  span.classList.add('editing');
+  span.focus();
+  const range = document.createRange();
+  range.selectNodeContents(span);
+  const pick = window.getSelection();
+  pick.removeAllRanges();
+  pick.addRange(range);
+  const done = (save) => {
+    span.contentEditable = 'false';
+    span.classList.remove('editing');
+    span.removeEventListener('blur', onBlur);
+    span.removeEventListener('keydown', onKey);
+    if (!save) {
+      span.textContent = item.text || 'Item';
+      return;
+    }
+    item.text = span.textContent.trim().slice(0, 300);
+    mark();
+    persist();
+    renderBoard();
+    renderFlow();
+  };
+  const onBlur = () => done(true);
+  const onKey = (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      done(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      done(false);
+    }
+  };
+  span.addEventListener('blur', onBlur);
+  span.addEventListener('keydown', onKey);
+}
+
 function cutLinksFor(noteId) {
   const links = activeLinks();
   const keep = links.filter((link) => link.from !== noteId && link.to !== noteId);
@@ -5415,6 +5639,14 @@ function runLinkMenu(key, target) {
   const links = activeLinks();
   if (key === 'tie' && target.kind === 'note') {
     startTieFrom(target.noteId);
+    return;
+  }
+  if (key === 'list' && target.kind === 'note') {
+    makeList(target.noteId);
+    return;
+  }
+  if (key === 'item' && target.kind === 'note') {
+    addListItem(target.noteId);
     return;
   }
   if (key === 'props') {
@@ -5736,6 +5968,17 @@ canvas.addEventListener('pointerdown', (event) => {
     else if (link) selectLink(link.id);
     return;
   }
+  if (event.target.closest('.list-text[contenteditable="true"]')) return;
+  const listAnchor = event.target.closest('.list-anchor');
+  if (listAnchor) {
+    const holder = listAnchor.closest('.note');
+    if (holder) {
+      event.preventDefault();
+      event.stopPropagation();
+      startFlowDrag(event, holder.dataset.id, listAnchor.dataset.anchor);
+    }
+    return;
+  }
   const flowPin = event.target.closest('[data-flow-pin]');
   if (flowPin) {
     const holder = flowPin.closest('.note');
@@ -5774,6 +6017,10 @@ canvas.addEventListener('dblclick', (event) => {
   if (el) {
     event.preventDefault();
     if (event.target.closest('[data-edit-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
+    if (event.target.closest('.list-text')) {
+      editListItem(el.dataset.id, event.target.closest('.list-text'));
+      return;
+    }
     if (el.dataset.class === 'index') openIndex(el.dataset.id);
     else openEditor(el.dataset.id);
     return;

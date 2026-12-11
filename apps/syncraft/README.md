@@ -30,6 +30,16 @@ Then open `http://localhost:8000/`.
   item in export and import. The default sub category is **General**.
 - A note takes up to 8 tags, separated by commas. The card shows the first three.
   Search finds a tag.
+- **List card**: right-click a card and pick **Add list to this card**. The card
+  becomes a list with two items. Right-click it again for **Add item to the
+  list**. Double-click an item to rename it, then press Enter.
+- A list item is its own string end. Turn on **⛓** and a small dot shows at the
+  left and the right end of each item line. Drag a dot to a card to tie that
+  item. Drag a card pin onto an item line to tie the card to that item. The
+  string meets the row at its left or right end, not at the card border.
+- The list title has one dot at the top of the card. Drag it to tie the whole
+  list. The panel names each end: `#5 L2` is item 2 of card 5, and `#5 list` is
+  the list title.
 - Every card shows a steady **card number** in its label: `Idea #7`, `Note #10`.
   The panel names cards by that number, and a message names the two cards when a
   string is tied or refused. Click a card first to bring it, and its pin, to the

@@ -1802,6 +1802,11 @@ body.tying .note {
   gap: 3px;
 }
 
+.link-conns[hidden],
+.link-style[hidden] {
+  display: none;
+}
+
 .link-thread {
   display: grid;
   gap: 1px;
@@ -2518,6 +2523,94 @@ body.flow .flow-pin { display: block; }
 }
 
 /* ---------------------------------------------------------- classes and ideas */
+
+/* List cards: one line for each item. Each line has an anchor at its left and
+   right end. The list title has one anchor for the whole list. */
+.list-body {
+  margin: 5px 0 2px;
+}
+
+.list-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 1px 8px;
+  border-bottom: 1px solid rgba(26, 28, 33, 0.12);
+  font-family: var(--ui);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.list-row:last-of-type {
+  border-bottom: 0;
+}
+
+.list-num {
+  flex: 0 0 auto;
+  color: rgba(26, 28, 33, 0.45);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.list-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.list-text.editing {
+  overflow: visible;
+  white-space: normal;
+  outline: 1px solid rgba(26, 28, 33, 0.45);
+  background: #fffdf6;
+}
+
+.list-empty {
+  margin: 4px 8px;
+  font-size: 10px;
+  color: rgba(26, 28, 33, 0.5);
+}
+
+.list-anchor {
+  position: absolute;
+  top: 50%;
+  display: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  padding: 0;
+  border: 1px solid rgba(26, 28, 33, 0.5);
+  border-radius: 50%;
+  background: #fff8e8;
+  cursor: crosshair;
+  z-index: 7;
+}
+
+.list-row .list-anchor[data-anchor$=":left"] {
+  left: -6px;
+}
+
+.list-row .list-anchor[data-anchor$=":right"] {
+  right: -6px;
+}
+
+.list-anchor.group {
+  top: -6px;
+  left: 50%;
+  margin-top: 0;
+  margin-left: -6px;
+}
+
+body.flow .list-anchor {
+  display: block;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+}
 
 .class-badge .card-no {
   color: #ffb27a;
