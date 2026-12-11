@@ -2747,9 +2747,94 @@ body.flow .list-anchor {
 }
 
 /* Leave room for the string number at each end of the row. */
-.list-row.has-link {
+.list-row.has-link,
+.doc-sec.has-link {
   padding-left: 28px;
   padding-right: 28px;
+}
+
+/* A document card: paper on the board, one block per section. */
+.doc-body {
+  margin: 7px 2px 5px;
+  padding: 7px 0 8px;
+  background: #fffdf6;
+  border: 1px solid rgba(26, 28, 33, 0.28);
+  border-radius: 4px;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.32);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #2b2620;
+}
+
+.doc-sec {
+  position: relative;
+  padding: 2px 22px;
+}
+
+.doc-sec .doc-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.doc-sec .doc-text.editing {
+  outline: 1px dashed rgba(26, 28, 33, 0.55);
+  outline-offset: 2px;
+  cursor: text;
+}
+
+.doc-sec.doc-h1 .doc-text {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.doc-sec.doc-h2 .doc-text {
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #514a3f;
+}
+
+.doc-sec.doc-p .doc-text {
+  color: #3a342b;
+}
+
+.doc-sec .doc-bullet {
+  margin-right: 5px;
+  color: #8a7f6c;
+}
+
+.doc-sec .doc-check {
+  margin-right: 5px;
+  font-family: inherit;
+}
+
+.doc-sec .doc-count {
+  display: inline-block;
+  min-width: 14px;
+  margin-right: 3px;
+  font-weight: 700;
+  color: #8a7f6c;
+}
+
+.doc-sec.doc-check .doc-text {
+  color: #3a342b;
+}
+
+.doc-sec.doc-mark mark {
+  background: #ffe066;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px rgba(255, 224, 102, 0.6);
+}
+
+.doc-sec .list-anchor[data-anchor$=":left"] {
+  left: 5px;
+}
+
+.doc-sec .list-anchor[data-anchor$=":right"] {
+  right: 5px;
 }
 
 .class-badge .card-no {

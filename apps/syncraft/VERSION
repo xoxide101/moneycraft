@@ -6,6 +6,8 @@ Built 2026-12-11.
   js/app.js             v1 (core/storage.js v1)
   js/core/storage.js    v1 (the syncraft-db copy)
   js/vendor/            the shared Craft editor, colour tool and colours
+  img/                  three test pictures for the picture cards
+  testdata/seed-docs.js adds documents, pictures, a question and an answer
 
 A card holds a to-do list of up to 20 tasks. A click marks a task done, and the
 ☑ button lists every open task on the board.
@@ -25,6 +27,13 @@ list title has one end for the whole list. A string that holds an item runs
 into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
+
+A document card holds short lines: a title, a heading, text, bullets, numbers,
+checks and highlighted text. Each line has a string end at its left and right,
+so a string can hold a section of a document and tie it to a card, a list item
+or another document. Right-click a card to make it a document or to add a line.
+Double-click a line to change its text. A picture card shows an image from the
+paste, the file picker or a file in `img/`.
 
 The open view comes back after a reload: the app saves the group you were in.
 A click on the layer rail shows the work at that layer. A note takes tags, the

@@ -674,15 +674,38 @@ function cleanList(raw) {
   };
 }
 
+// A document card holds named sections: headings, paragraphs, bullets,
+// checks and highlighted text. Each section can hold a string.
+function cleanDoc(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const kinds = ['h1', 'h2', 'p', 'bullet', 'num', 'check', 'mark'];
+  const sections = (Array.isArray(raw.sections) ? raw.sections : [])
+    .filter((sec) => sec && typeof sec === 'object')
+    .slice(0, 40)
+    .map((sec) => ({
+      id: sec.id ? String(sec.id) : uid(),
+      kind: kinds.includes(sec.kind) ? sec.kind : 'p',
+      text: String(sec.text == null ? '' : sec.text).slice(0, 400),
+      checked: !!sec.checked,
+    }));
+  return { sections };
+}
+
 // '' means a spot on the card edge. 'group' is the list title bar.
-// 'item:<id>:left' and 'item:<id>:right' are the two ends of one item line.
+// 'item:<id>:left' and 'sec:<id>:right' are the two ends of one line.
 function cleanAnchor(value, note) {
   const raw = String(value || '');
   if (raw === 'group' && note && note.list) return 'group';
-  if (!note || !note.list || !raw.startsWith('item:')) return '';
-  const [, itemId, side] = raw.split(':');
-  if (side !== 'left' && side !== 'right') return '';
-  return note.list.items.some((item) => item.id === itemId) ? 'item:' + itemId + ':' + side : '';
+  if (!note || !raw.includes(':')) return '';
+  const [kind, id, side] = raw.split(':');
+  if (!id || (side !== 'left' && side !== 'right')) return '';
+  if (kind === 'item' && note.list) {
+    return note.list.items.some((item) => item.id === id) ? raw : '';
+  }
+  if (kind === 'sec' && note.doc) {
+    return note.doc.sections.some((sec) => sec.id === id) ? raw : '';
+  }
+  return '';
 }
 
 function mergeReverseLinks(links) {
@@ -723,9 +746,10 @@ function pruneLinkLoops(links, notes) {
 function cleanCapture(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const type = CAPTURE_TYPES.includes(raw.type) ? raw.type : 'Note';
-  const image = typeof raw.image === 'string' && raw.image.startsWith('data:image/') && raw.image.length <= 1800000
-    ? raw.image
-    : '';
+  const rawImage = typeof raw.image === 'string' ? raw.image : '';
+  const image = rawImage.startsWith('data:image/') && rawImage.length <= 1800000
+    ? rawImage
+    : /^img\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i.test(rawImage) ? rawImage : '';
   return {
     type,
     form: FORM_NAMES.includes(raw.form) ? raw.form : CAPTURE_FORM[type],
@@ -797,8 +821,9 @@ function cleanNotes(list) {
       tags: cleanTags(n.tags),
       todos: cleanTodos(n.todos),
       num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
-      kind: n.kind === 'list' ? 'list' : 'note',
+      kind: n.kind === 'list' ? 'list' : n.kind === 'doc' ? 'doc' : 'note',
       list: cleanList(n.list),
+      doc: cleanDoc(n.doc),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
       flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
@@ -2603,6 +2628,54 @@ function listAnchorBtn(anchor) {
 
 // The rows of a list card. Each item has an anchor at its left and right end,
 // and the title has one anchor for the whole list.
+// A document card: headings, paragraphs, bullets, checks and highlights.
+// Each section is a string end, just like a list item.
+function docBody(note) {
+  const body = document.createElement('div');
+  body.className = 'doc-body';
+  let numRun = 0;
+  note.doc.sections.forEach((sec) => {
+    if (sec.kind !== 'num') numRun = 0;
+    const row = document.createElement('div');
+    row.className = 'doc-sec doc-' + sec.kind;
+    row.dataset.sec = sec.id;
+    const text = document.createElement('div');
+    text.className = 'doc-text';
+    if (sec.kind === 'check') {
+      const box = document.createElement('span');
+      box.className = 'doc-check';
+      box.textContent = sec.checked ? '☑' : '☐';
+      text.append(box, document.createTextNode(sec.text));
+    } else if (sec.kind === 'bullet') {
+      const dot = document.createElement('span');
+      dot.className = 'doc-bullet';
+      dot.textContent = '•';
+      text.append(dot, document.createTextNode(sec.text));
+    } else if (sec.kind === 'num') {
+      numRun += 1;
+      const no = document.createElement('span');
+      no.className = 'doc-count';
+      no.textContent = numRun + '.';
+      text.append(no, document.createTextNode(sec.text));
+    } else if (sec.kind === 'mark') {
+      const mark = document.createElement('mark');
+      mark.textContent = sec.text;
+      text.append(mark);
+    } else {
+      text.textContent = sec.text;
+    }
+    row.append(listAnchorBtn('sec:' + sec.id + ':left'), text, listAnchorBtn('sec:' + sec.id + ':right'));
+    body.append(row);
+  });
+  if (!note.doc.sections.length) {
+    const empty = document.createElement('p');
+    empty.className = 'list-empty';
+    empty.textContent = 'No section yet.';
+    body.append(empty);
+  }
+  return body;
+}
+
 function listBody(note) {
   const body = document.createElement('div');
   body.className = 'list-body';
@@ -2652,7 +2725,7 @@ function noteEl(note) {
 
   const badge = document.createElement('span');
   badge.className = 'class-badge';
-  badge.textContent = isIndex ? 'Group' : capture ? capture.type : note.kind === 'list' ? 'List' : 'Idea';
+  badge.textContent = isIndex ? 'Group' : capture ? capture.type : note.kind === 'list' ? 'List' : note.kind === 'doc' ? 'Doc' : 'Idea';
   const badgeNo = document.createElement('b');
   badgeNo.className = 'card-no';
   badgeNo.textContent = '#' + cardNumber(note);
@@ -2725,6 +2798,7 @@ function noteEl(note) {
   const todos = noteTodos(note);
   if (todos) el.append(todos);
   if (note.kind === 'list' && note.list) el.append(listBody(note));
+  if (note.kind === 'doc' && note.doc) el.append(docBody(note));
   el.append(text);
   if (capture) {
     const meta = document.createElement('div');
@@ -2958,40 +3032,48 @@ function listRowEl(note, itemId) {
 // the card border and a short stub carries it in to the item end.
 const ITEM_INSET = 12;
 
-function itemRowY(note, itemId) {
-  const rect = cardRect(note);
-  const row = listRowEl(note, itemId);
-  if (!row) return null;
-  return rect.y + row.offsetTop + row.offsetHeight / 2;
+// The DOM line a string holds: a list item or a document section.
+function anchorRowEl(note, anchor) {
+  if (!anchor) return null;
+  if (anchor.startsWith('item:')) return listRowEl(note, anchor.split(':')[1]);
+  if (anchor.startsWith('sec:')) {
+    const id = anchor.split(':')[1];
+    return canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .doc-sec[data-sec="${CSS.escape(id)}"]`);
+  }
+  return null;
 }
 
-// The point inside the card, at the left or right end of the item line.
+function rowY(note, row) {
+  if (!row) return null;
+  return cardRect(note).y + row.offsetTop + row.offsetHeight / 2;
+}
+
+// The point inside the card, at the left or right end of the line.
 function anchorPoint(note, anchor) {
   if (!anchor) return null;
   const rect = cardRect(note);
   if (anchor === 'group') return [rect.x + rect.w / 2, rect.y];
-  if (!anchor.startsWith('item:')) return null;
-  const [, itemId, side] = anchor.split(':');
-  const y = itemRowY(note, itemId);
-  if (y === null) return null;
+  const side = anchor.split(':')[2];
+  const y = rowY(note, anchorRowEl(note, anchor));
+  if (y === null || !side) return null;
   return [side === 'right' ? rect.x + rect.w - ITEM_INSET : rect.x + ITEM_INSET, y];
 }
 
 // The point where the stub meets the card border.
 function anchorEdgePoint(note, anchor) {
-  if (!anchor || !anchor.startsWith('item:')) return null;
+  if (!anchor || !anchor.includes(':')) return null;
   const rect = cardRect(note);
-  const [, itemId, side] = anchor.split(':');
-  const y = itemRowY(note, itemId);
-  if (y === null) return null;
+  const side = anchor.split(':')[2];
+  const y = rowY(note, anchorRowEl(note, anchor));
+  if (y === null || (side !== 'left' && side !== 'right')) return null;
   return [side === 'right' ? rect.x + rect.w : rect.x, y];
 }
 
-// The outer point of any anchor: the border for an item, the inner point for
+// The outer point of any anchor: the border for a line, the inner point for
 // the list title.
 function linkPoint(note, anchor) {
   if (!anchor) return null;
-  return anchor.startsWith('item:') ? anchorEdgePoint(note, anchor) : anchorPoint(note, anchor);
+  return anchor.includes(':') ? anchorEdgePoint(note, anchor) : anchorPoint(note, anchor);
 }
 
 function endPoint(note, link, side) {
@@ -3051,7 +3133,7 @@ function drawFlowLines() {
     parts.push(line, knot);
     const width = weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0) + 'px';
     for (const [note, anchor] of [[from, link.fromAnchor], [to, link.toAnchor]]) {
-      if (!anchor || !anchor.startsWith('item:')) continue;
+      if (!anchor || !anchor.includes(':')) continue;
       const edge = anchorEdgePoint(note, anchor);
       const inner = anchorPoint(note, anchor);
       if (!edge || !inner) continue;
@@ -3136,10 +3218,10 @@ function renderFlow() {
         badge.style.top = '0%';
         badge.style.marginLeft = (shift - 9) + 'px';
         badge.style.marginTop = '-20px';
-      } else if (anchor && anchor.startsWith('item:')) {
-        const [, itemId, itemSide] = anchor.split(':');
+      } else if (anchor && anchor.includes(':')) {
         const note = byId.get(noteId);
-        const row = note ? listRowEl(note, itemId) : null;
+        const row = note ? anchorRowEl(note, anchor) : null;
+        const itemSide = anchor.split(':')[2];
         if (row) row.classList.add('has-link');
         const rowLeft = row ? row.offsetLeft : 0;
         const rowWidth = row ? row.offsetWidth : 0;
@@ -3323,14 +3405,19 @@ function flowMove(event) {
   let anchor = '';
   if (target) {
     const note = findActiveNote(target);
-    if (note && note.list) {
+    if (note) {
       const dot = hitEl.closest('.list-anchor');
       const row = hitEl.closest('.list-row');
+      const sec = hitEl.closest('.doc-sec');
       if (dot && dot.dataset.anchor) anchor = dot.dataset.anchor;
       else if (row && row.dataset.item) {
         const box = row.getBoundingClientRect();
         const side = event.clientX > box.left + box.width / 2 ? 'right' : 'left';
         anchor = 'item:' + row.dataset.item + ':' + side;
+      } else if (sec && sec.dataset.sec) {
+        const box = sec.getBoundingClientRect();
+        const side = event.clientX > box.left + box.width / 2 ? 'right' : 'left';
+        anchor = 'sec:' + sec.dataset.sec + ':' + side;
       }
     }
     if (note) {
@@ -5622,9 +5709,14 @@ function linkMenuItems(target) {
       { key: 'tie', label: 'Add string from this card' },
       note && note.class !== 'index' && note.list
         ? { key: 'item', label: 'Add item to the list' }
-        : note && note.class !== 'index'
-          ? { key: 'list', label: 'Add list to this card' }
-          : null,
+        : note && note.class !== 'index' && note.doc
+          ? { key: 'section', label: 'Add a line to the document' }
+          : note && note.class !== 'index'
+            ? { key: 'list', label: 'Add list to this card' }
+            : null,
+      note && note.class !== 'index' && !note.list && !note.doc
+        ? { key: 'doc', label: 'Make it a document' }
+        : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -5673,6 +5765,34 @@ function makeList(noteId) {
   persist();
   renderAll();
   toast('List added to card ' + numberLabel(noteId) + '. Double-click an item to rename it.');
+}
+
+// A document holds sections: headings, text, bullets, numbers, checks.
+function makeDoc(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note || note.class === 'index' || note.doc) return;
+  mark();
+  note.kind = 'doc';
+  note.list = null;
+  note.doc = {
+    sections: [
+      { id: uid(), kind: 'h1', text: note.title || 'Document', checked: false },
+      { id: uid(), kind: 'p', text: note.text ? note.text.slice(0, 400) : 'Write here.', checked: false },
+    ],
+  };
+  persist();
+  renderAll();
+  toast('Document added to card ' + numberLabel(noteId) + '. Each line can hold a string.');
+}
+
+function addDocSection(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note || !note.doc) return;
+  mark();
+  note.doc.sections.push({ id: uid(), kind: 'bullet', text: 'New line', checked: false });
+  persist();
+  renderAll();
+  toast('Line added. It is D' + note.doc.sections.length + ' on card ' + numberLabel(noteId) + '.');
 }
 
 function addListItem(noteId) {
@@ -5727,6 +5847,49 @@ function editListItem(noteId, span) {
   span.addEventListener('keydown', onKey);
 }
 
+// Rename one line of a document in place.
+function editDocSection(noteId, span) {
+  const note = findActiveNote(noteId);
+  const row = span.closest('.doc-sec');
+  const sec = note && note.doc && row ? note.doc.sections.find((item) => item.id === row.dataset.sec) : null;
+  if (!sec) return;
+  span.contentEditable = 'true';
+  span.classList.add('editing');
+  span.focus();
+  const range = document.createRange();
+  range.selectNodeContents(span);
+  const pick = window.getSelection();
+  pick.removeAllRanges();
+  pick.addRange(range);
+  const done = (save) => {
+    span.contentEditable = 'false';
+    span.classList.remove('editing');
+    span.removeEventListener('blur', onBlur);
+    span.removeEventListener('keydown', onKey);
+    if (!save) {
+      renderBoard();
+      renderFlow();
+      return;
+    }
+    sec.text = span.textContent.trim().slice(0, 400);
+    mark();
+    persist();
+    renderAll();
+  };
+  const onBlur = () => done(true);
+  const onKey = (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      done(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      done(false);
+    }
+  };
+  span.addEventListener('blur', onBlur);
+  span.addEventListener('keydown', onKey);
+}
+
 function cutLinksFor(noteId) {
   const links = activeLinks();
   const keep = links.filter((link) => link.from !== noteId && link.to !== noteId);
@@ -5756,6 +5919,14 @@ function runLinkMenu(key, target) {
   }
   if (key === 'item' && target.kind === 'note') {
     addListItem(target.noteId);
+    return;
+  }
+  if (key === 'doc' && target.kind === 'note') {
+    makeDoc(target.noteId);
+    return;
+  }
+  if (key === 'section' && target.kind === 'note') {
+    addDocSection(target.noteId);
     return;
   }
   if (key === 'props') {
@@ -6128,6 +6299,10 @@ canvas.addEventListener('dblclick', (event) => {
     if (event.target.closest('[data-edit-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
     if (event.target.closest('.list-text')) {
       editListItem(el.dataset.id, event.target.closest('.list-text'));
+      return;
+    }
+    if (event.target.closest('.doc-text')) {
+      editDocSection(el.dataset.id, event.target.closest('.doc-text'));
       return;
     }
     if (el.dataset.class === 'index') openIndex(el.dataset.id);
