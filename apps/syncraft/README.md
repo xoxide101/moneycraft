@@ -45,8 +45,10 @@ Then open `http://localhost:8000/`.
   the four middle edges. A small number at each spot shows which string it is,
   and the panel shows the same number. While you drag a string, every card shows
   its eight spots and the string snaps to the nearest spot. Drag a number badge
-  to move that end to another spot or to another card. **✂** cuts the picked
-  string, or every string on the picked card.
+  to move that end to another spot or to another card. Tie the same pair the
+  other way and the two strings become one two-way string: it is drawn thicker,
+  the panel shows **↔**, and the two flow numbers take a **<>** mark. **✂** cuts
+  the picked string, or every string on the picked card.
   Select a card to list the cards it ties up and down; click a row to go there.
   A card takes a number under its one string up: 1, then 1a and 1b, then 1a1. A
   loose card, or a card with two strings up, has no number.

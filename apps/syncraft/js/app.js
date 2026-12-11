@@ -595,6 +595,7 @@ function cleanLinks(rawLinks, notes) {
       color: LINK_COLORS.includes(style && style.color) ? style.color : LINK_COLORS[0],
       weight: LINK_WEIGHTS.some((w) => w.key === (style && style.weight)) ? style.weight : 'string',
       pin: LINK_PINS.some((p) => p.key === (style && style.pin)) ? style.pin : 'round',
+      two: !!(style && style.two),
       no: Number(style && style.no) || 0,
       fromSpot: style && style.fromSpot,
       toSpot: style && style.toSpot,
@@ -610,9 +611,11 @@ function cleanLinks(rawLinks, notes) {
     add(note.id, note.flowParentId, {});
     note.flowParentId = null;
   }
+  // A string and its reverse are one two-way string. It is drawn thicker.
+  const mergedOut = mergeReverseLinks(out);
   // Keep a number on every string, so a badge at each end shows which string
   // it is. The number only goes up.
-  const kept = pruneLinkLoops(out, notes);
+  const kept = pruneLinkLoops(mergedOut, notes);
   const byId = new Map(notes.map((note) => [note.id, note]));
   const taken = new Set();
   for (const link of kept) {
@@ -633,6 +636,19 @@ function cleanLinks(rawLinks, notes) {
     link.toSpot = cleanSpot(link.toSpot, nearestSpot(to, from));
   }
   return kept;
+}
+
+function mergeReverseLinks(links) {
+  const out = [];
+  for (const link of links) {
+    const twin = out.find((item) => item.from === link.to && item.to === link.from);
+    if (twin) {
+      twin.two = true;
+      continue;
+    }
+    out.push(link);
+  }
+  return out;
 }
 
 function pruneLinkLoops(links, notes) {
@@ -2790,7 +2806,7 @@ function drawFlowLines() {
     line.setAttribute('x2', x2);
     line.setAttribute('y2', y2);
     line.style.stroke = link.color;
-    line.style.strokeWidth = (weight.width + (link.id === selLink ? 1.5 : 0)) + 'px';
+    line.style.strokeWidth = (weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0)) + 'px';
     line.style.strokeDasharray = weight.dash || '';
     line.setAttribute('class', 'flow-line' + (link.id === selLink ? ' sel' : ''));
     const knot = document.createElementNS(SVG_NS, 'circle');
@@ -2816,20 +2832,27 @@ function drawFlowLinesSoon() {
 
 function renderFlow() {
   const notes = sectionView ? [] : shownNotes();
+  const links = activeLinks();
+  // A pair joined both ways shows the two-way mark after both numbers.
+  const both = new Set();
+  for (const link of links) {
+    if (!link.two) continue;
+    both.add(link.from);
+    both.add(link.to);
+  }
   canvas.querySelectorAll('.flow-no, .flow-idx').forEach((badge) => badge.remove());
-  for (const [id, number] of flowMap(notes, activeLinks()).numbers) {
+  for (const [id, number] of flowMap(notes, links).numbers) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
     if (!el) continue;
     const badge = document.createElement('span');
     badge.className = 'flow-no';
-    badge.textContent = number;
-    badge.title = 'Flow number ' + number;
+    badge.textContent = both.has(id) ? number + '<>' : number;
+    badge.title = both.has(id) ? 'Flow number ' + number + ', two-way' : 'Flow number ' + number;
     el.append(badge);
   }
   // Put the string number on the spot where the string meets the card, so a
   // string can be found on the board and in the panel by the same number.
   if (!sectionView) {
-    const links = activeLinks();
     const byId = new Map(notes.map((note) => [note.id, note]));
     // Count the strings on each spot, so two strings on one spot do not hide
     // each other.
@@ -3064,6 +3087,17 @@ function tieString(from, to, fromSpot, toSpot) {
     toast('That string is already there.');
     return;
   }
+  // The same pair the other way round makes one two-way string.
+  const twin = links.find((link) => link.from === to && link.to === from);
+  if (twin) {
+    mark();
+    twin.two = true;
+    selLink = twin.id;
+    persist();
+    renderAll();
+    toast('Two-way string. It is thicker now.');
+    return;
+  }
   if (reachesUp(links, to, from, null)) {
     toast('That string would make a loop.');
     return;
@@ -3078,6 +3112,7 @@ function tieString(from, to, fromSpot, toSpot) {
     no: nextNo + 1,
     from,
     to,
+    two: false,
     fromSpot: cleanSpot(fromSpot, nearestSpot(fromNote, toNote)),
     toSpot: cleanSpot(toSpot, nearestSpot(toNote, fromNote)),
     color: linkStyle.color,
@@ -3104,18 +3139,25 @@ function repointLink(drag) {
     toast('That string is already there.');
     return;
   }
-  if (reachesUp(links, to, from, link.id)) {
+  const twin = links.find((item) => item.id !== link.id && item.from === to && item.to === from);
+  if (!twin && reachesUp(links, to, from, link.id)) {
     toast('That string would make a loop.');
     return;
   }
   mark();
   link.from = from;
   link.to = to;
+  if (twin) {
+    links.splice(links.indexOf(twin), 1);
+    link.two = true;
+  } else {
+    link.two = false;
+  }
   if (drag.side === 'from') link.fromSpot = cleanSpot(drag.targetSpot, link.fromSpot);
   else link.toSpot = cleanSpot(drag.targetSpot, link.toSpot);
   persist();
   renderAll();
-  toast('String moved.');
+  toast(twin ? 'Two-way string. It is thicker now.' : 'String moved.');
 }
 
 function unlinkFlow() {
@@ -3226,7 +3268,7 @@ function renderLinkPanel() {
   if (link) {
     const from = findActiveNote(link.from);
     const to = findActiveNote(link.to);
-    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + (from ? displayTitle(from) : 'Card') + ' ↑ ' + (to ? displayTitle(to) : 'Card');
+    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + (from ? displayTitle(from) : 'Card') + (link.two ? ' ↔ ' : ' ↑ ') + (to ? displayTitle(to) : 'Card');
     linkColorEl.value = link.color;
     linkWeightEl.value = link.weight;
     linkPinEl.value = link.pin;
@@ -3240,9 +3282,11 @@ function renderLinkPanel() {
   const ups = pick(links.filter((item) => item.from === note.id), 'to');
   const downs = pick(links.filter((item) => item.to === note.id), 'from');
   const row = (arrow, item) => `<button type="button" class="link-row" data-link-goto="${esc(item.note.id)}"><span>${arrow} ${esc(String(item.link.no || '·'))}</span><em>${esc(numbers.get(item.note.id) || '·')}</em> ${esc(displayTitle(item.note))}</button>`;
+  // A two-way string is listed once with ↕, so do not claim the other side is empty.
+  const hasTwo = links.some((item) => item.two && (item.from === note.id || item.to === note.id));
   linkConnsEl.innerHTML =
-    (ups.length ? ups.map((item) => row('↑', item)).join('') : '<p class="link-none">No string up.</p>') +
-    (downs.length ? downs.map((item) => row('↓', item)).join('') : '<p class="link-none">No string down.</p>');
+    (ups.length ? ups.map((item) => row(item.link.two ? '↕' : '↑', item)).join('') : hasTwo ? '' : '<p class="link-none">No string up.</p>') +
+    (downs.length ? downs.map((item) => row(item.link.two ? '↕' : '↓', item)).join('') : hasTwo ? '' : '<p class="link-none">No string down.</p>');
 }
 
 // The to-do panel gathers every open task on this board.
