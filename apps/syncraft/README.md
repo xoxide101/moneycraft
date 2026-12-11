@@ -1,0 +1,201 @@
+# Syncraft — notes and boards
+
+Syncraft takes the OneNote idea (shelves, binders, folders, pages) and gives
+every page a freeform board in the WBCraft style. Write an idea anywhere, move
+it with the mouse, and file it later.
+
+No build step and no backend. Open `index.html` through a small static server:
+
+    python3 -m http.server 8000
+
+Then open `http://localhost:8000/`.
+
+## What works
+
+- Shelves hold binders. A binder holds folders. A folder holds pages.
+- The Inbox holds quick ideas that have no page yet.
+- Every page is a board: sticky ideas, 16 basic colours plus a custom colour selector, drag, resize and zoom.
+- Every box has eight resize handles. Select one box to type an exact width and
+  height in the Size panel. Width stays between 130 and 900. Height stays
+  between 70 and 700.
+- A box fits its content. If you try to make it too small, it stops at the size
+  that keeps the title, text and actions inside. A narrow box grows taller when
+  the text wraps. Existing boxes also grow to fit when the board opens.
+- Double-click an idea to open the full rich editor. It has headings, fonts,
+  bold, lists, links, pictures, tables, colours and its own undo. Save keeps the
+  note on the card with its formatting.
+- Every note and card has a title. If the title is empty, the first line of the
+  content becomes the title. Long titles stop at 128 characters.
+- Every note and capture has a sub category and information. They travel with the
+  item in export and import. The default sub category is **General**.
+- A note takes up to 8 tags, separated by commas. The card shows the first three.
+  Search finds a tag.
+- The pen in the bottom left draws on the open board. The ink stays with the page
+  and does not move with the ideas. **↶** removes the last stroke. **🗑** clears
+  the board, and Undo brings it back. Press Esc to stop drawing.
+- **File › Open a OneNote export…** reads the HTML export and makes one page
+  for each file. The headings become notes.
+- The top bar, capture dialog and editor use the same 16-colour selector. The
+  last button opens the Craft colour tool for any other colour. The colour sets
+  the card, the sub category dot and the information edge.
+- Every card shows its form: **Idea** or **Group**. Captured items show their
+  type and form.
+- The left panel shows the whole page: Groups, the Ideas inside them, and loose
+  Ideas. Opening a Group lights its row; the rest stays. Use the small arrow to
+  collapse a Group.
+- **On this board**, **Loose ideas** and **Resting** are tree sections with a tag
+  on the right. Click the title to hide or show its items. A count shows how
+  many items are inside.
+- When the Inbox is open, **Back** in the **On this board** row returns to the
+  last page. The page tree stays under Shelves while the Inbox is open.
+- Hover an idea or group in **On this board** or **Loose ideas** to show the
+  small **✎ Edit** and **⧉ Copy** flags. Copy puts the idea or group on the box
+  clipboard; **Ctrl/Cmd+V** pastes it. A copied group includes its ideas.
+- Right-click an idea or group in the left list for **Edit**, **Copy** and, for a
+  group, **Open group**.
+- Groups indent one step for each attachment. A Group can sit in another Group,
+  or under a note. A note can sit under either one. The tree keeps the order.
+- Use the small **‹** at the search to close the library. The **›** at the left
+  edge opens it again. **Sections** has its own **Collapse all** and **Expand
+  all**. **Groups** has a second pair. The buttons hide while you search.
+- The rail on the left edge shows the layer ladder from Idea to Product. The
+  current layer is lit. It is a guide, not a control.
+- The 11 forms run across the top: Idea, Sketch, Outline, Group, Folder, Binder,
+  Shelf, Library, Collection, Volume and Product. Each opens a list for that
+  form. **Back to board** returns.
+- The menu bar has Home, File, Edit, View, Insert, Format and Help. File and View
+  hold the usual commands: open, export, undo, copy, Workbench, zoom and fit.
+- Search all work with **Ctrl/Cmd+K**, the magnifier, or **Home → Search all
+  work**. Results group by section and group.
+- The bottom bar groups the work: Workbench, Shelves, Binders, Folders, Boards
+  (with the Inbox), Groups, Loose and Resting. Each group has its colour.
+- **Workbench** at the far left shows all 11 forms in one view. Open a form from
+  there.
+- If a bar is too long, use the **<** and **>** buttons at its ends. The bars do
+  not show a scrollbar.
+- Click a box to select it. Hold Shift or Ctrl and click to add or remove a box.
+  Drag on empty board space to select a group of boxes with a rectangle.
+- Drag any selected box to move the whole group. Drag selected boxes onto a
+  page in the library to move them there. Groups stay on their page.
+- **Ctrl/Cmd+C** copies the selected boxes. **Ctrl/Cmd+V** pastes them on the
+  open board. A copied group includes its ideas.
+- Select two or more ideas with Shift or Ctrl, then **Wrap** them into one group.
+  Double-click the group to open it, and use **Back** to return. The ideas keep
+  their text, colour and position. The group looks like a stack with a tab, and
+  the ideas fly into it.
+- Right-click a group, or use **Edit group**, to change its title, sub category,
+  information and colour. **Go to group** opens it.
+- Press **F2**, or use **⋯ → Name**, to name an idea or a group. The name shows on
+  the card and in the left panel.
+- Press **R**, or use **⋯ → Pause and rest**, to pause one idea or group. It dims
+  on the board and in the outline, and also waits under **Resting**. It does not
+  leave its place. Click it under Resting to resume.
+- Drag an idea onto a page in the library, or use **⋯ → File the selected idea**,
+  to classify it. Drop it on the Inbox to send it back.
+- Paste text, drop a file, or use **⋯ → Add from clipboard** or **Add a
+  file**. The dialog asks what it is, its form from Idea to Product, and what it
+  links to. The new item appears selected, with its type, form and link on the
+  card.
+- Paste a web link. The app reads the address and fills the title, sub category,
+  colour and information. X, LinkedIn, Indeed, GitHub, YouTube and Reddit get
+  their own handling. Change the title before you add it.
+- **Insert → Link analyser rules…**, or the link in the capture dialog, opens the
+  rules section. A rule can match the whole URL, the host or a regular
+  expression. It can set a title template, type, form, sub category, colour and
+  information. Rules run in order; the first match wins. The built-in handling
+  stays as the fallback. The first run adds rules for X, Twitter, LinkedIn,
+  GitHub, YouTube, Reddit and Indeed. You can edit or delete them.
+- **Insert → Input plugins…**, or the link in the capture dialog, opens the
+  input plugins. Default plugins handle Markdown, JSON, HTML, CSV, plain text,
+  images, PDFs and clipboard text or HTML. A plugin matches a file extension, a
+  MIME type or a clipboard kind. It can set the title, type, form, sub category,
+  colour and information. Plugins run in order; the first match wins.
+- An input plugin script has `name`, `mime`, `size`, `kind`, `text`, `html`,
+  `image`, `plain`, `result` and `json`. Return fields to change the note. Use
+  **Test** with a file name and sample text before you save. A syntax error stops
+  the save.
+- The optional link script runs after the rule. It has `url`, `host`, `path`,
+  `query`, `result` and `rule`. Return an object of fields to change. Use the
+  **Analyse** button to try a URL before you save. A syntax error stops the save.
+- Captured items appear under their form too. Open **Sketch**, **Outline**,
+  **Library**, **Collection** or **Product** to find them.
+- A card with a link has **Open linked item**. It opens the board, group, idea,
+  folder, binder or shelf that the capture points to.
+- **Edit details** on a captured card changes its type, form and link. The text
+  stays. Use the rich editor for the text.
+- **⋯ → Load example work** shows a full sample: a reference, a document, a
+  sketch, a link, an outline and a product note. It replaces the copy in this
+  browser, so export first if you want to keep your work.
+- Search the library by shelf, binder, folder or page name.
+- Undo and redo with the **↶** and **↷** buttons in the top bar, or with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. The buttons dim when there is nothing to undo or redo.
+- Autosave in this browser. Export and open a JSON copy from the **⋯** menu.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| `N` | New idea |
+| `Delete` | Delete the selected idea |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` | Redo |
+| `Ctrl/Cmd+D` | Duplicate the selected boxes |
+| `Ctrl/Cmd+A` | Select all boxes on the board |
+| `Ctrl/Cmd+K` | Search all work |
+| `Ctrl/Cmd+C` | Copy the selected boxes |
+| `Ctrl/Cmd+V` | Paste the copied boxes |
+| `W` | Wrap the selected ideas into a group |
+| `Enter` | Open the selected idea |
+| `F2` | Name the selected idea or group |
+| `R` | Pause and rest the selected work |
+| `Space` + drag | Move the board |
+| Wheel | Zoom |
+| `Esc` | Close the editor, or clear the selection |
+
+## Files
+
+    index.html              app shell and dialogs
+    app.css                 one stylesheet, no build
+    js/app.js               library, board, notes, filing, save and undo
+    js/core/storage.js      the `syncraft-db` IndexedDB copy
+    check-vendor.mjs        fails when the vendor prefix change is missing
+    js/vendor/craft-editor.js  the shared Craft rich-text editor (MIT)
+
+Notes and pages are stored in `localStorage` under `syncraft.v1`. Link rules and
+their script use `syncraft.link-rules.v1`. Input plugins use
+`syncraft.input-plugins.v1`. The same work goes to this app's own database,
+`syncraft-db` in IndexedDB. The database name belongs to Syncraft alone, so
+another app on the same web address cannot read or change it. On start the app
+keeps the newer copy, so the work comes back when the localStorage copy is
+cleared or full. There is no account and no upload. Export a copy before you
+clear the browser data.
+
+The colour tool and the editor paste mode use the same `syncraft.` prefix. A
+palette you save here stays here. These two shared scripts carry a local change:
+they read `data-store-prefix="syncraft."` from their script tag. A new copy of a
+vendor file drops the change, so run `node check-vendor.mjs` after you update
+one. The check fails when the change is missing.
+
+The full model, the class ladder and the rules for wrap and open are in
+[docs/SPEC.md](docs/SPEC.md).
+
+## Limit of this version
+
+This is the first version. Page text is an idea on a board, not a long document.
+A group holds ideas only. Tags are labels for search, not a filter yet. A OneNote
+`.one` notebook file cannot be read; use the HTML export. OneNote pictures stay
+out of the import.
+The top form views list working data and captured items. A form is still a view,
+not a full editor. Volume can be empty until a capture uses it. The layer rail
+shows the work at a layer: click Idea, Sketch, Outline, Group, Folder, Binder,
+Shelf or Library. Collection, Volume and Product have no list yet.
+
+Captured text keeps the first 2,000 characters. Images under 1.3 MB stay in this
+browser. Other files keep only their name; PDF text is not read. The type and
+form are labels on the card, and the form views list the captured item. The
+form itself is still a view, not a full editor.
+
+Rich notes are saved as HTML in this browser. A picture in the text is limited
+to 400 KB so one note does not fill the storage. Tables, links and colours are
+kept as HTML. Imported HTML is cleaned before it is shown.
+The open view comes back after a reload: the app remembers the group you were
+in.

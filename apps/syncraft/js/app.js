@@ -1,0 +1,5771 @@
+// Syncraft — OneNote structure, WBCraft surface.
+// Notes, pages and boards live in this browser only. Export makes a copy.
+
+import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
+
+const KEY = 'syncraft.v1';
+const LINK_RULES_KEY = 'syncraft.link-rules.v1';
+const INPUT_PLUGINS_KEY = 'syncraft.input-plugins.v1';
+const COLORS = ['yellow', 'amber', 'orange', 'coral', 'red', 'rose', 'pink', 'magenta', 'purple', 'violet', 'blue', 'sky', 'teal', 'green', 'lime', 'slate'];
+const CAPTURE_TYPES = ['Idea', 'Note', 'Reference', 'Sketch', 'Image', 'Document', 'Link'];
+const FORM_NAMES = ['Idea', 'Sketch', 'Outline', 'Group', 'Folder', 'Binder', 'Shelf', 'Library', 'Collection', 'Volume', 'Product'];
+const CAPTURE_FORM = { Idea: 'Idea', Note: 'Idea', Reference: 'Library', Sketch: 'Sketch', Image: 'Sketch', Document: 'Collection', Link: 'Library' };
+const CAPTURE_COLOR = { Idea: 'yellow', Note: 'yellow', Reference: 'coral', Sketch: 'pink', Image: 'pink', Document: 'blue', Link: 'green' };
+
+const DEFAULT_LINK_RULES = [
+  { enabled: true, mode: 'contains', match: 'linkedin.com/jobs', type: 'Link', form: 'Library', subcategory: 'Jobs', color: 'blue' },
+  { enabled: true, mode: 'host', match: 'linkedin.com', type: 'Link', form: 'Library', subcategory: 'Work', color: 'blue' },
+  { enabled: true, mode: 'host', match: 'x.com', type: 'Link', form: 'Library', subcategory: 'Social', color: 'sky' },
+  { enabled: true, mode: 'host', match: 'twitter.com', type: 'Link', form: 'Library', subcategory: 'Social', color: 'sky' },
+  { enabled: true, mode: 'host', match: 'github.com', type: 'Link', form: 'Library', subcategory: 'Code', color: 'slate' },
+  { enabled: true, mode: 'host', match: 'youtube.com', type: 'Link', form: 'Library', subcategory: 'Video', color: 'red' },
+  { enabled: true, mode: 'host', match: 'youtu.be', type: 'Link', form: 'Library', subcategory: 'Video', color: 'red' },
+  { enabled: true, mode: 'host', match: 'reddit.com', type: 'Link', form: 'Library', subcategory: 'Social', color: 'orange' },
+  { enabled: true, mode: 'host', match: 'indeed.com', type: 'Link', form: 'Library', subcategory: 'Jobs', color: 'amber' },
+];
+
+const DEFAULT_INPUT_PLUGINS = [
+  {
+    enabled: true, name: 'Markdown', match: 'extension', value: 'md,markdown',
+    type: 'Note', form: 'Idea', subcategory: 'Markdown', color: 'sky',
+    script: `const heading = text.split(String.fromCharCode(10)).map((line) => line.trim()).find((line) => line.startsWith('# '));
+return { title: heading ? heading.slice(2).trim() : result.title, subcategory: 'Markdown' };`,
+  },
+  {
+    enabled: true, name: 'JSON', match: 'extension', value: 'json',
+    type: 'Document', form: 'Collection', subcategory: 'JSON', color: 'blue',
+    script: `if (json && typeof json === 'object') {
+  return { title: json.title || json.name || result.title, info: json.description || result.info, subcategory: 'JSON' };
+}
+return { subcategory: 'JSON' };`,
+  },
+  {
+    enabled: true, name: 'Web page', match: 'extension', value: 'html,htm',
+    type: 'Document', form: 'Collection', subcategory: 'Web', color: 'coral',
+    script: `const doc = new DOMParser().parseFromString(text, 'text/html');
+const title = doc.querySelector('title');
+const desc = doc.querySelector('meta[name="description"]');
+return { title: title ? title.textContent.trim() : result.title, info: desc ? desc.getAttribute('content') || result.info : result.info, text: plain, subcategory: 'Web' };`,
+  },
+  {
+    enabled: true, name: 'CSV', match: 'extension', value: 'csv',
+    type: 'Document', form: 'Collection', subcategory: 'Data', color: 'green',
+  },
+  {
+    enabled: true, name: 'Plain text', match: 'extension', value: 'txt,log',
+    type: 'Note', form: 'Idea', subcategory: 'Text', color: 'yellow',
+  },
+  {
+    enabled: true, name: 'Image', match: 'mime', value: 'image/',
+    type: 'Image', form: 'Sketch', subcategory: 'Image', color: 'pink',
+  },
+  {
+    enabled: true, name: 'PDF', match: 'mime', value: 'application/pdf',
+    type: 'Document', form: 'Collection', subcategory: 'PDF', color: 'red',
+  },
+  {
+    enabled: true, name: 'Clipboard HTML', match: 'clipboard', value: 'html',
+    type: 'Document', form: 'Collection', subcategory: 'Web', color: 'coral',
+    script: `const doc = new DOMParser().parseFromString(html || text, 'text/html');
+const title = doc.querySelector('title');
+const desc = doc.querySelector('meta[name="description"]');
+return { title: title ? title.textContent.trim() : result.title, info: desc ? desc.getAttribute('content') || result.info : result.info, text: plain, subcategory: 'Web' };`,
+  },
+  {
+    enabled: true, name: 'Clipboard text', match: 'clipboard', value: 'text',
+    type: 'Note', form: 'Idea', subcategory: 'Clipboard', color: 'yellow',
+    script: `const line = text.split(String.fromCharCode(10)).map((part) => part.trim()).find(Boolean) || '';
+return { title: line.replace(/^#+/, '').trim() || result.title, subcategory: 'Clipboard' };`,
+  },
+];
+const NOTE_HEX = {
+  yellow: '#ffd166',
+  amber: '#ffa94d',
+  orange: '#ff922b',
+  coral: '#ef6f6c',
+  red: '#e03131',
+  rose: '#e64980',
+  pink: '#f4a7b9',
+  magenta: '#d6336c',
+  purple: '#9c6ade',
+  violet: '#7048e8',
+  blue: '#6fb3ff',
+  sky: '#22b8cf',
+  teal: '#20c997',
+  green: '#8ad07a',
+  lime: '#a9e34b',
+  slate: '#868e96',
+};
+const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
+
+function isColor(value) {
+  return COLORS.includes(value) || COLOR_HEX_RE.test(String(value || ''));
+}
+
+function colorHex(value) {
+  return NOTE_HEX[value] || (COLOR_HEX_RE.test(String(value || '')) ? String(value) : NOTE_HEX.yellow);
+}
+
+function colorFromHex(hex) {
+  const value = String(hex || '').toLowerCase();
+  return COLORS.find((color) => NOTE_HEX[color].toLowerCase() === value) || value;
+}
+const TITLE_MAX = 128;
+
+const $ = (id) => document.getElementById(id);
+const colorsEl = $('colors');
+const treeEl = $('tree');
+const railList = $('rail-list');
+const tabsEl = $('tabs');
+const catsEl = $('cats');
+const sidebarEl = $('sidebar');
+const sectionViewEl = $('section-view');
+const stage = $('stage');
+const canvas = $('canvas');
+const marqueeEl = $('marquee');
+const emptyEl = $('empty');
+const crumbsEl = $('crumbs');
+const inkLayer = $('ink-layer');
+const inkToggle = $('ink-toggle');
+const inkColorEl = $('ink-color');
+const inkUndo = $('ink-undo');
+const inkClear = $('ink-clear');
+const searchEl = $('search');
+const menuEl = $('menu');
+const menuBtn = $('menu-btn');
+const menubarEl = $('menubar');
+const appMenuEl = $('app-menu');
+const toastEl = $('toast');
+const sizePanel = $('size-panel');
+const sizeW = $('size-w');
+const sizeH = $('size-h');
+const nameDialog = $('name-dialog');
+const nameForm = $('name-form');
+const nameTitle = $('name-title');
+const nameHint = $('name-hint');
+const nameInput = $('name-input');
+const fileDialog = $('file-dialog');
+const fileForm = $('file-form');
+const fileTarget = $('file-target');
+const fileInput = $('file-input');
+const searchDialog = $('search-dialog');
+const searchAllEl = $('search-all');
+const searchSummaryEl = $('search-summary');
+const searchResultsEl = $('search-results');
+const groupDialog = $('group-dialog');
+const groupForm = $('group-form');
+const groupTitleEl = $('group-title');
+const groupSubEl = $('group-subcategory');
+const groupInfoEl = $('group-info');
+const groupColorsEl = $('group-colors');
+const groupMenuEl = $('group-menu');
+const treeMenuEl = $('tree-menu');
+const linkRulesDialog = $('link-rules-dialog');
+const linkRuleListEl = $('link-rule-list');
+const linkRulesScriptEl = $('link-rules-script');
+const linkRuleTestEl = $('link-rule-test');
+const linkRulesPreviewEl = $('link-rules-preview');
+const inputPluginsDialog = $('input-plugins-dialog');
+const inputPluginListEl = $('input-plugin-list');
+const inputPluginTestNameEl = $('plugin-test-name');
+const inputPluginTestTextEl = $('plugin-test-text');
+const inputPluginsPreviewEl = $('plugin-preview');
+const captureDialog = $('capture-dialog');
+const captureTypesEl = $('capture-types');
+const captureStageEl = $('capture-stage');
+const captureTitleEl = $('capture-title');
+const captureSubcategoryEl = $('capture-subcategory');
+const captureInfoEl = $('capture-info');
+const captureColorsEl = $('capture-colors');
+const captureSearchEl = $('capture-search');
+const captureResultsEl = $('capture-results');
+const capturePreviewEl = $('capture-preview');
+const captureHeading = $('capture-heading');
+const captureAddBtn = $('capture-add');
+const editorDialog = $('editor-dialog');
+const editorMount = $('editor-mount');
+const editorTitle = $('editor-title');
+const editorSubcategoryEl = $('editor-subcategory');
+const editorInfoEl = $('editor-info');
+const editorTagsEl = $('editor-tags');
+const editorColorsEl = $('editor-colors');
+const editorCaptureNote = $('editor-capture-note');
+let captureDraft = null;
+let captureEditId = null;
+let pendingFocusCard = null;
+let editorApi = null;
+let editorNoteId = null;
+let editorWasNew = false;
+let editorColor = 'yellow';
+
+let data;
+let expanded = new Set();
+let outlineCollapsed = new Set();
+let outlineSections = { board: true, loose: true, resting: true };
+let lastBoardId = null;
+let active = { kind: 'inbox' };
+let sel = null;
+let selected = new Set();
+let viewParent = null;
+let indexStack = [];
+let openViewSaved = '';
+let openViewTimer = 0;
+let sectionView = null;
+let newColor = 'yellow';
+let view = { x: 70, y: 70, z: 1 };
+let penOn = false;
+let penColor = '#1f2228';
+let inkDraw = null;
+let undoStack = [];
+let redoStack = [];
+let drag = null;
+let marquee = null;
+let pan = null;
+let spaceDown = false;
+let filedNoteId = null;
+let copiedNotes = [];
+let groupEditId = null;
+let groupColor = 'yellow';
+let groupMenuId = null;
+let treeMenuId = null;
+let linkRuleConfig = loadLinkRuleConfig();
+let linkRulesDraft = null;
+let inputPluginConfig = loadInputPlugins();
+let inputPluginsDraft = null;
+
+/* ------------------------------------------------------------------ state */
+
+function uid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return 'n' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
+
+function makeNote(text, x, y, w, h, color, extra = {}) {
+  return {
+    id: uid(),
+    class: 'note',
+    text: text || '',
+    restedAt: null,
+    parentId: null,
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Math.round(w || 230),
+    h: Math.round(h || 150),
+    color: isColor(color) ? color : 'yellow',
+    subcategory: 'General',
+    info: '',
+    tags: [],
+    ...extra,
+    title: truncateTitle(String(extra.title || '').trim() || firstLine(text) || ''),
+  };
+}
+
+function makeIndex(title, x, y, parentId, color) {
+  return {
+    id: uid(),
+    class: 'index',
+    title: truncateTitle(title) || 'Untitled group',
+    text: '',
+    restedAt: null,
+    parentId: parentId || null,
+    x: Math.round(x),
+    y: Math.round(y),
+    w: 260,
+    h: 170,
+    color: isColor(color) ? color : 'yellow',
+    subcategory: 'General',
+    info: '',
+  };
+}
+
+function sample() {
+  const binderId = 'b-studio';
+  const notebookId = 'nb-field';
+  const sectionId = 'sec-boards';
+  const pageId = 'pg-welcome';
+  const group = { id: 'i-sample', label: 'How Syncraft works', kind: 'Group' };
+  const board = { id: pageId, label: 'Welcome', kind: 'Board' };
+  const sketch =
+    'data:image/svg+xml;charset=utf-8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#d9a066"/><g fill="none" stroke="#7a4a22" stroke-width="2"><path d="M0 30h320M0 62h320M0 96h320M0 130h320M0 162h320"/><path d="M28 0v180M70 0v180M112 0v180M154 0v180M196 0v180M238 0v180M280 0v180"/></g><g fill="#8a5526"><circle cx="40" cy="46" r="5"/><circle cx="95" cy="81" r="4"/><circle cx="150" cy="112" r="6"/><circle cx="210" cy="55" r="4"/><circle cx="265" cy="140" r="5"/></g></svg>'
+    );
+  const example = (text, x, y, w, h, color, type, form, link, extra = {}) =>
+    makeNote(text, x, y, w, h, color, {
+      capture: {
+        type,
+        form,
+        linkId: link ? link.id : null,
+        linkLabel: link ? link.label : '',
+        linkKind: link ? link.kind : '',
+        fileName: extra.fileName || '',
+        mime: extra.mime || '',
+        image: extra.image || '',
+      },
+      ...(extra.title ? { title: extra.title } : {}),
+      ...(extra.subcategory ? { subcategory: extra.subcategory } : {}),
+      ...(extra.info ? { info: extra.info } : {}),
+      ...(extra.html ? { html: extra.html } : {}),
+    });
+  return {
+    binders: [{ id: binderId, name: 'Studio' }],
+    notebooks: [
+      {
+        id: notebookId,
+        name: 'Field Notes',
+        color: '#6fb3ff',
+        binderId,
+        sections: [
+          {
+            id: sectionId,
+            name: 'Boards',
+            pages: [
+              {
+                id: pageId,
+                name: 'Welcome',
+                notes: [
+                  {
+                    ...makeNote(
+                      'OneNote structure, WBCraft surface. Shelves, binders and pages live on the left. Every page is a board.',
+                      90,
+                      90,
+                      300,
+                      190,
+                      'yellow'
+                    ),
+                    title: 'Welcome to Syncraft',
+                    parentId: 'i-sample',
+                    html: '<p><b>OneNote structure, WBCraft surface.</b></p><p>Shelves, binders and pages live on the left. Every page is a board.</p>',
+                  },
+                  {
+                    ...makeNote(
+                      'Write a quick idea in the Inbox. Drag it onto a page to file it.',
+                      440,
+                      150,
+                      280,
+                      175,
+                      'blue'
+                    ),
+                    title: 'Capture first',
+                    parentId: 'i-sample',
+                  },
+                  {
+                    ...makeNote(
+                      'Double-click the board to add an idea. Drag the corner to resize. Wheel zooms.',
+                      170,
+                      340,
+                      300,
+                      170,
+                      'green'
+                    ),
+                    title: 'Make it yours',
+                    parentId: 'i-sample',
+                  },
+                  { ...makeIndex('How Syncraft works', 150, 130, null, 'yellow'), id: 'i-sample', subcategory: 'Guide', info: 'The example board.' },
+                  {
+                    ...makeNote(
+                      'Shift-click two ideas, then press Wrap. The ideas become one group that still opens.',
+                      480,
+                      190,
+                      280,
+                      150,
+                      'pink'
+                    ),
+                    title: 'Try it',
+                    subcategory: 'Guide',
+                    info: 'How to use the example board.',
+                  },
+                  example(
+                    'Cork pressing notes\nA soft cork sample failed the press. Keep the sample dry and try a slower press.',
+                    90,
+                    560,
+                    245,
+                    200,
+                    'coral',
+                    'Reference',
+                    'Library',
+                    group,
+                    {
+                      title: 'Cork pressing notes',
+                      subcategory: 'Test notes',
+                      info: 'Soft sample. Keep it dry and press slower.',
+                      html: '<p><b>A soft cork sample failed the press.</b> Keep the sample dry and try a slower press.</p>',
+                    }
+                  ),
+                  example(
+                    'supplier-brief.txt\nAsk the supplier for a firmer grade and a dry sample.',
+                    345,
+                    560,
+                    245,
+                    185,
+                    'blue',
+                    'Document',
+                    'Collection',
+                    group,
+                    {
+                      title: 'Supplier brief',
+                      subcategory: 'Supplier',
+                      info: 'Ask for a firmer grade.',
+                      fileName: 'supplier-brief.txt',
+                      mime: 'text/plain',
+                      html: '<p><b>Ask for a firmer grade.</b> Tell the supplier the sample must stay dry.</p>',
+                    }
+                  ),
+                  example('cork-grain.svg', 600, 560, 245, 220, 'pink', 'Sketch', 'Sketch', null, {
+                    title: 'Cork grain',
+                    subcategory: 'Material',
+                    info: 'Cork grain sample for the first test.',
+                    fileName: 'cork-grain.svg',
+                    mime: 'image/svg+xml',
+                    image: sketch,
+                  }),
+                  example('https://example.com/cork-suppliers', 90, 780, 235, 150, 'green', 'Link', 'Library', board, {
+                    title: 'Cork supplier list',
+                    subcategory: 'Sources',
+                    info: 'Three suppliers to call.',
+                  }),
+                  example(
+                    'Cork board, small run\nStart with one size, one finish and one box.',
+                    345,
+                    780,
+                    235,
+                    185,
+                    'yellow',
+                    'Note',
+                    'Product',
+                    group,
+                    {
+                      title: 'Small cork run',
+                      subcategory: 'Plan',
+                      info: 'First small run: one size, one finish, one box.',
+                      html: '<p><b>Start with one size, one finish and one box.</b></p>',
+                    }
+                  ),
+                  example(
+                    'Launch outline\nPick the grade. Press a sample. Test the box. Show it to three shops.',
+                    600,
+                    780,
+                    235,
+                    190,
+                    'green',
+                    'Note',
+                    'Outline',
+                    group,
+                    {
+                      title: 'Launch outline',
+                      subcategory: 'Plan',
+                      info: 'Steps to launch the first small run.',
+                      html: '<ol><li>Pick the grade</li><li>Press a sample</li><li>Test the box</li><li>Show it to three shops</li></ol>',
+                    }
+                  ),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    inbox: {
+      notes: [
+        makeNote('Try this: drag an idea onto another page in the library to file it.', 120, 110, 300, 150, 'pink'),
+      ],
+    },
+  };
+}
+
+function normalize(raw) {
+  const out = { binders: [], notebooks: [], inbox: { notes: [] } };
+  if (!raw || typeof raw !== 'object') return sample();
+  out.binders = (Array.isArray(raw.binders) ? raw.binders : [])
+    .filter((b) => b && b.id && b.name)
+    .map((b) => ({ id: String(b.id), name: truncateTitle(b.name) }));
+  const binderIds = new Set(out.binders.map((b) => b.id));
+  out.notebooks = (Array.isArray(raw.notebooks) ? raw.notebooks : [])
+    .filter((n) => n && n.id && n.name)
+    .map((n) => ({
+      id: String(n.id),
+      name: truncateTitle(n.name),
+      color: /^#[0-9a-f]{6}$/i.test(String(n.color)) ? n.color : '#6fb3ff',
+      binderId: binderIds.has(n.binderId) ? n.binderId : null,
+      sections: (Array.isArray(n.sections) ? n.sections : [])
+        .filter((s) => s && s.id && s.name)
+        .map((s) => ({
+          id: String(s.id),
+          name: truncateTitle(s.name),
+          pages: (Array.isArray(s.pages) ? s.pages : [])
+            .filter((p) => p && p.id && p.name)
+            .map((p) => ({ id: String(p.id), name: truncateTitle(p.name), notes: cleanNotes(p.notes), ink: cleanInk(p.ink) })),
+        })),
+    }));
+  out.inbox.notes = cleanNotes(raw.inbox && raw.inbox.notes);
+  out.inbox.ink = cleanInk(raw.inbox && raw.inbox.ink);
+  if (!out.notebooks.length) {
+    out.binders = [];
+  }
+  return out;
+}
+
+function cleanInk(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let left = 60000;
+  for (const stroke of raw.slice(0, 300)) {
+    if (left <= 0) break;
+    if (!stroke || !Array.isArray(stroke.points)) continue;
+    const points = stroke.points
+      .filter((p) => Array.isArray(p) && p.length === 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+      .slice(0, 1200)
+      .map((p) => [Math.round(Number(p[0]) * 10) / 10, Math.round(Number(p[1]) * 10) / 10]);
+    if (points.length < 2) continue;
+    left -= points.length;
+    const color = COLOR_HEX_RE.test(String(stroke.color)) ? String(stroke.color) : '#1f2228';
+    const width = Math.min(12, Math.max(1, Number(stroke.width) || 3));
+    out.push({ color, width, points });
+  }
+  return out;
+}
+
+function cleanCapture(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = CAPTURE_TYPES.includes(raw.type) ? raw.type : 'Note';
+  const image = typeof raw.image === 'string' && raw.image.startsWith('data:image/') && raw.image.length <= 1800000
+    ? raw.image
+    : '';
+  return {
+    type,
+    form: FORM_NAMES.includes(raw.form) ? raw.form : CAPTURE_FORM[type],
+    linkId: raw.linkId ? String(raw.linkId).slice(0, 80) : null,
+    linkLabel: raw.linkLabel ? truncateTitle(raw.linkLabel) : '',
+    linkKind: raw.linkKind ? String(raw.linkKind).slice(0, 20) : '',
+    fileName: raw.fileName ? truncateTitle(raw.fileName) : '',
+    mime: raw.mime ? String(raw.mime).slice(0, 80) : '',
+    image,
+  };
+}
+
+function cleanRichHtml(value) {
+  const html = String(value == null ? '' : value);
+  return html.length <= 700000 ? html : '';
+}
+
+const TAG_MAX = 24;
+const TAGS_MAX = 8;
+
+function cleanTags(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(',');
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const tag = String(item == null ? '' : item).trim().replace(/\s+/g, ' ').slice(0, TAG_MAX);
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length >= TAGS_MAX) break;
+  }
+  return out;
+}
+
+function cleanNotes(list) {
+  const notes = (Array.isArray(list) ? list : [])
+    .filter((n) => n && n.id)
+    .map((n) => ({
+      id: String(n.id),
+      class: n.class === 'index' ? 'index' : 'note',
+      text: String(n.text == null ? '' : n.text).slice(0, 20000),
+      title: truncateTitle(n.title),
+      subcategory: truncateTitle(n.subcategory) || 'General',
+      info: String(n.info == null ? '' : n.info).slice(0, 2000),
+      tags: cleanTags(n.tags),
+      restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
+      html: cleanRichHtml(n.html),
+      parentId: n.parentId ? String(n.parentId) : null,
+      x: number(n.x, 100),
+      y: number(n.y, 100),
+      w: Math.min(900, Math.max(130, number(n.w, 230))),
+      h: Math.min(700, Math.max(70, number(n.h, 150))),
+      color: isColor(n.color) ? n.color : 'yellow',
+      capture: cleanCapture(n.capture),
+    }));
+  const ids = new Set(notes.map((n) => n.id));
+  const byId = new Map(notes.map((n) => [n.id, n]));
+  for (const n of notes) {
+    if (n.parentId && !ids.has(n.parentId)) n.parentId = null;
+    if (n.parentId === n.id) n.parentId = null;
+    let cursor = n.parentId;
+    const seen = new Set([n.id]);
+    while (cursor && byId.has(cursor)) {
+      if (seen.has(cursor)) {
+        n.parentId = null;
+        break;
+      }
+      seen.add(cursor);
+      cursor = byId.get(cursor).parentId;
+    }
+    if (n.class === 'index' && !n.title.trim()) n.title = 'Untitled group';
+    if (n.class === 'note' && !n.title.trim()) n.title = truncateTitle(contentTitle(n));
+  }
+  return notes;
+}
+
+function number(v, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || saved.format !== 'syncraft' || !saved.data) return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+function applySaved(saved) {
+  data = normalize(saved.data);
+  if (saved.ui) {
+    expanded = new Set(Array.isArray(saved.ui.expanded) ? saved.ui.expanded : []);
+    outlineCollapsed = new Set(Array.isArray(saved.ui.outlineCollapsed) ? saved.ui.outlineCollapsed : []);
+    const sections = saved.ui.outlineSections;
+    if (sections && typeof sections === 'object') {
+      outlineSections = {
+        board: sections.board !== false,
+        loose: sections.loose !== false,
+        resting: sections.resting !== false,
+      };
+    }
+    if (saved.ui.lastBoardId && typeof saved.ui.lastBoardId === 'string') lastBoardId = saved.ui.lastBoardId;
+    if (saved.ui.active && (saved.ui.active.kind === 'inbox' || saved.ui.active.kind === 'page')) active = saved.ui.active;
+    if (active.kind === 'page') lastBoardId = active.pageId;
+  }
+  ensureActive();
+  // The open group comes back too. Drop it when the work is gone.
+  const open = saved.ui && saved.ui.open;
+  if (open) {
+    const stack = Array.isArray(open.stack) ? open.stack.filter((id) => typeof id === 'string') : [];
+    const ids = [open.parent, ...stack].filter(Boolean);
+    const valid = ids.length > 0 && ids.every((id) => {
+      const item = findActiveNote(id);
+      return !!item && item.class === 'index';
+    });
+    if (valid) {
+      viewParent = open.parent || null;
+      indexStack = stack;
+    }
+  }
+}
+
+const boot = load();
+if (boot) {
+  applySaved(boot);
+} else {
+  data = sample();
+  const page = data.notebooks[0] && data.notebooks[0].sections[0] && data.notebooks[0].sections[0].pages[0];
+  if (page) {
+    active = { kind: 'page', pageId: page.id };
+    lastBoardId = page.id;
+    expanded.add('binder:b-studio');
+    expanded.add('nb:nb-field');
+    expanded.add('sec:sec-boards');
+  }
+}
+ensureActive();
+openViewSaved = openViewKey();
+
+function ensureActive() {
+  if (active.kind === 'page' && !findPage(active.pageId)) active = { kind: 'inbox' };
+  if (active.kind !== 'page') active = { kind: 'inbox' };
+}
+
+function persist() {
+  const saved = {
+    format: 'syncraft',
+    version: 1,
+    data,
+    ui: {
+      expanded: [...expanded],
+      outlineCollapsed: [...outlineCollapsed],
+      outlineSections,
+      lastBoardId,
+      active,
+      open: { parent: viewParent, stack: indexStack },
+    },
+    savedAt: Date.now(),
+  };
+  let stored = true;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(saved));
+  } catch {
+    stored = false;
+  }
+  // The same document goes to this app's own database. That copy comes back
+  // when localStorage is cleared or full.
+  saveToIDB(saved)
+    .then((savedInDB) => {
+      if (!stored && !savedInDB) toast('Could not save in this browser. Export a copy to keep your work.');
+    })
+    .catch(() => {});
+  return stored;
+}
+
+function openViewKey() {
+  return `${active.kind}:${active.pageId || ''}|${viewParent || ''}|${indexStack.join('>')}`;
+}
+
+// A view change is not a data change, so save it on its own, once the moves stop.
+function saveOpenView() {
+  const key = openViewKey();
+  if (key === openViewSaved) return;
+  openViewSaved = key;
+  clearTimeout(openViewTimer);
+  openViewTimer = setTimeout(() => {
+    openViewTimer = 0;
+    persist();
+  }, 400);
+}
+
+function mark() {
+  undoStack.push(JSON.stringify({ data, active }));
+  if (undoStack.length > 60) undoStack.shift();
+  redoStack = [];
+  renderHistoryButtons();
+}
+
+function renderHistoryButtons() {
+  const undoBtn = $('undo-btn');
+  const redoBtn = $('redo-btn');
+  if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+  if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+}
+
+/* ----------------------------------------------------------------- lookup */
+
+function findPage(id) {
+  for (const notebook of data.notebooks) {
+    for (const section of notebook.sections) {
+      const page = section.pages.find((p) => p.id === id);
+      if (page) return { page, section, notebook };
+    }
+  }
+  return null;
+}
+
+function allPages() {
+  const out = [];
+  for (const notebook of data.notebooks) {
+    for (const section of notebook.sections) {
+      for (const page of section.pages) out.push({ page, section, notebook });
+    }
+  }
+  return out;
+}
+
+function activeInfo() {
+  ensureActive();
+  if (active.kind === 'inbox') {
+    return { notes: data.inbox.notes, title: 'Inbox', isInbox: true, crumb: '<b>Inbox</b>' };
+  }
+  const hit = findPage(active.pageId);
+  if (!hit) {
+    active = { kind: 'inbox' };
+    return activeInfo();
+  }
+  const binder = hit.notebook.binderId ? data.binders.find((b) => b.id === hit.notebook.binderId) : null;
+  const parts = [];
+  if (binder) parts.push(esc(binder.name));
+  parts.push(esc(hit.notebook.name));
+  parts.push(esc(hit.section.name));
+  const crumb =
+    parts.map((p) => p + '<span class="sep">/</span>').join('') +
+    `<span class="dot" style="background:${hit.notebook.color}"></span><b>${esc(hit.page.name)}</b>`;
+  return { notes: hit.page.notes, title: hit.page.name, ...hit, crumb };
+}
+
+function activeNotes() {
+  return activeInfo().notes;
+}
+
+function shownNotes() {
+  const parent = viewParent || null;
+  return activeInfo().notes.filter((n) => (n.parentId || null) === parent);
+}
+
+function findActiveNote(id) {
+  return activeNotes().find((n) => n.id === id);
+}
+
+function esc(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+const RICH_TAGS = new Set(['p', 'div', 'br', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'hr', 'font']);
+const RICH_DROP = new Set(['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'select', 'textarea', 'link', 'meta', 'title', 'svg', 'math', 'template', 'noscript', 'head']);
+const RICH_ATTRS = {
+  a: ['href', 'title'],
+  img: ['src', 'alt', 'width', 'height'],
+  td: ['colspan', 'rowspan'],
+  th: ['colspan', 'rowspan'],
+  table: ['border', 'cellpadding', 'cellspacing', 'data-cre-page'],
+  font: ['color', 'face', 'size'],
+};
+
+function splitStyle(value) {
+  const out = [];
+  let part = '';
+  let quote = '';
+  let depth = 0;
+  for (const ch of String(value || '')) {
+    if (quote) {
+      part += ch;
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      part += ch;
+      continue;
+    }
+    if (ch === '(') depth++;
+    if (ch === ')') depth = Math.max(0, depth - 1);
+    if (ch === ';' && depth === 0) {
+      out.push(part);
+      part = '';
+      continue;
+    }
+    part += ch;
+  }
+  if (part) out.push(part);
+  return out;
+}
+
+function cleanStyle(value) {
+  return splitStyle(value)
+    .filter((part) => {
+      const at = part.indexOf(':');
+      if (at < 1) return false;
+      const name = part.slice(0, at).trim();
+      const val = part.slice(at + 1).trim();
+      const url = /url\(\s*["']?([^)"']+)["']?\s*\)/i.exec(val);
+      const dataImage = url && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(url[1]);
+      return /^[a-z-]+$/i.test(name) && !/^(position|inset|top|right|bottom|left|z-index|transform|behavior)$/i.test(name) && val && (!url || dataImage) && !/expression|javascript:|@import/i.test(val);
+    })
+    .slice(0, 40)
+    .join(';')
+    .slice(0, 300000);
+}
+
+function sanitizeRich(html) {
+  const src = String(html || '');
+  if (!src) return '';
+  const doc = new DOMParser().parseFromString(src, 'text/html');
+  const out = doc.createElement('div');
+  const walk = (node, into) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        into.append(doc.createTextNode(child.textContent));
+        continue;
+      }
+      if (child.nodeType !== 1) continue;
+      const tag = child.tagName.toLowerCase();
+      if (RICH_DROP.has(tag)) continue;
+      if (!RICH_TAGS.has(tag)) {
+        walk(child, into);
+        continue;
+      }
+      const el = doc.createElement(tag);
+      for (const name of ['style', ...(RICH_ATTRS[tag] || [])]) {
+        const val = child.getAttribute(name);
+        if (!val) continue;
+        if (name === 'style') {
+          const clean = cleanStyle(val);
+          if (clean) el.setAttribute('style', clean);
+        } else if (name === 'href') {
+          if (/^(https?:|mailto:|tel:|#)/i.test(val)) {
+            el.setAttribute('href', val);
+            el.setAttribute('target', '_blank');
+            el.setAttribute('rel', 'noopener noreferrer');
+          }
+        } else if (name === 'src') {
+          if (/^(https?:|data:image\/(png|jpe?g|gif|webp|svg\+xml);)/i.test(val)) el.setAttribute('src', val);
+        } else if (name === 'data-cre-page') {
+          el.setAttribute(name, val.slice(0, 300000));
+        } else if (['width', 'height', 'colspan', 'rowspan', 'border', 'cellpadding', 'cellspacing', 'size'].includes(name)) {
+          if (/^\d{1,4}$/i.test(val)) el.setAttribute(name, val);
+        } else {
+          el.setAttribute(name, val.slice(0, 300));
+        }
+      }
+      walk(child, el);
+      into.append(el);
+    }
+  };
+  walk(doc.body, out);
+  out.querySelectorAll('a:empty, b:empty, i:empty, u:empty, span:empty').forEach((x) => x.remove());
+  return out.innerHTML;
+}
+
+function textToHtml(text) {
+  const value = String(text || '').trim();
+  if (!value) return '<p><br></p>';
+  return value
+    .split(/\n{2,}/)
+    .map((part) => `<p>${esc(part).replaceAll('\n', '<br>')}</p>`)
+    .join('');
+}
+
+/* ------------------------------------------------------------------ render */
+
+function renderAll() {
+  renderHistoryButtons();
+  renderCrumbs();
+  renderTree();
+  renderBoard();
+  renderInk();
+  renderChrome();
+  renderRail();
+  renderTabs();
+  renderCats();
+  renderSection();
+  renderTopColors();
+  paintSwatches();
+  saveOpenView();
+}
+
+function renderCrumbs() {
+  if (sectionView) {
+    const form = formFor(sectionView);
+    const tab = form ? { label: form.name, color: form.color } : CATS.find((t) => t.key === sectionView);
+    crumbsEl.classList.remove('inside');
+    crumbsEl.innerHTML = `<span class="crumb-page"><span class="dot" style="background:${tab ? tab.color : '#ffd166'}"></span><b>${tab ? tab.label : 'Section'}</b></span>`;
+    return;
+  }
+  let html = '';
+  if (active.kind === 'inbox') {
+    html = '<span class="crumb-page"><b>Inbox</b></span>';
+  } else {
+    const hit = findPage(active.pageId);
+    if (hit) {
+      const binder = hit.notebook.binderId ? data.binders.find((b) => b.id === hit.notebook.binderId) : null;
+      const ancestors = [];
+      if (binder) ancestors.push(binder.name);
+      ancestors.push(hit.notebook.name, hit.section.name);
+      html = ancestors
+        .map((name) => `<span class="crumb-anc">${esc(name)}<span class="sep">/</span></span>`)
+        .join('');
+      html += `<span class="crumb-page"><span class="dot" style="background:${hit.notebook.color}"></span><b>${esc(hit.page.name)}</b></span>`;
+    }
+  }
+  indexStack.forEach((id, i) => {
+    const item = findActiveNote(id);
+    if (!item || item.class !== 'index') return;
+    const last = i === indexStack.length - 1 ? ' crumb-last' : '';
+    html += `<span class="crumb-here${last}"><span class="sep">/</span><span class="badge-sm">Group</span> <b>${esc(displayTitle(item))}</b></span>`;
+  });
+  crumbsEl.classList.toggle('inside', indexStack.length > 0);
+  crumbsEl.innerHTML = html;
+}
+
+function renderChrome() {
+  for (const id of [...selected]) if (!findActiveNote(id)) selected.delete(id);
+  if (sel && !selected.has(sel)) sel = selected.values().next().value || null;
+  const count = selected.size;
+  const wrap = $('wrap');
+  wrap.hidden = count < 2;
+  wrap.textContent = count > 1 ? `Wrap ${count}` : 'Wrap';
+  $('back').hidden = indexStack.length === 0;
+  renderSizePanel();
+}
+
+function renderSizePanel() {
+  const note = !sectionView && selected.size === 1 ? findActiveNote(sel) : null;
+  sizePanel.hidden = !note;
+  if (!note) return;
+  sizeW.value = note.w;
+  sizeH.value = note.h;
+}
+
+const NOTE_MIN_W = 130;
+const NOTE_MIN_H = 70;
+const NOTE_MAX_W = 900;
+const NOTE_MAX_H = 700;
+
+function fitElementSize(el, width, height) {
+  let w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, Math.round(width)));
+  let h = Math.min(NOTE_MAX_H, Math.max(NOTE_MIN_H, Math.round(height)));
+  if (!el) return { w, h };
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    let needW = w;
+    let needH = h;
+    for (const child of el.children) {
+      if (child.classList.contains('note-tape') || child.classList.contains('note-resize')) continue;
+      const style = getComputedStyle(child);
+      if (style.position === 'absolute') continue;
+      const bottom = child.offsetTop + Math.max(child.offsetHeight, child.scrollHeight || 0) + (parseFloat(style.marginBottom) || 0);
+      needH = Math.max(needH, bottom);
+    }
+    const text = el.querySelector('.note-text');
+    if (text && text.scrollWidth > text.clientWidth) needW = Math.max(needW, w + text.scrollWidth - text.clientWidth);
+    needW = Math.min(NOTE_MAX_W, Math.max(w, Math.ceil(needW)));
+    needH = Math.min(NOTE_MAX_H, Math.max(h, Math.ceil(needH)));
+    const stable = needW === w && needH === h;
+    w = needW;
+    h = needH;
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    if (stable) break;
+  }
+  return { w, h };
+}
+
+function applySize() {
+  const note = selected.size === 1 ? findActiveNote(sel) : null;
+  if (!note) return;
+  const w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, Math.round(Number(sizeW.value) || note.w)));
+  const h = Math.min(NOTE_MAX_H, Math.max(NOTE_MIN_H, Math.round(Number(sizeH.value) || note.h)));
+  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+  const fitted = fitElementSize(el, w, h);
+  if (fitted.w === note.w && fitted.h === note.h) return;
+  mark();
+  note.w = fitted.w;
+  note.h = fitted.h;
+  persist();
+  renderBoard();
+  selectNote(note.id);
+  toast(fitted.w !== w || fitted.h !== h ? 'Box size set to fit the content.' : 'Box size set.');
+}
+
+const LAYERS = FORM_NAMES;
+
+const RAIL_VIEW = {
+  idea: 'form-1',
+  sketch: 'form-2',
+  outline: 'form-3',
+  group: 'groups',
+  folder: 'folders',
+  binder: 'binders',
+  shelf: 'shelves',
+  library: 'workbench',
+};
+
+const SECTION_LAYER = {
+  workbench: 'library',
+  shelves: 'shelf',
+  binders: 'binder',
+  folders: 'folder',
+  boards: 'folder',
+  groups: 'group',
+  loose: 'idea',
+};
+
+function currentLayer() {
+  const form = formFor(sectionView);
+  if (form) return form.name.toLowerCase();
+  if (sectionView && SECTION_LAYER[sectionView]) return SECTION_LAYER[sectionView];
+  if (active.kind === 'inbox') return 'idea';
+  if (indexStack.length) return 'group';
+  return 'folder';
+}
+
+function renderRail() {
+  if (!railList) return;
+  const here = currentLayer();
+  railList.innerHTML = LAYERS.map((name) => {
+    const on = name.toLowerCase() === here;
+    const attrs = on ? ' title="You are at the ' + name + ' layer" aria-current="step"' : '';
+    return `<li class="${on ? 'on' : ''}"${attrs}><button type="button" data-layer="${name}">${name}</button></li>`;
+  }).join('');
+}
+
+// The rail shows the ladder. A click shows the work at that layer.
+function openLayer(name) {
+  const key = RAIL_VIEW[name.toLowerCase()];
+  if (!key) {
+    toast(`No list at the ${name} layer yet.`);
+    return;
+  }
+  openSection(key);
+}
+
+const CATS = [
+  { key: 'workbench', label: 'Workbench', color: '#ffd166' },
+  { key: 'shelves', label: 'Shelves', color: '#ffd166' },
+  { key: 'binders', label: 'Binders', color: '#ef6f6c' },
+  { key: 'folders', label: 'Folders', color: '#6fb3ff' },
+  { key: 'boards', label: 'Boards', color: '#8ad07a' },
+  { key: 'groups', label: 'Groups', color: '#f4a7b9' },
+  { key: 'loose', label: 'Loose', color: '#ffd166' },
+  { key: 'resting', label: 'Resting', color: '#9aa0aa' },
+];
+
+const FORMS = [
+  { n: 1, name: 'Idea', made: 'one thought', adds: 'the raw thought', status: 'built', to: 'loose', color: '#ffd166', note: 'One thought on a board.' },
+  { n: 2, name: 'Sketch', made: 'the idea', adds: 'a rough shape', status: 'not built', color: '#ef6f6c', note: 'A quick shape for the thought. Lines, not words.' },
+  { n: 3, name: 'Outline', made: 'the sketch', adds: 'headings and order', status: 'not built', color: '#6fb3ff', note: 'Headings that put the thought in order.' },
+  { n: 4, name: 'Group', made: 'outlines', adds: 'siblings under one name', status: 'built', to: 'groups', color: '#f4a7b9', note: 'Ideas that belong together, under one name.' },
+  { n: 5, name: 'Folder', made: 'groups and pages', adds: 'a place to keep them', status: 'partly', to: 'folders', color: '#6fb3ff', note: 'A place that holds groups and boards.' },
+  { n: 6, name: 'Binder', made: 'folders', adds: 'section tabs', status: 'partly', to: 'binders', color: '#ef6f6c', note: 'Folders with tabs, like a notebook.' },
+  { n: 7, name: 'Shelf', made: 'binders', adds: 'a row of binders', status: 'partly', to: 'shelves', color: '#ffd166', note: 'A row of binders in one place.' },
+  { n: 8, name: 'Library', made: 'shelves', adds: 'the whole body of work', status: 'not built', color: '#8ad07a', note: 'All the shelves, seen as one body of work.' },
+  { n: 9, name: 'Collection', made: 'pieces from many works', adds: 'one purpose', status: 'not built', color: '#f4a7b9', note: 'Chosen pieces from many works, for one purpose.' },
+  { n: 10, name: 'Volume', made: 'the collection', adds: 'the bound work', status: 'not built', color: '#ef6f6c', note: 'The collection, bound as one work.' },
+  { n: 11, name: 'Product', made: 'the volume', adds: 'release', status: 'not built', color: '#8ad07a', note: 'The volume, released for someone to use.' },
+];
+
+const FORM_TABS = FORMS.map((form) => ({ key: `form-${form.n}`, label: form.name, color: form.color, form }));
+
+function formFor(key) {
+  if (!key) return null;
+  return FORMS.find((f) => `form-${f.n}` === key) || null;
+}
+
+function renderTabs() {
+  if (!tabsEl) return;
+  const anyOn = FORM_TABS.some((tab) => tab.key === sectionView);
+  tabsEl.innerHTML = FORM_TABS.map((tab, i) => {
+    const on = tab.key === sectionView;
+    return `<button class="tab" role="tab" data-tab="${tab.key}" aria-selected="${on}" aria-controls="section-view" tabindex="${on || (!anyOn && i === 0) ? 0 : -1}" style="--c:${tab.color}" title="Form ${tab.form.n}: ${tab.form.name}"><span class="tdot" aria-hidden="true"></span>${tab.label}</button>`;
+  }).join('');
+  settleBar(tabsEl);
+}
+
+function renderCats() {
+  if (!catsEl) return;
+  catsEl.innerHTML = '<span class="cats-label">Categories</span>' + CATS.map((cat) => {
+    const on = sectionView === cat.key || (!sectionView && cat.key === 'boards');
+    return `<button class="cat" data-cat="${cat.key}" aria-pressed="${on}" style="--c:${cat.color}"><span class="tdot" aria-hidden="true"></span>${cat.label}</button>`;
+  }).join('');
+  settleBar(catsEl);
+}
+
+function revealActive(bar) {
+  const active = bar.querySelector('[aria-selected="true"], [aria-pressed="true"]');
+  if (!active) return;
+  const left = active.offsetLeft;
+  const right = left + active.offsetWidth;
+  if (left < bar.scrollLeft) bar.scrollLeft = Math.max(0, left - 8);
+  else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth + 8;
+}
+
+function updateBarArrows() {
+  for (const id of ['tabs', 'cats']) {
+    const bar = $(id);
+    if (!bar) continue;
+    const wrap = bar.parentElement;
+    const can = bar.scrollWidth > bar.clientWidth + 1;
+    for (const btn of wrap.querySelectorAll('.bar-arrow')) {
+      btn.hidden = !can;
+      const dir = Number(btn.dataset.dir);
+      btn.disabled = can && (dir < 0
+        ? bar.scrollLeft <= 1
+        : bar.scrollLeft >= bar.scrollWidth - bar.clientWidth - 1);
+    }
+  }
+}
+
+function settleBar(bar) {
+  updateBarArrows();
+  revealActive(bar);
+  updateBarArrows();
+}
+
+function openSection(key, focusId = null) {
+  sectionView = key;
+  pendingFocusCard = focusId;
+  sel = null;
+  selected.clear();
+  renderAll();
+  if (sectionViewEl && !sectionViewEl.hidden) {
+    sectionViewEl.querySelector('[data-back-board]')?.focus({ preventScroll: true });
+  }
+}
+
+function backToBoard() {
+  sectionView = null;
+  indexStack = [];
+  viewParent = null;
+  renderAll();
+  fitSoon();
+}
+
+function renderSection() {
+  const on = !!sectionView;
+  document.body.classList.toggle('sectioning', on);
+  if (!sectionViewEl) return;
+  if (!on) {
+    sectionViewEl.hidden = true;
+    sectionViewEl.replaceChildren();
+    return;
+  }
+  const form = formFor(sectionView);
+  const tab = form ? { label: form.name, color: form.color } : CATS.find((t) => t.key === sectionView) || { label: 'Section', color: '#ffd166' };
+  const cards = form ? formCards(form) : sectionCards(sectionView);
+  const count = form
+    ? `Form ${form.n} of 11 · ${form.status}`
+    : sectionView === 'workbench'
+      ? '11 forms · whole workbench'
+      : cards.length === 1 ? '1 entry' : `${cards.length} entries`;
+  sectionViewEl.hidden = false;
+  sectionViewEl.scrollTop = 0;
+  const head =
+    `<div class="section-head">
+      <div class="section-title">
+        <span class="section-kicker">${count}</span>
+        <h2>${tab.label}</h2>
+        <p>${esc(form ? form.note : sectionBlurb(sectionView))}</p>
+      </div>
+      <button class="section-back" data-back-board="1">← Back to board</button>
+    </div>`;
+  const gridClass = sectionView === 'workbench' ? 'section-grid workbench-grid' : 'section-grid';
+  if (form) {
+    const shownForm = form.status === 'not built' && cards.some((card) => card.kind === 'capture')
+      ? { ...form, status: 'captured items only' }
+      : form;
+    sectionViewEl.innerHTML = head + formFactsHtml(shownForm) +
+      (cards.length
+        ? `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`
+        : `<p class="section-empty">${esc(formEmpty(form))}</p>`);
+    applyFocusCard();
+    return;
+  }
+  sectionViewEl.innerHTML = head +
+    (cards.length
+      ? `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`
+      : `<p class="section-empty">${sectionEmpty(sectionView)}</p>`);
+  applyFocusCard();
+}
+
+function applyFocusCard() {
+  const id = pendingFocusCard;
+  pendingFocusCard = null;
+  if (!id) return;
+  const card = sectionViewEl.querySelector(`[data-card-kind][data-card-id="${CSS.escape(id)}"]`);
+  if (!card) return;
+  card.classList.add('focus-card');
+  requestAnimationFrame(() => card.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+}
+
+function captureCard(entry) {
+  const note = entry.note;
+  const capture = note.capture;
+  return {
+    kind: 'capture',
+    id: note.id,
+    title: displayTitle(note),
+    kicker: `Captured ${capture.type}${entry.source ? ` · ${entry.source}` : ''}`,
+    meta: [`Form: ${capture.form}`, `Sub: ${note.subcategory || 'General'}`, capture.linkLabel ? `Linked to ${capture.linkLabel}` : '', note.info ? `Info: ${truncateTitle(note.info)}` : ''].filter(Boolean).join(' · '),
+    color: NOTE_HEX[note.color] || '#ffd166',
+  };
+}
+
+function allCaptureNotes() {
+  const out = [];
+  for (const { page } of allPages()) {
+    for (const note of page.notes) if (note.class === 'note' && note.capture) out.push({ note, source: page.name });
+  }
+  for (const note of data.inbox.notes) if (note.class === 'note' && note.capture) out.push({ note, source: 'Inbox' });
+  return out;
+}
+
+function formCards(form) {
+  let base = [];
+  if (form.name === 'Idea') base = sectionCards('loose');
+  else if (form.name === 'Group') base = sectionCards('groups');
+  else if (form.name === 'Folder') base = sectionCards('folders');
+  else if (form.name === 'Binder') base = sectionCards('binders');
+  else if (form.name === 'Shelf' || form.name === 'Library') base = sectionCards('shelves');
+  const seen = new Set(base.map((card) => card.id));
+  const captures = allCaptureNotes()
+    .filter((entry) => entry.note.capture.form === form.name)
+    .map(captureCard)
+    .filter((card) => !seen.has(card.id));
+  return [...base, ...captures];
+}
+
+function formFactsHtml(form) {
+  return `<div class="form-facts" style="--c:${form.color}">
+    <span><b>Made of</b> ${esc(form.made)}.</span>
+    <span><b>Adds</b> ${esc(form.adds)}.</span>
+    <span class="form-status">${form.status}</span>
+  </div>`;
+}
+
+function formEmpty(form) {
+  if (form.status === 'not built') return `${form.name} is not built yet. Use the categories at the bottom to move through the work you have.`;
+  if (form.name === 'Idea') return 'No loose ideas on this board. Ideas inside a group are not listed here.';
+  if (form.name === 'Group') return 'No groups on this board.';
+  return `No ${form.name.toLowerCase()} entries yet.`;
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function sectionCards(key) {
+  if (key === 'workbench') {
+    return FORMS.map((form) => {
+      const count = formCards(form).length;
+      return {
+        kind: 'form',
+        id: `form-${form.n}`,
+        title: form.name,
+        kicker: `Form ${form.n} of 11`,
+        meta: `${count === 1 ? '1 entry' : `${count} entries`} · ${form.status}`,
+        color: form.color,
+      };
+    });
+  }
+  if (key === 'shelves') {
+    return data.binders.map((b) => {
+      const nbs = notebooksIn(b.id);
+      const pages = nbs.reduce((sum, nb) => sum + nb.sections.reduce((s, sec) => s + sec.pages.length, 0), 0);
+      return {
+        kind: 'shelf',
+        id: b.id,
+        title: b.name,
+        kicker: 'Shelf',
+        meta: `${plural(nbs.length, 'binder')} · ${plural(pages, 'board')}`,
+        color: '#ffd166',
+      };
+    });
+  }
+  if (key === 'binders') {
+    return data.notebooks.map((nb) => {
+      const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+      const pages = nb.sections.reduce((sum, sec) => sum + sec.pages.length, 0);
+      return {
+        kind: 'binder',
+        id: nb.id,
+        title: nb.name,
+        kicker: shelf ? `Shelf · ${shelf.name}` : 'Loose binder',
+        meta: `${plural(nb.sections.length, 'folder')} · ${plural(pages, 'board')}`,
+        color: '#ef6f6c',
+      };
+    });
+  }
+  if (key === 'folders') {
+    const out = [];
+    for (const nb of data.notebooks) {
+      const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+      for (const sec of nb.sections) {
+        out.push({
+          kind: 'folder',
+          id: sec.id,
+          title: sec.name,
+          kicker: `${shelf ? shelf.name + ' / ' : ''}${nb.name}`,
+          meta: plural(sec.pages.length, 'board'),
+          color: '#6fb3ff',
+        });
+      }
+    }
+    return out;
+  }
+  if (key === 'boards') {
+    const inbox = {
+      kind: 'inbox',
+      id: 'inbox',
+      title: 'Inbox',
+      kicker: 'Quick ideas',
+      meta: plural(data.inbox.notes.length, 'idea'),
+      color: '#9aa0aa',
+    };
+    return [inbox, ...allPages().map(({ page, section, notebook }) => {
+      const binder = notebook.binderId ? data.binders.find((b) => b.id === notebook.binderId) : null;
+      const ideas = page.notes.filter((n) => n.class === 'note').length;
+      return {
+        kind: 'board',
+        id: page.id,
+        title: page.name,
+        kicker: [binder && binder.name, notebook.name, section.name].filter(Boolean).join(' / '),
+        meta: plural(ideas, 'idea'),
+        color: '#8ad07a',
+      };
+    })];
+  }
+  if (key === 'groups') {
+    const info = activeInfo();
+    return activeNotes()
+      .filter((n) => n.class === 'index')
+      .map((g) => {
+        const kids = activeNotes().filter((n) => n.parentId === g.id).length;
+        const parent = g.parentId ? findActiveNote(g.parentId) : null;
+        return {
+          kind: 'group',
+          id: g.id,
+          title: displayTitle(g),
+          kicker: parent ? `Inside ${displayTitle(parent)}` : info.title,
+          meta: [g.subcategory || 'General', plural(kids, 'idea')].filter(Boolean).join(' · '),
+          color: '#f4a7b9',
+        };
+      });
+  }
+  if (key === 'loose') {
+    const info = activeInfo();
+    return activeNotes()
+      .filter((n) => n.class === 'note' && !n.parentId)
+      .map((n) => ({
+        kind: 'loose',
+        id: n.id,
+        title: displayTitle(n),
+        kicker: `Loose · ${info.title}`,
+        meta: [n.subcategory || 'General', (n.text || '').replace(/\s+/g, ' ').slice(0, 90) || truncateTitle(n.info) || 'No text yet'].filter(Boolean).join(' · '),
+        color: NOTE_HEX[n.color] || '#ffd166',
+      }));
+  }
+  if (key === 'resting') {
+    return activeNotes()
+      .filter((n) => n.restedAt)
+      .map((n) => ({
+        kind: 'resting',
+        id: n.id,
+        title: displayTitle(n),
+        kicker: n.class === 'index' ? 'Group' : 'Idea',
+        meta: [n.subcategory || 'General', 'Resting · click to resume'].filter(Boolean).join(' · '),
+        color: '#9aa0aa',
+      }));
+  }
+  return [];
+}
+
+function sectionCardHtml(card) {
+  return `<button class="section-card" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+    <span class="kicker">${esc(card.kicker)}</span>
+    <b>${esc(truncateTitle(card.title))}</b>
+    <span class="meta">${esc(card.meta)}</span>
+  </button>`;
+}
+
+function sectionBlurb(key) {
+  if (key === 'workbench') return 'All 11 forms in one place. Open one to see its work.';
+  if (key === 'shelves') return 'Every shelf. Open one to reach its binders.';
+  if (key === 'binders') return 'Every binder. Open one to reach its folders.';
+  if (key === 'folders') return 'Every folder. Open one to reach its boards.';
+  if (key === 'boards') return 'Every board. Open one to work on it.';
+  if (key === 'groups') return 'Groups on this board. Open one to see its ideas.';
+  if (key === 'loose') return 'Ideas on this board that are not in a group. Click one to select it.';
+  if (key === 'resting') return 'Works set to rest on this board. Click one to resume.';
+  return 'This section.';
+}
+
+function sectionEmpty(key) {
+  if (key === 'workbench') return 'No forms yet.';
+  if (key === 'shelves') return 'No shelves yet. Add one in the library.';
+  if (key === 'binders') return 'No binders yet. Add one in the library.';
+  if (key === 'folders') return 'No folders yet. Add one in the library.';
+  if (key === 'boards') return 'No boards yet.';
+  if (key === 'groups') return 'No groups on this board. Wrap two ideas to make one.';
+  if (key === 'loose') return 'No loose ideas on this board.';
+  if (key === 'resting') return 'Nothing is resting.';
+  return 'Nothing here yet.';
+}
+
+function openCard(kind, id) {
+  if (kind === 'form') {
+    openSection(id);
+    return;
+  }
+  if (kind === 'capture') {
+    openCaptureCard(id);
+    return;
+  }
+  if (kind === 'inbox') {
+    sectionView = null;
+    selectInbox();
+    return;
+  }
+  if (kind === 'board') {
+    sectionView = null;
+    selectPage(id);
+    return;
+  }
+  if (kind === 'group') {
+    sectionView = null;
+    openIndex(id);
+    return;
+  }
+  if (kind === 'loose') {
+    sectionView = null;
+    indexStack = [];
+    viewParent = null;
+    renderAll();
+    selectNote(id);
+    return;
+  }
+  if (kind === 'resting') {
+    sectionView = null;
+    resumeRest(id);
+    return;
+  }
+  let page = null;
+  if (kind === 'folder') page = firstPageForSection(id);
+  else if (kind === 'binder') page = firstPageForNotebook(id);
+  else if (kind === 'shelf') page = firstPageForShelf(id);
+  if (!page) {
+    toast(`This ${kind} has no boards yet.`);
+    return;
+  }
+  sectionView = null;
+  selectPage(page.id);
+}
+
+function findNoteEverywhere(id) {
+  for (const { page } of allPages()) {
+    const note = page.notes.find((item) => item.id === id);
+    if (note) return { note, page };
+  }
+  const note = data.inbox.notes.find((item) => item.id === id);
+  return note ? { note, page: null } : null;
+}
+
+function openCaptureCard(id) {
+  const hit = findNoteEverywhere(id);
+  if (!hit) {
+    toast('That captured item is gone.');
+    return;
+  }
+  if (!hit.page) selectInbox();
+  else if (active.kind !== 'page' || active.pageId !== hit.page.id) selectPage(hit.page.id);
+  openNoteCard(id);
+}
+
+function openNoteCard(id) {
+  const note = findActiveNote(id);
+  if (!note) return;
+  const chain = [];
+  const seen = new Set([id]);
+  let parent = note.parentId || null;
+  while (parent && !seen.has(parent)) {
+    chain.unshift(parent);
+    seen.add(parent);
+    const holder = findActiveNote(parent);
+    parent = holder ? holder.parentId || null : null;
+  }
+  sectionView = null;
+  indexStack = chain;
+  viewParent = note.parentId || null;
+  sel = note.id;
+  selected = new Set([note.id]);
+  renderAll();
+  selectNote(note.id);
+  centerViewOnNote(note);
+}
+
+function openCaptureLink(note) {
+  if (!note || !note.capture || !note.capture.linkId) return;
+  const id = note.capture.linkId;
+  const kind = note.capture.linkKind;
+  if (kind === 'Board') {
+    if (findPage(id)) selectPage(id);
+    else toast('The linked board is gone.');
+    return;
+  }
+  if (kind === 'Shelf') {
+    if (data.binders.some((item) => item.id === id)) focusFormItem('shelves', id);
+    else toast('The linked shelf is gone.');
+    return;
+  }
+  if (kind === 'Binder') {
+    if (data.notebooks.some((item) => item.id === id)) focusFormItem('binders', id);
+    else toast('The linked binder is gone.');
+    return;
+  }
+  if (kind === 'Folder') {
+    if (findSection(id)) focusFormItem('folders', id);
+    else toast('The linked folder is gone.');
+    return;
+  }
+  const hit = findNoteEverywhere(id);
+  if (!hit) {
+    toast('The linked item is gone.');
+    return;
+  }
+  if (!hit.page) selectInbox();
+  else if (active.kind !== 'page' || active.pageId !== hit.page.id) selectPage(hit.page.id);
+  openNoteCard(id);
+}
+
+function focusFormItem(kind, id) {
+  openSection(kind, id);
+}
+
+function firstPageForSection(id) {
+  const section = findSection(id);
+  return section && section.pages.length ? section.pages[0] : null;
+}
+
+function firstPageForNotebook(id) {
+  const notebook = data.notebooks.find((n) => n.id === id);
+  for (const section of notebook ? notebook.sections : []) {
+    if (section.pages.length) return section.pages[0];
+  }
+  return null;
+}
+
+function firstPageForShelf(id) {
+  for (const notebook of notebooksIn(id)) {
+    const page = firstPageForNotebook(notebook.id);
+    if (page) return page;
+  }
+  return null;
+}
+
+function searchMatch(value, q) {
+  return String(value || '').toLowerCase().includes(q);
+}
+
+function searchNoteText(note) {
+  return [
+    note.title,
+    note.text,
+    note.info,
+    note.subcategory,
+    ...(Array.isArray(note.tags) ? note.tags : []),
+    note.capture?.type,
+    note.capture?.form,
+    note.capture?.linkLabel,
+  ].filter(Boolean).join(' ').toLowerCase();
+}
+
+function searchMark(value, q) {
+  const text = String(value || '');
+  if (!q) return esc(text);
+  const lower = text.toLowerCase();
+  const needle = q.toLowerCase();
+  let out = '';
+  let at = 0;
+  let found = lower.indexOf(needle);
+  while (found >= 0) {
+    out += esc(text.slice(at, found)) + '<mark>' + esc(text.slice(found, found + needle.length)) + '</mark>';
+    at = found + needle.length;
+    found = lower.indexOf(needle, at);
+  }
+  return out + esc(text.slice(at));
+}
+
+function searchNoteHit(note, q) {
+  const kind = note.capture ? 'Capture' : 'Idea';
+  const meta = [note.subcategory || 'General', note.capture?.type].filter(Boolean).join(' · ');
+  return `<button type="button" class="search-hit" data-search-kind="note" data-search-id="${esc(note.id)}">
+    <span class="search-kind">${kind}</span>
+    <b>${searchMark(displayTitle(note), q)}</b>
+    <span class="search-meta">${esc(meta)}</span>
+  </button>`;
+}
+
+function searchGroupResults(notes, q) {
+  const groups = [];
+  const loose = [];
+  for (const note of notes) {
+    if (note.class === 'index') {
+      const kids = notes.filter((item) => item.class === 'note' && item.parentId === note.id);
+      const groupMatch = [note.title, note.info, note.subcategory, ...(Array.isArray(note.tags) ? note.tags : [])].some((value) => searchMatch(value, q));
+      const kidMatches = kids.filter((item) => searchMatch(searchNoteText(item), q));
+      if (groupMatch || kidMatches.length) groups.push({ group: note, kids: kidMatches });
+    } else if (!note.parentId && searchMatch(searchNoteText(note), q)) {
+      loose.push(note);
+    }
+  }
+  return { groups, loose };
+}
+
+function renderSearchResults(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) {
+    searchSummaryEl.textContent = 'Type a word to search all work.';
+    searchResultsEl.innerHTML = '<p class="search-empty">Results group by section and group.</p>';
+    return;
+  }
+
+  const sectionMap = new Map();
+  const getSection = (section, notebook, binder) => {
+    const key = section ? section.id : 'inbox';
+    if (!sectionMap.has(key)) {
+      sectionMap.set(key, {
+        key,
+        section,
+        notebook,
+        binder,
+        path: [binder?.name, notebook?.name, section?.name].filter(Boolean).join(' / ') || 'Inbox',
+        sectionMatch: section ? [section.name, notebook?.name, binder?.name].some((value) => searchMatch(value, q)) : false,
+        boards: [],
+        count: 0,
+      });
+    }
+    return sectionMap.get(key);
+  };
+
+  const addBoard = (section, pageName, pageId, notes, inbox = false) => {
+    const pageMatch = searchMatch(pageName, q);
+    const { groups, loose } = searchGroupResults(notes, q);
+    const count = (pageMatch ? 1 : 0) + groups.reduce((sum, group) => sum + 1 + group.kids.length, 0) + loose.length;
+    if (!pageMatch && !groups.length && !loose.length) return;
+    section.boards.push({ pageName, pageId, inbox, pageMatch, groups, loose, count });
+    section.count += count;
+  };
+
+  for (const binder of data.binders) {
+    for (const notebook of notebooksIn(binder.id)) {
+      for (const section of notebook.sections) {
+        const result = getSection(section, notebook, binder);
+        for (const page of section.pages) addBoard(result, page.name, page.id, page.notes);
+      }
+    }
+  }
+  for (const notebook of data.notebooks.filter((item) => !item.binderId)) {
+    for (const section of notebook.sections) {
+      const result = getSection(section, notebook, null);
+      for (const page of section.pages) addBoard(result, page.name, page.id, page.notes);
+    }
+  }
+  const inbox = getSection(null, null, null);
+  addBoard(inbox, 'Inbox', 'inbox', data.inbox.notes, true);
+
+  const sections = [...sectionMap.values()].filter((section) => section.sectionMatch || section.boards.length);
+  let totalGroups = 0;
+  let totalItems = 0;
+  for (const section of sections) {
+    if (section.sectionMatch) section.count += 1;
+    totalGroups += section.boards.reduce((sum, board) => sum + board.groups.length, 0);
+    totalItems += section.count;
+  }
+
+  if (!sections.length) {
+    searchSummaryEl.textContent = 'No matches.';
+    searchResultsEl.innerHTML = `<p class="search-empty">No matches for “${esc(query.trim())}”.</p>`;
+    return;
+  }
+
+  searchSummaryEl.textContent = `${totalItems} result${totalItems === 1 ? '' : 's'} · ${sections.length} section${sections.length === 1 ? '' : 's'} · ${totalGroups} group${totalGroups === 1 ? '' : 's'}`;
+  searchResultsEl.innerHTML = sections.map((section) => {
+    let html = `<section class="search-section">
+      <div class="search-section-head">
+        <span class="search-path">${searchMark(section.path, q)}</span>
+        <span class="search-count">${section.count}</span>
+      </div>`;
+    if (section.sectionMatch && section.section) {
+      html += `<button type="button" class="search-hit" data-search-kind="section" data-search-id="${esc(section.section.id)}">
+        <span class="search-kind">Section</span>
+        <b>${searchMark(section.section.name, q)}</b>
+        <span class="search-meta">Open this section</span>
+      </button>`;
+    }
+    for (const board of section.boards) {
+      if (board.pageMatch) {
+        html += `<button type="button" class="search-hit" data-search-kind="board" data-search-id="${esc(board.pageId)}">
+          <span class="search-kind">Board</span>
+          <b>${searchMark(board.pageName, q)}</b>
+          <span class="search-meta">${esc(section.path)}</span>
+        </button>`;
+      }
+      if (!board.pageMatch && !board.inbox && (board.groups.length || board.loose.length)) {
+        html += `<div class="search-subhead">${searchMark(board.pageName, q)}</div>`;
+      }
+      for (const group of board.groups) {
+        html += `<div class="search-group">
+          <button type="button" class="search-hit" data-search-kind="group" data-search-id="${esc(group.group.id)}">
+            <span class="search-kind">Group</span>
+            <b>${searchMark(displayTitle(group.group), q)}</b>
+            <span class="search-meta">${group.kids.length ? `${group.kids.length} matching idea${group.kids.length === 1 ? '' : 's'}` : 'Group name matches'}</span>
+          </button>
+          ${group.kids.map((note) => searchNoteHit(note, q)).join('')}
+        </div>`;
+      }
+      if (board.loose.length) {
+        html += `<div class="search-loose"><div class="search-subhead">Loose items</div>${board.loose.map((note) => searchNoteHit(note, q)).join('')}</div>`;
+      }
+    }
+    return html + '</section>';
+  }).join('');
+}
+
+function openSearch() {
+  if (searchDialog.open) {
+    searchAllEl.focus();
+    return;
+  }
+  searchDialog.showModal();
+  searchAllEl.value = '';
+  renderSearchResults('');
+  setTimeout(() => searchAllEl.focus(), 0);
+}
+
+function openSearchHit(kind, id) {
+  searchDialog.close();
+  if (kind === 'board') {
+    if (id === 'inbox') selectInbox();
+    else selectPage(id);
+    return;
+  }
+  if (kind === 'section') {
+    openSection('folders', id);
+    return;
+  }
+  const hit = findNoteEverywhere(id);
+  if (!hit) return;
+  if (hit.page) selectPage(hit.page.id);
+  else selectInbox();
+  if (kind === 'group') openIndex(id);
+  else if (kind === 'note') openNoteCard(id);
+}
+
+function renderTree() {
+  const q = searchEl.value.trim().toLowerCase();
+  const match = (s) => !q || String(s).toLowerCase().includes(q);
+  const notebookVisible = (nb) =>
+    !q || match(nb.name) || nb.sections.some((s) => match(s.name) || s.pages.some((p) => match(p.name)));
+  const binderVisible = (b) =>
+    !q || match(b.name) || notebooksIn(b.id).some((nb) => notebookVisible(nb));
+
+  let html = renderOutlineHtml();
+  html += `<div class="row ${active.kind === 'inbox' ? 'active' : ''}" data-inbox="1" role="treeitem" title="Quick ideas with no page yet">
+    <span class="ic">✉</span><span class="name">Inbox</span><span class="count">${data.inbox.notes.length}</span>
+  </div>`;
+
+  html += `<div class="group-head">Shelves<span class="line"></span><button data-act="add-binder" title="New shelf" aria-label="New shelf">+</button></div>`;
+  if (!data.binders.length) html += `<p class="empty-hint">A shelf groups binders. Add one, or keep binders loose below.</p>`;
+  for (const binder of data.binders) {
+    if (!binderVisible(binder)) continue;
+    const open = q ? true : expanded.has('binder:' + binder.id);
+    html += `<div class="row ${open ? 'open' : ''}" data-toggle="binder:${esc(binder.id)}" role="treeitem">
+      <span class="caret ${open ? 'open' : ''}">▶</span>
+      <span class="ic">▣</span>
+      <span class="name">${esc(binder.name)}</span>
+      <span class="form-tag">Shelf</span>
+      <span class="acts">
+        <button data-act="add-notebook" data-id="${esc(binder.id)}" title="New binder in this shelf" aria-label="New binder">+</button>
+        <button data-act="rename-binder" data-id="${esc(binder.id)}" title="Rename shelf" aria-label="Rename shelf">✎</button>
+        <button class="danger" data-act="del-binder" data-id="${esc(binder.id)}" title="Delete shelf" aria-label="Delete shelf">×</button>
+      </span>
+    </div>`;
+    if (open) {
+      for (const nb of notebooksIn(binder.id)) {
+        if (!notebookVisible(nb)) continue;
+        html += notebookRow(nb, q, 1);
+      }
+    }
+  }
+
+  html += `<div class="group-head">Binders<span class="line"></span><button data-act="add-notebook" title="New binder" aria-label="New binder">+</button></div>`;
+  const loose = data.notebooks.filter((nb) => !nb.binderId);
+  if (!loose.length) html += `<p class="empty-hint">Loose binders wait here.</p>`;
+  for (const nb of loose) {
+    if (!notebookVisible(nb)) continue;
+    html += notebookRow(nb, q, 0);
+  }
+
+  if (!html.trim()) html = '';
+  treeEl.innerHTML = html;
+  if (q && !treeEl.querySelector('.row[data-page-id], .row[data-inbox]')) {
+    treeEl.innerHTML += `<p class="empty-hint">Nothing matches “${esc(searchEl.value.trim())}”.</p>`;
+  }
+  updateTreeTools();
+}
+
+function treeKeys() {
+  const keys = [];
+  for (const binder of data.binders) keys.push('binder:' + binder.id);
+  for (const nb of data.notebooks) {
+    keys.push('nb:' + nb.id);
+    for (const section of nb.sections) keys.push('sec:' + section.id);
+  }
+  return keys;
+}
+
+function outlineGroupIds() {
+  return activeNotes().filter((n) => n.class === 'index').map((n) => n.id);
+}
+
+function updateTreeTools() {
+  const tools = $('tree-tools');
+  if (!tools) return;
+  const keys = treeKeys();
+  const groups = outlineGroupIds();
+  tools.hidden = !!searchEl.value.trim() || (!keys.length && !groups.length);
+  if (tools.hidden) return;
+  const treeOpen = keys.filter((key) => expanded.has(key)).length;
+  const groupsOpen = groups.filter((id) => !outlineCollapsed.has(id)).length;
+  $('collapse-sections').disabled = treeOpen === 0;
+  $('expand-sections').disabled = treeOpen === keys.length;
+  $('collapse-groups').disabled = groupsOpen === 0;
+  $('expand-groups').disabled = groupsOpen === groups.length;
+}
+
+function closeSidebar() {
+  sidebarEl.classList.remove('open');
+  document.body.classList.add('sidebar-closed');
+  if (window.matchMedia('(min-width: 721px)').matches) {
+    $('sidebar-open').focus({ preventScroll: true });
+  } else {
+    $('nav-toggle').focus();
+  }
+}
+
+function openSidebar() {
+  document.body.classList.remove('sidebar-closed');
+  sidebarEl.classList.add('open');
+  $('sidebar-close').focus({ preventScroll: true });
+}
+
+function toggleSidebar() {
+  if (document.body.classList.contains('sidebar-closed')) openSidebar();
+  else closeSidebar();
+}
+
+function collapseAll() {
+  expanded.clear();
+  outlineCollapsed = new Set(outlineGroupIds());
+  persist();
+  renderTree();
+}
+
+function expandAll() {
+  for (const key of treeKeys()) expanded.add(key);
+  outlineCollapsed.clear();
+  persist();
+  renderTree();
+}
+
+function collapseSections() {
+  expanded.clear();
+  persist();
+  renderTree();
+}
+
+function expandSections() {
+  for (const key of treeKeys()) expanded.add(key);
+  persist();
+  renderTree();
+}
+
+function collapseGroups() {
+  outlineCollapsed = new Set(outlineGroupIds());
+  persist();
+  renderTree();
+}
+
+function expandGroups() {
+  outlineCollapsed.clear();
+  persist();
+  renderTree();
+}
+
+function outlineSectionRow(key, label, tag, count, extra = '') {
+  const open = outlineSections[key] !== false;
+  const countHtml = count ? `<span class="count">${count}</span>` : '';
+  return `<div class="row out section-row${open ? ' open' : ''}" data-outline-section="${key}" role="treeitem" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} ${esc(label)}">
+    <span class="out-caret${open ? ' open' : ''}" aria-hidden="true">▶</span>
+    <span class="name">${esc(label)}</span>${countHtml}<span class="form-tag">${esc(tag)}</span>${extra}
+  </div>`;
+}
+
+function renderOutlineHtml() {
+  const all = activeNotes();
+  const roots = all.filter((n) => !n.parentId);
+  const groups = roots.filter((n) => n.class === 'index');
+  const loose = roots.filter((n) => n.class === 'note');
+  const back = active.kind === 'inbox' && lastBoardId ? findPage(lastBoardId) : null;
+  const backButton = back
+    ? `<button type="button" class="out-back" data-back-board="${esc(lastBoardId)}" title="Back to ${esc(back.page.name)}">Back</button>`
+    : '';
+  let html = outlineSectionRow('board', 'On this board', active.kind === 'inbox' ? 'Inbox' : 'Board', groups.length, backButton);
+  if (!all.length) {
+    if (outlineSections.board !== false) html += `<p class="empty-hint">No works yet. Add an idea, or wrap ideas into a group.</p>`;
+    return html;
+  }
+  if (outlineSections.board !== false) {
+    const seen = new Set();
+    if (groups.length) {
+      for (const group of groups) html += outlineGroupRow(group, 0, seen);
+    } else {
+      html += `<p class="empty-hint">No groups on this board.</p>`;
+    }
+  }
+  html += outlineSectionRow('loose', 'Loose ideas', 'Loose', loose.length);
+  if (outlineSections.loose !== false) {
+    if (loose.length) {
+      const seen = new Set();
+      for (const idea of loose) html += outlineIdeaRow(idea, 0, null, seen);
+    } else {
+      html += `<p class="empty-hint">No loose ideas right now.</p>`;
+    }
+  }
+  const resting = all.filter((n) => n.restedAt);
+  if (resting.length) {
+    html += outlineSectionRow('resting', 'Resting', 'Rest', resting.length);
+    if (outlineSections.resting !== false) {
+      for (const item of resting) {
+        const label = displayTitle(item);
+        html += `<div class="row out" data-rest="${esc(item.id)}" title="Click to resume">
+          <span class="ic">⏸</span><span class="name">${esc(label)}</span><span class="form-tag">${item.class === 'index' ? 'Group' : 'Idea'}</span>
+          <span class="acts out-acts">
+            <button type="button" data-outline-edit="${esc(item.id)}" title="Edit ${item.class === 'index' ? 'group' : 'idea'}" aria-label="Edit ${item.class === 'index' ? 'group' : 'idea'}">✎</button>
+            <button type="button" data-outline-copy="${esc(item.id)}" title="Copy ${item.class === 'index' ? 'group' : 'idea'}. Paste with Ctrl+V." aria-label="Copy ${item.class === 'index' ? 'group' : 'idea'}">⧉</button>
+          </span>
+        </div>`;
+      }
+    }
+  }
+  return html;
+}
+
+function outlineGroupRow(group, depth, seen) {
+  if (seen.has(group.id) || depth > 6) return '';
+  seen.add(group.id);
+  const collapsed = outlineCollapsed.has(group.id);
+  const here = viewParent === group.id;
+  const kids = activeNotes().filter((n) => n.parentId === group.id);
+  let html = `<div class="row out${here ? ' active' : ''}${group.restedAt ? ' rested' : ''}" data-outline-index="${esc(group.id)}" style="--depth:${depth}" title="Open this group">
+    <button class="out-caret ${collapsed ? '' : 'open'}" data-outline-toggle="${esc(group.id)}" aria-label="${collapsed ? 'Show' : 'Hide'} the ideas in this group" title="${collapsed ? 'Show' : 'Hide'} the ideas">▶</button>
+    <span class="ic">▤</span><span class="name">${esc(displayTitle(group))}</span><span class="form-tag">Group</span>
+    <span class="acts out-acts">
+      <button type="button" data-outline-edit="${esc(group.id)}" title="Edit group" aria-label="Edit group">✎</button>
+      <button type="button" data-outline-copy="${esc(group.id)}" title="Copy group. Paste with Ctrl+V." aria-label="Copy group">⧉</button>
+    </span>
+  </div>`;
+  if (collapsed) return html;
+  if (!kids.length) return html + `<p class="empty-hint out-empty" style="padding-left:${10 + (depth + 1) * 14}px">Empty group.</p>`;
+  for (const kid of kids) {
+    if (kid.class === 'index') html += outlineGroupRow(kid, depth + 1, seen);
+    else html += outlineIdeaRow(kid, depth + 1, group.id, seen);
+  }
+  return html;
+}
+
+function firstLine(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean) || '';
+}
+
+function htmlText(html) {
+  const src = String(html || '');
+  if (!src) return '';
+  try {
+    const spaced = src
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/(p|div|li|h[1-6]|tr|td|th)>/gi, ' ');
+    return new DOMParser().parseFromString(spaced, 'text/html').body.textContent || '';
+  } catch {
+    return '';
+  }
+}
+
+function contentTitle(note) {
+  const line = firstLine(note.text);
+  if (line) return line;
+  const fromHtml = htmlText(note.html).replace(/\s+/g, ' ').trim();
+  if (fromHtml) return fromHtml;
+  if (note.capture && note.capture.fileName) return note.capture.fileName;
+  if (note.capture) return `${note.capture.type} item`;
+  return note.class === 'index' ? 'Untitled group' : 'Untitled idea';
+}
+
+function truncateTitle(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (text.length <= TITLE_MAX) return text;
+  return [...text].slice(0, TITLE_MAX - 1).join('').trimEnd() + '…';
+}
+
+function displayTitle(note) {
+  return truncateTitle(String(note.title || '').trim() || contentTitle(note));
+}
+
+function outlineIdeaRow(idea, depth, openIn, seen) {
+  if (seen) {
+    if (seen.has(idea.id)) return '';
+    seen.add(idea.id);
+  }
+  const label = displayTitle(idea);
+  const open = openIn ? ` data-open-in="${esc(openIn)}"` : '';
+  let html = `<div class="row out${selected.has(idea.id) ? ' active' : ''}${idea.restedAt ? ' rested' : ''}" style="--depth:${depth}" data-outline-note="${esc(idea.id)}"${open}>
+    <span class="ic">▪</span><span class="name">${esc(label)}</span><span class="form-tag">${idea.capture ? esc(idea.capture.type) : 'Idea'}</span>
+    <span class="acts out-acts">
+      <button type="button" data-outline-edit="${esc(idea.id)}" title="Edit idea" aria-label="Edit idea">✎</button>
+      <button type="button" data-outline-copy="${esc(idea.id)}" title="Copy idea. Paste with Ctrl+V." aria-label="Copy idea">⧉</button>
+    </span>
+  </div>`;
+  if (!seen) return html;
+  const kids = activeNotes().filter((n) => n.parentId === idea.id);
+  for (const kid of kids) {
+    if (kid.class === 'index') html += outlineGroupRow(kid, depth + 1, seen);
+    else html += outlineIdeaRow(kid, depth + 1, idea.id, seen);
+  }
+  return html;
+}
+
+function notebooksIn(binderId) {
+  return data.notebooks.filter((nb) => nb.binderId === binderId);
+}
+
+function notebookRow(nb, q, depth) {
+  const open = q ? true : expanded.has('nb:' + nb.id);
+  let html = `<div class="row d${depth} ${open ? 'open' : ''}" data-toggle="nb:${esc(nb.id)}" role="treeitem">
+    <span class="caret ${open ? 'open' : ''}">▶</span>
+    <span class="dot" style="background:${nb.color}"></span>
+    <span class="name">${esc(nb.name)}</span>
+    <span class="form-tag">Binder</span>
+    <span class="acts">
+      <button data-act="add-section" data-id="${esc(nb.id)}" title="New folder" aria-label="New folder">+</button>
+      <button data-act="rename-notebook" data-id="${esc(nb.id)}" title="Rename binder" aria-label="Rename binder">✎</button>
+      <button class="danger" data-act="del-notebook" data-id="${esc(nb.id)}" title="Delete binder" aria-label="Delete binder">×</button>
+    </span>
+  </div>`;
+  if (!open) return html;
+  if (!nb.sections.length) return html + `<p class="empty-hint">No sections yet.</p>`;
+  for (const section of nb.sections) {
+    html += sectionRow(nb, section, q, depth + 1);
+  }
+  return html;
+}
+
+function sectionRow(nb, section, q, depth) {
+  const match = (s) => !q || String(s).toLowerCase().includes(q);
+  if (q && !match(nb.name) && !match(section.name) && !section.pages.some((p) => match(p.name))) return '';
+  const open = q ? true : expanded.has('sec:' + section.id);
+  let html = `<div class="row d${depth} ${open ? 'open' : ''}" data-toggle="sec:${esc(section.id)}" role="treeitem">
+    <span class="caret ${open ? 'open' : ''}">▶</span>
+    <span class="ic">▤</span>
+    <span class="name">${esc(section.name)}</span>
+    <span class="form-tag">Folder</span>
+    <span class="acts">
+      <button data-act="add-page" data-id="${esc(section.id)}" title="New page" aria-label="New page">+</button>
+      <button data-act="rename-section" data-id="${esc(section.id)}" title="Rename folder" aria-label="Rename folder">✎</button>
+      <button class="danger" data-act="del-section" data-id="${esc(section.id)}" title="Delete folder" aria-label="Delete folder">×</button>
+    </span>
+  </div>`;
+  if (!open) return html;
+  for (const page of section.pages) {
+    if (q && !match(nb.name) && !match(section.name) && !match(page.name)) continue;
+    const on = active.kind === 'page' && active.pageId === page.id;
+    html += `<div class="row d${depth + 1} ${on ? 'active' : ''}" data-page-id="${esc(page.id)}" role="treeitem" title="${esc(page.name)}">
+      <span class="ic">▤</span>
+      <span class="name">${esc(page.name)}</span>
+      <span class="form-tag">Page</span>
+      <span class="acts">
+        <button data-act="rename-page" data-id="${esc(page.id)}" title="Rename page" aria-label="Rename page">✎</button>
+        <button class="danger" data-act="del-page" data-id="${esc(page.id)}" title="Delete page" aria-label="Delete page">×</button>
+      </span>
+    </div>`;
+  }
+  return html;
+}
+
+function renderBoard() {
+  const visible = shownNotes();
+  canvas.replaceChildren(...visible.map(noteEl));
+  fitBoardNotes(visible);
+  emptyEl.hidden = visible.length !== 0;
+  applyView();
+}
+
+function fitBoardNotes(notes) {
+  let changed = false;
+  notes.forEach((note, index) => {
+    const el = canvas.children[index];
+    if (!el) return;
+    const fitted = fitElementSize(el, note.w, note.h);
+    if (fitted.w !== note.w || fitted.h !== note.h) {
+      note.w = fitted.w;
+      note.h = fitted.h;
+      changed = true;
+    }
+  });
+  if (changed) persist();
+}
+
+const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+function resizeHandles() {
+  return RESIZE_DIRS.map((dir) => {
+    const handle = document.createElement('span');
+    handle.className = 'note-resize';
+    handle.dataset.resize = dir;
+    handle.title = 'Drag to resize';
+    handle.setAttribute('aria-hidden', 'true');
+    return handle;
+  });
+}
+
+function noteSubLine(note) {
+  const sub = document.createElement('div');
+  sub.className = 'note-sub';
+  sub.textContent = truncateTitle(note.subcategory) || 'General';
+  sub.title = note.subcategory || 'General';
+  return sub;
+}
+
+function noteTags(note) {
+  const list = cleanTags(note.tags);
+  if (!list.length) return null;
+  const row = document.createElement('div');
+  row.className = 'note-tags';
+  for (const tag of list.slice(0, 3)) {
+    const chip = document.createElement('span');
+    chip.className = 'note-tag';
+    chip.textContent = '#' + tag;
+    row.append(chip);
+  }
+  if (list.length > 3) {
+    const more = document.createElement('span');
+    more.className = 'note-tag more';
+    more.textContent = '+' + (list.length - 3);
+    more.title = list.slice(3).map((tag) => '#' + tag).join(' ');
+    row.append(more);
+  }
+  return row;
+}
+
+function noteInfoLine(note) {
+  if (!String(note.info || '').trim()) return null;
+  const info = document.createElement('div');
+  info.className = 'note-info';
+  info.textContent = truncateTitle(note.info);
+  info.title = note.info;
+  return info;
+}
+
+function noteEl(note) {
+  const isIndex = note.class === 'index';
+  const capture = note.capture || null;
+  const el = document.createElement('article');
+  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (note.restedAt ? ' rested' : '') + (selected.has(note.id) ? ' sel' : '');
+  el.dataset.id = note.id;
+  el.dataset.class = note.class;
+  el.dataset.color = note.color;
+  el.style.setProperty('--note', colorHex(note.color));
+  el.style.left = note.x + 'px';
+  el.style.top = note.y + 'px';
+  el.style.width = note.w + 'px';
+  el.style.height = note.h + 'px';
+  el.style.setProperty('--tilt', tiltFor(note.id) + 'deg');
+
+  const tape = document.createElement('span');
+  tape.className = 'note-tape';
+  tape.setAttribute('aria-hidden', 'true');
+
+  const badge = document.createElement('span');
+  badge.className = 'class-badge';
+  badge.textContent = isIndex ? 'Group' : capture ? capture.type : 'Idea';
+
+  if (isIndex) {
+    const held = activeNotes().filter((n) => n.parentId === note.id).length;
+    const title = document.createElement('div');
+    title.className = 'index-title';
+    title.textContent = displayTitle(note);
+
+    const count = document.createElement('span');
+    count.className = 'index-count';
+    count.textContent = held === 1 ? '1 idea inside' : held + ' ideas inside';
+
+    const actions = document.createElement('span');
+    actions.className = 'index-actions';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.dataset.editGroup = '1';
+    edit.textContent = 'Edit group';
+    edit.title = 'Edit this group';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.dataset.openGroup = '1';
+    open.textContent = 'Go to group';
+    open.title = 'Open this group';
+    actions.append(edit, open);
+
+    el.append(tape, badge);
+    if (note.restedAt) el.append(restMark());
+    el.append(title, noteSubLine(note));
+    const groupInfo = noteInfoLine(note);
+    if (groupInfo) el.append(groupInfo);
+    el.append(count, actions, ...resizeHandles());
+    return el;
+  }
+
+  const text = document.createElement('div');
+  text.className = 'note-text';
+  const rich = note.html ? sanitizeRich(note.html) : '';
+  if (rich) {
+    text.classList.add('rich');
+    text.innerHTML = rich;
+  } else {
+    text.textContent = note.text;
+  }
+  text.spellcheck = false;
+
+  el.append(tape, badge);
+  if (note.restedAt) el.append(restMark());
+  if (capture && capture.image) {
+    const media = document.createElement('div');
+    media.className = 'capture-media';
+    const img = document.createElement('img');
+    img.src = capture.image;
+    img.alt = capture.fileName || 'Captured image';
+    media.append(img);
+    el.append(media);
+  }
+  const title = document.createElement('div');
+  title.className = 'note-title';
+  title.textContent = displayTitle(note);
+  el.append(title, noteSubLine(note));
+  const info = noteInfoLine(note);
+  if (info) el.append(info);
+  const tags = noteTags(note);
+  if (tags) el.append(tags);
+  el.append(text);
+  if (capture) {
+    const meta = document.createElement('div');
+    meta.className = 'capture-meta';
+    const line = document.createElement('span');
+    line.className = 'capture-meta-line';
+    line.textContent = [`Form: ${capture.form}`, capture.linkLabel ? `Linked to ${capture.linkLabel}` : ''].filter(Boolean).join(' · ');
+    meta.append(line);
+    const actions = document.createElement('span');
+    actions.className = 'capture-actions';
+    const webUrl = String(note.text || '').match(/https?:\/\/\S+/i)?.[0];
+    if (webUrl) {
+      const openUrl = document.createElement('button');
+      openUrl.type = 'button';
+      openUrl.dataset.openUrl = webUrl;
+      openUrl.textContent = 'Open link';
+      openUrl.title = webUrl;
+      actions.append(openUrl);
+    }
+    if (capture.linkId) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.dataset.openLink = '1';
+      open.textContent = 'Open linked item';
+      open.title = `Open ${capture.linkLabel || 'the linked item'}`;
+      actions.append(open);
+    }
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.dataset.editCapture = '1';
+    edit.textContent = 'Edit details';
+    actions.append(edit);
+    meta.append(actions);
+    el.append(meta);
+  }
+  el.append(...resizeHandles());
+  return el;
+}
+
+function restMark() {
+  const mark = document.createElement('span');
+  mark.className = 'rest-mark';
+  mark.textContent = 'Rest';
+  return mark;
+}
+
+function tiltFor(id) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  return ((hash % 260) / 100 - 1.3).toFixed(2);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function activeBoard() {
+  if (active.kind === 'inbox') return data.inbox;
+  const hit = findPage(active.pageId);
+  return hit ? hit.page : null;
+}
+
+function inkPath(points) {
+  return points.map((point, i) => (i ? 'L' : 'M') + point[0] + ' ' + point[1]).join('');
+}
+
+function renderInk() {
+  const board = activeBoard();
+  const strokes = !sectionView && board && Array.isArray(board.ink) ? board.ink : [];
+  inkLayer.replaceChildren(...strokes.map((stroke) => {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', inkPath(stroke.points));
+    path.setAttribute('stroke', stroke.color);
+    path.setAttribute('stroke-width', String(stroke.width));
+    return path;
+  }));
+  inkLayer.style.display = sectionView ? 'none' : '';
+  inkLayer.classList.toggle('pen', penOn);
+}
+
+function setPen(on) {
+  penOn = !!on;
+  inkToggle.classList.toggle('on', penOn);
+  inkToggle.setAttribute('aria-pressed', penOn ? 'true' : 'false');
+  inkLayer.classList.toggle('pen', penOn);
+  if (penOn) {
+    sel = null;
+    selected.clear();
+    renderAll();
+    toast('Pen on. Draw on the board. Press Esc to stop.');
+  }
+}
+
+function removeLastStroke() {
+  const board = activeBoard();
+  if (!board || !Array.isArray(board.ink) || !board.ink.length) {
+    toast('No ink to remove.');
+    return;
+  }
+  mark();
+  board.ink.pop();
+  persist();
+  renderInk();
+  toast('Stroke removed.');
+}
+
+function clearInk() {
+  const board = activeBoard();
+  if (!board || !Array.isArray(board.ink) || !board.ink.length) {
+    toast('No ink on this board.');
+    return;
+  }
+  mark();
+  board.ink = [];
+  persist();
+  renderInk();
+  toast('Ink cleared. Undo brings it back.');
+}
+
+function boardPoint(event) {
+  const rect = stage.getBoundingClientRect();
+  return [
+    Math.round(((event.clientX - rect.left - view.x) / view.z) * 10) / 10,
+    Math.round(((event.clientY - rect.top - view.y) / view.z) * 10) / 10,
+  ];
+}
+
+function inkStart(event) {
+  if (!penOn || sectionView || event.button !== 0 || event.isPrimary === false) return;
+  const board = activeBoard();
+  if (!board) return;
+  event.preventDefault();
+  event.stopPropagation();
+  try { inkLayer.setPointerCapture(event.pointerId); } catch { /* a made-up event has no pointer */ }
+  const point = boardPoint(event);
+  const stroke = { color: penColor, width: 3, points: [point] };
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('stroke', stroke.color);
+  path.setAttribute('stroke-width', String(stroke.width));
+  path.setAttribute('d', inkPath([point]));
+  inkLayer.append(path);
+  inkDraw = { pointerId: event.pointerId, board, stroke, path };
+}
+
+function inkMove(event) {
+  if (!inkDraw || event.pointerId !== inkDraw.pointerId) return;
+  event.preventDefault();
+  const point = boardPoint(event);
+  const last = inkDraw.stroke.points[inkDraw.stroke.points.length - 1];
+  if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 1.5) return;
+  inkDraw.stroke.points.push(point);
+  inkDraw.path.setAttribute('d', inkPath(inkDraw.stroke.points));
+}
+
+function inkEnd(event) {
+  if (!inkDraw || event.pointerId !== inkDraw.pointerId) return;
+  const { board, stroke, path } = inkDraw;
+  inkDraw = null;
+  try { inkLayer.releasePointerCapture(event.pointerId); } catch { /* no capture */ }
+  if (stroke.points.length < 2) {
+    path.remove();
+    return;
+  }
+  if (!Array.isArray(board.ink)) board.ink = [];
+  mark();
+  board.ink.push(stroke);
+  persist();
+}
+
+function applyView() {
+  canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+  inkLayer.style.transform = canvas.style.transform;
+  $('zoom-label').textContent = Math.round(view.z * 100) + '%';
+}
+
+/* --------------------------------------------------------------- selection */
+
+function selectNote(id, additive = false) {
+  if (!id) {
+    sel = null;
+    selected.clear();
+  } else if (additive) {
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    sel = selected.has(id) ? id : selected.values().next().value || null;
+  } else {
+    if (!selected.has(id)) {
+      selected.clear();
+      selected.add(id);
+    }
+    sel = id;
+  }
+  paintSelection();
+  const note = id ? findActiveNote(id) : null;
+  if (note) {
+    newColor = note.color;
+    paintSwatches();
+  }
+  renderChrome();
+}
+
+function paintSelection() {
+  for (const el of canvas.querySelectorAll('.note')) {
+    el.classList.toggle('sel', selected.has(el.dataset.id));
+  }
+  for (const el of treeEl.querySelectorAll('[data-outline-note]')) {
+    el.classList.toggle('active', selected.has(el.dataset.outlineNote));
+  }
+}
+
+function selectAllNotes() {
+  if (sectionView) {
+    toast('Open a board to select boxes.');
+    return;
+  }
+  const notes = shownNotes();
+  if (!notes.length) {
+    toast('No boxes on this board.');
+    return;
+  }
+  selected = new Set(notes.map((note) => note.id));
+  sel = notes[0].id;
+  paintSelection();
+  renderChrome();
+  toast(`Selected ${notes.length} box${notes.length === 1 ? '' : 'es'}.`);
+}
+
+function paintSwatches() {
+  for (const b of document.querySelectorAll('#colors .swatch[data-pick-color]')) {
+    b.classList.toggle('on', b.dataset.pickColor === newColor);
+  }
+  const custom = document.querySelector('#colors [data-custom-color]');
+  if (!custom) return;
+  const customOn = !COLORS.includes(newColor);
+  custom.classList.toggle('on', customOn);
+  if (customOn) custom.style.setProperty('--c', colorHex(newColor));
+  else custom.style.removeProperty('--c');
+}
+
+function openColorTool(anchor, value, onPick) {
+  const finish = (hex) => {
+    if (hex) onPick(colorFromHex(hex));
+  };
+  if (window.CraftColorTool && window.CraftColorTool.open) {
+    const host = anchor.closest('dialog[open]');
+    const moveTool = () => {
+      const overlay = document.querySelector('.cct-dlg');
+      if (host && overlay && !host.contains(overlay)) host.append(overlay);
+    };
+    window.CraftColorTool.open({ anchor, value: colorHex(value), alpha: false, toast })
+      .then((picked) => {
+        if (!picked || picked.auto || picked.extra || !picked.hex) return;
+        finish(picked.hex);
+      })
+      .catch(() => {});
+    if (host) {
+      moveTool();
+      requestAnimationFrame(moveTool);
+    }
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'color';
+  input.value = colorHex(value);
+  input.style.cssText = 'position:fixed;left:-10000px;top:0';
+  input.addEventListener('change', () => finish(input.value), { once: true });
+  document.body.append(input);
+  input.click();
+  setTimeout(() => input.remove(), 1000);
+}
+
+function renderColorPicker(el, value, onPick) {
+  if (!el) return;
+  const buttons = COLORS.map((color) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'swatch' + (color === value ? ' on' : '');
+    b.dataset.pickColor = color;
+    b.style.setProperty('--c', NOTE_HEX[color]);
+    b.setAttribute('aria-label', color);
+    b.title = color.charAt(0).toUpperCase() + color.slice(1);
+    b.addEventListener('click', () => {
+      onPick(color);
+      renderColorPicker(el, color, onPick);
+    });
+    return b;
+  });
+  const custom = document.createElement('button');
+  custom.type = 'button';
+  custom.className = 'swatch custom' + (!COLORS.includes(value) ? ' on' : '');
+  custom.dataset.customColor = '1';
+  custom.setAttribute('aria-label', 'Custom colour');
+  custom.title = 'Custom colour';
+  if (!COLORS.includes(value)) custom.style.setProperty('--c', colorHex(value));
+  custom.textContent = '+';
+  custom.addEventListener('click', () => {
+    openColorTool(custom, value, (color) => {
+      onPick(color);
+      renderColorPicker(el, color, onPick);
+    });
+  });
+  el.replaceChildren(...buttons, custom);
+}
+
+function renderTopColors() {
+  renderColorPicker(colorsEl, newColor, setColor);
+}
+
+function setColor(color) {
+  if (!isColor(color)) return;
+  newColor = color;
+  paintSwatches();
+  const notes = [...selected].map(findActiveNote).filter(Boolean);
+  if (!notes.length) return;
+  if (notes.every((n) => n.color === color)) return;
+  mark();
+  for (const note of notes) note.color = color;
+  persist();
+  renderBoard();
+}
+
+/* ------------------------------------------------------------------- tree */
+
+function toggle(key) {
+  if (expanded.has(key)) expanded.delete(key);
+  else expanded.add(key);
+  persist();
+  renderTree();
+}
+
+function toggleOutlineSection(key) {
+  if (!(key in outlineSections)) return;
+  outlineSections[key] = outlineSections[key] === false;
+  persist();
+  renderTree();
+}
+
+function selectInbox() {
+  if (active.kind === 'page') lastBoardId = active.pageId;
+  sectionView = null;
+  active = { kind: 'inbox' };
+  sel = null;
+  selected.clear();
+  viewParent = null;
+  indexStack = [];
+  persist();
+  renderAll();
+  fitSoon();
+}
+
+function selectPage(id) {
+  const hit = findPage(id);
+  if (!hit) return;
+  lastBoardId = id;
+  sectionView = null;
+  expanded.add('nb:' + hit.notebook.id);
+  expanded.add('sec:' + hit.section.id);
+  if (hit.notebook.binderId) expanded.add('binder:' + hit.notebook.binderId);
+  active = { kind: 'page', pageId: id };
+  sel = null;
+  selected.clear();
+  viewParent = null;
+  indexStack = [];
+  persist();
+  renderAll();
+  fitSoon();
+}
+
+treeEl.addEventListener('click', (event) => {
+  const act = event.target.closest('[data-act]');
+  if (act) {
+    event.stopPropagation();
+    handleAct(act.dataset.act, act.dataset.id);
+    return;
+  }
+  const backBoard = event.target.closest('[data-back-board]');
+  if (backBoard) {
+    selectPage(backBoard.dataset.backBoard);
+    return;
+  }
+  const outlineSection = event.target.closest('[data-outline-section]');
+  if (outlineSection) {
+    toggleOutlineSection(outlineSection.dataset.outlineSection);
+    return;
+  }
+  const editFlag = event.target.closest('[data-outline-edit]');
+  if (editFlag) {
+    editTreeItem(editFlag.dataset.outlineEdit);
+    return;
+  }
+  const copyFlag = event.target.closest('[data-outline-copy]');
+  if (copyFlag) {
+    copyTreeItem(copyFlag.dataset.outlineCopy);
+    return;
+  }
+  const outlineToggle = event.target.closest('[data-outline-toggle]');
+  if (outlineToggle) {
+    event.stopPropagation();
+    const id = outlineToggle.dataset.outlineToggle;
+    if (outlineCollapsed.has(id)) outlineCollapsed.delete(id);
+    else outlineCollapsed.add(id);
+    persist();
+    renderTree();
+    return;
+  }
+  const restRow = event.target.closest('[data-rest]');
+  if (restRow) {
+    resumeRest(restRow.dataset.rest);
+    return;
+  }
+  const outlineGroup = event.target.closest('[data-outline-index]');
+  if (outlineGroup) {
+    openIndex(outlineGroup.dataset.outlineIndex);
+    return;
+  }
+  const outlineIdea = event.target.closest('[data-outline-note]');
+  if (outlineIdea) {
+    const id = outlineIdea.dataset.outlineNote;
+    const item = findActiveNote(id);
+    const parent = item && item.parentId ? item.parentId : null;
+    if (parent) {
+      openIndex(parent);
+    } else if (viewParent) {
+      indexStack = [];
+      viewParent = null;
+      renderAll();
+      fitSoon();
+    }
+    selectNote(id);
+    return;
+  }
+  if (event.target.closest('[data-inbox]')) {
+    selectInbox();
+    return;
+  }
+  const page = event.target.closest('[data-page-id]');
+  if (page) {
+    selectPage(page.dataset.pageId);
+    return;
+  }
+  const row = event.target.closest('[data-toggle]');
+  if (row) toggle(row.dataset.toggle);
+});
+
+treeEl.addEventListener('contextmenu', (event) => {
+  const row = event.target.closest('[data-outline-index], [data-outline-note], [data-rest]');
+  if (!row) return;
+  const id = row.dataset.outlineIndex || row.dataset.outlineNote || row.dataset.rest;
+  if (!id || !findActiveNote(id)) return;
+  event.preventDefault();
+  selectNote(id);
+  openTreeMenu(event.clientX, event.clientY, id);
+});
+
+treeEl.addEventListener('scroll', closeTreeMenu, { passive: true });
+
+treeEl.addEventListener('dblclick', (event) => {
+  const page = event.target.closest('[data-page-id]');
+  if (page) {
+    const hit = findPage(page.dataset.pageId);
+    if (hit) renameThing('page', hit.page);
+  }
+});
+
+function handleAct(act, id) {
+  if (act === 'add-binder') addBinder();
+  else if (act === 'add-notebook') addNotebook(id || null);
+  else if (act === 'add-section') addSection(id);
+  else if (act === 'add-page') addPage(id);
+  else if (act === 'rename-binder') renameThing('shelf', data.binders.find((b) => b.id === id));
+  else if (act === 'rename-notebook') renameThing('binder', data.notebooks.find((n) => n.id === id));
+  else if (act === 'rename-section') renameThing('folder', findSection(id));
+  else if (act === 'rename-page') renameThing('page', findPage(id)?.page);
+  else if (act === 'del-binder') deleteBinder(id);
+  else if (act === 'del-notebook') deleteNotebook(id);
+  else if (act === 'del-section') deleteSection(id);
+  else if (act === 'del-page') deletePage(id);
+}
+
+function findSection(id) {
+  for (const nb of data.notebooks) {
+    const sec = nb.sections.find((s) => s.id === id);
+    if (sec) return sec;
+  }
+  return null;
+}
+
+async function addBinder() {
+  const name = await askName('New shelf', '');
+  if (name == null) return;
+  mark();
+  const binder = { id: uid(), name };
+  data.binders.push(binder);
+  expanded.add('binder:' + binder.id);
+  persist();
+  renderTree();
+}
+
+async function addNotebook(binderId) {
+  const name = await askName('New binder', '');
+  if (name == null) return;
+  mark();
+  const page = { id: uid(), name: 'Untitled page', notes: [] };
+  const section = { id: uid(), name: 'First section', pages: [page] };
+  const notebook = {
+    id: uid(),
+    name,
+    color: NOTE_HEX[COLORS[data.notebooks.length % COLORS.length]],
+    binderId: binderId || null,
+    sections: [section],
+  };
+  data.notebooks.push(notebook);
+  if (binderId) expanded.add('binder:' + binderId);
+  expanded.add('nb:' + notebook.id);
+  expanded.add('sec:' + section.id);
+  active = { kind: 'page', pageId: page.id };
+  viewParent = null;
+  indexStack = [];
+  selected.clear();
+  persist();
+  renderAll();
+  fitSoon();
+}
+
+async function addSection(notebookId) {
+  const notebook = data.notebooks.find((n) => n.id === notebookId);
+  if (!notebook) return;
+  const name = await askName('New folder', '');
+  if (name == null) return;
+  mark();
+  const page = { id: uid(), name: 'Untitled page', notes: [] };
+  const section = { id: uid(), name, pages: [page] };
+  notebook.sections.push(section);
+  expanded.add('nb:' + notebook.id);
+  expanded.add('sec:' + section.id);
+  active = { kind: 'page', pageId: page.id };
+  viewParent = null;
+  indexStack = [];
+  selected.clear();
+  persist();
+  renderAll();
+  fitSoon();
+}
+
+async function addPage(sectionId) {
+  const section = findSection(sectionId);
+  if (!section) return;
+  const name = await askName('New page', '');
+  if (name == null) return;
+  mark();
+  const page = { id: uid(), name, notes: [] };
+  section.pages.push(page);
+  expanded.add('sec:' + section.id);
+  active = { kind: 'page', pageId: page.id };
+  viewParent = null;
+  indexStack = [];
+  selected.clear();
+  persist();
+  renderAll();
+  fitSoon();
+}
+
+async function renameThing(kind, thing) {
+  if (!thing) return;
+  const label = kind[0].toUpperCase() + kind.slice(1);
+  const name = await askName('Rename ' + kind, thing.name, label + ' names show in the library.');
+  if (name == null || name === thing.name) return;
+  mark();
+  thing.name = name;
+  persist();
+  renderAll();
+}
+
+function deleteBinder(id) {
+  const binder = data.binders.find((b) => b.id === id);
+  if (!binder) return;
+  if (!confirm(`Delete the shelf “${binder.name}”? Its binders stay, but become loose.`)) return;
+  mark();
+  for (const nb of data.notebooks) if (nb.binderId === id) nb.binderId = null;
+  data.binders = data.binders.filter((b) => b.id !== id);
+  expanded.delete('binder:' + id);
+  persist();
+  renderAll();
+}
+
+function deleteNotebook(id) {
+  const notebook = data.notebooks.find((n) => n.id === id);
+  if (!notebook) return;
+  if (!confirm(`Delete the binder “${notebook.name}” and every page in it?`)) return;
+  mark();
+  data.notebooks = data.notebooks.filter((n) => n.id !== id);
+  if (active.kind === 'page' && notebook.sections.some((s) => s.pages.some((p) => p.id === active.pageId))) {
+    active = { kind: 'inbox' };
+    sel = null;
+    selected.clear();
+    viewParent = null;
+    indexStack = [];
+  }
+  persist();
+  renderAll();
+}
+
+function deleteSection(id) {
+  const section = findSection(id);
+  if (!section) return;
+  const notebook = data.notebooks.find((n) => n.sections.some((s) => s.id === id));
+  if (!confirm(`Delete the folder “${section.name}” and its pages?`)) return;
+  mark();
+  notebook.sections = notebook.sections.filter((s) => s.id !== id);
+  if (active.kind === 'page' && section.pages.some((p) => p.id === active.pageId)) {
+    active = { kind: 'inbox' };
+    sel = null;
+    selected.clear();
+    viewParent = null;
+    indexStack = [];
+  }
+  persist();
+  renderAll();
+}
+
+function deletePage(id) {
+  const hit = findPage(id);
+  if (!hit) return;
+  if (!confirm(`Delete the page “${hit.page.name}”?`)) return;
+  mark();
+  hit.section.pages = hit.section.pages.filter((p) => p.id !== id);
+  if (active.kind === 'page' && active.pageId === id) {
+    active = { kind: 'inbox' };
+    sel = null;
+    selected.clear();
+    viewParent = null;
+    indexStack = [];
+  }
+  persist();
+  renderAll();
+}
+
+/* ------------------------------------------------------------------ board */
+
+function boardCenter() {
+  const rect = stage.getBoundingClientRect();
+  return {
+    x: (rect.width / 2 - view.x) / view.z,
+    y: (rect.height / 2 - view.y) / view.z,
+  };
+}
+
+function centerViewOnNote(note) {
+  if (!note) return;
+  const rect = stage.getBoundingClientRect();
+  view.x = rect.width / 2 - (note.x + note.w / 2) * view.z;
+  view.y = rect.height / 2 - (note.y + note.h / 2) * view.z;
+  applyView();
+}
+
+function toBoard(clientX, clientY) {
+  const rect = stage.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left - view.x) / view.z,
+    y: (clientY - rect.top - view.y) / view.z,
+  };
+}
+
+function addNoteAt(x, y) {
+  mark();
+  const note = makeNote('', x - 115, y - 75, 230, 150, newColor, { parentId: viewParent || null });
+  activeNotes().push(note);
+  sel = note.id;
+  selected = new Set([note.id]);
+  persist();
+  renderBoard();
+  renderChrome();
+  openEditor(note.id);
+}
+
+function centerNote() {
+  const p = boardCenter();
+  addNoteAt(p.x, p.y);
+}
+
+/* --------------------------------------------------------------- rich editor */
+
+function openEditor(id) {
+  const note = findActiveNote(id);
+  if (!note || note.class === 'index') return;
+  if (!window.CraftEditor || !window.CraftEditor.mount) {
+    toast('The rich editor did not load.');
+    return;
+  }
+  if (editorDialog.open) editorDialog.close();
+  document.querySelectorAll('.cre-pop').forEach((pop) => pop.remove());
+  editorMount.replaceChildren();
+  editorNoteId = note.id;
+  editorWasNew = !String(note.text || '').trim() && !note.html && !String(note.title || '').trim() && !String(note.info || '').trim();
+  editorTitle.value = String(note.title || '').trim() || (String(note.text || '').trim() || note.html ? contentTitle(note) : '');
+  editorSubcategoryEl.value = note.subcategory || 'General';
+  editorInfoEl.value = note.info || '';
+  editorTagsEl.value = cleanTags(note.tags).join(', ');
+  editorColor = isColor(note.color) ? note.color : 'yellow';
+  renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; });
+  editorCaptureNote.hidden = !note.capture;
+  editorCaptureNote.textContent = note.capture ? `Captured ${note.capture.type}` : '';
+  editorApi = window.CraftEditor.mount(editorMount, {
+    html: note.html ? sanitizeRich(note.html) : textToHtml(note.text),
+    groups: ['style', 'font', 'paragraph', 'insert', 'table', 'history'],
+    height: '',
+    pictureMax: 400000,
+    app: 'Syncraft',
+    scripts: { symbols: [], barcode: [] },
+    ask: (title, text, options) => askName(title, (options && options.input && options.input.value) || '', text || ''),
+    toast: (message) => toast(message),
+  });
+  for (const button of editorApi.bar.querySelectorAll('button')) {
+    if (/Clip art|Barcode/.test(button.textContent)) button.remove();
+  }
+  editorDialog.showModal();
+  editorDialog.scrollTop = 0;
+  requestAnimationFrame(() => {
+    editorApi?.focus();
+    editorDialog.scrollTop = 0;
+  });
+}
+
+function closeEditor() {
+  if (editorDialog.open) editorDialog.close();
+}
+
+function discardNewEditorNote() {
+  if (!editorWasNew) return;
+  const note = findActiveNote(editorNoteId);
+  if (note) {
+    const notes = activeNotes();
+    const at = notes.indexOf(note);
+    if (at >= 0) notes.splice(at, 1);
+    if (sel === note.id) sel = null;
+    selected.delete(note.id);
+    persist();
+    renderAll();
+  }
+  editorWasNew = false;
+}
+
+function saveEditor() {
+  const note = findActiveNote(editorNoteId);
+  if (!note || !editorApi) {
+    closeEditor();
+    return false;
+  }
+  const text = String(editorApi.text() || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
+  const rawHtml = String(editorApi.html() || '');
+  if (rawHtml.length > 700000) {
+    toast('This note is too large to save. Remove a picture or some text.');
+    return false;
+  }
+  const html = sanitizeRich(rawHtml) || textToHtml(text);
+  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || /<(img|table|hr)\b/i.test(html);
+  if (!hasBody && !note.capture) {
+    mark();
+    const notes = activeNotes();
+    const at = notes.indexOf(note);
+    if (at >= 0) notes.splice(at, 1);
+    if (!persist()) {
+      if (at >= 0) notes.splice(at, 0, note);
+      return false;
+    }
+    sel = null;
+    selected.clear();
+    renderAll();
+    editorWasNew = false;
+    closeEditor();
+    toast('Empty note removed.');
+    return true;
+  }
+  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags };
+  mark();
+  note.text = text;
+  note.html = html;
+  note.title = truncateTitle(editorTitle.value) || truncateTitle(contentTitle({ text, html, capture: note.capture, class: note.class }));
+  note.subcategory = truncateTitle(editorSubcategoryEl.value) || 'General';
+  note.info = String(editorInfoEl.value || '').trim().slice(0, 2000);
+  note.tags = cleanTags(editorTagsEl.value);
+  note.color = isColor(editorColor) ? editorColor : note.color;
+  if (!persist()) {
+    note.text = before.text;
+    note.html = before.html;
+    note.title = before.title;
+    note.subcategory = before.subcategory;
+    note.info = before.info;
+    note.tags = before.tags;
+    note.color = before.color;
+    return false;
+  }
+  editorWasNew = false;
+  renderAll();
+  selectNote(note.id);
+  closeEditor();
+  toast('Note saved.');
+  return true;
+}
+
+editorDialog.addEventListener('close', () => {
+  discardNewEditorNote();
+  document.querySelectorAll('.cre-pop').forEach((pop) => pop.remove());
+  if (editorApi) editorApi.destroy();
+  editorApi = null;
+  editorNoteId = null;
+  editorMount.replaceChildren();
+});
+$('editor-save').addEventListener('click', () => { if (saveEditor()) closeEditor(); });
+$('editor-cancel').addEventListener('click', closeEditor);
+$('editor-form').addEventListener('submit', (event) => event.preventDefault());
+
+/* ------------------------------------------------------------------ capture */
+
+function bytesWords(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
+}
+
+function readDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
+function captureTargets() {
+  const out = [];
+  const seen = new Set();
+  const add = (id, label, kind, context = '') => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const clean = truncateTitle(label) || 'Untitled';
+    out.push({ id: String(id), label: clean, kind, context });
+  };
+  for (const n of activeNotes()) {
+    add(n.id, displayTitle(n), n.class === 'index' ? 'Group' : 'Idea', 'On this board');
+  }
+  for (const { page, section, notebook } of allPages()) {
+    add(page.id, page.name, 'Board', `${notebook.name} / ${section.name}`);
+  }
+  for (const b of data.binders) add(b.id, b.name, 'Shelf');
+  for (const nb of data.notebooks) add(nb.id, nb.name, 'Binder');
+  for (const nb of data.notebooks) for (const sec of nb.sections) add(sec.id, sec.name, 'Folder', nb.name);
+  return out;
+}
+
+function renderCaptureChips() {
+  captureTypesEl.innerHTML = CAPTURE_TYPES.map((type) => {
+    const on = captureDraft && captureDraft.type === type;
+    return `<button type="button" class="cap-chip${on ? ' on' : ''}" data-capture-type="${type}" aria-pressed="${on}">${type}</button>`;
+  }).join('');
+}
+
+function renderCapturePreview() {
+  capturePreviewEl.replaceChildren();
+  if (!captureDraft) return;
+  if (captureDraft.image) {
+    const img = document.createElement('img');
+    img.src = captureDraft.image;
+    img.alt = captureDraft.fileName || 'Captured image';
+    capturePreviewEl.append(img);
+  }
+  if (captureDraft.fileName) {
+    const line = document.createElement('div');
+    line.className = 'capture-file';
+    line.textContent = captureDraft.fileName + (captureDraft.size ? ` · ${bytesWords(captureDraft.size)}` : '');
+    capturePreviewEl.append(line);
+  }
+  if (captureDraft.text) {
+    const body = document.createElement('div');
+    body.textContent = captureDraft.text.slice(0, 500) + (captureDraft.text.length > 500 ? '…' : '');
+    capturePreviewEl.append(body);
+  }
+  if (!captureDraft.image && !captureDraft.fileName && !captureDraft.text) {
+    capturePreviewEl.textContent = 'Nothing captured.';
+  }
+}
+
+function renderCaptureResults() {
+  if (!captureDraft) return;
+  const q = captureSearchEl.value.trim().toLowerCase();
+  const list = captureTargets()
+    .filter((t) => !q || `${t.label} ${t.kind} ${t.context}`.toLowerCase().includes(q))
+    .slice(0, 10);
+  let html = '';
+  if (captureDraft.link) {
+    html += `<div class="cap-linked">Linked to <b>${esc(captureDraft.link.label)}</b><button type="button" data-clear-link aria-label="Remove link">×</button></div>`;
+  }
+  if (!list.length) {
+    html += `<p class="cap-none">${q ? 'Nothing matches.' : 'No items yet.'}</p>`;
+  } else {
+    html += list.map((t) => {
+      const on = captureDraft.link && captureDraft.link.id === t.id;
+      return `<button type="button" class="cap-result${on ? ' is-on' : ''}" data-link-id="${esc(t.id)}" aria-pressed="${on}">
+        <span><b>${esc(t.label)}</b>${t.context ? `<small>${esc(t.context)}</small>` : ''}</span><i>${esc(t.kind)}</i>
+      </button>`;
+    }).join('');
+  }
+  captureResultsEl.innerHTML = html;
+}
+
+function openCaptureEditor(note) {
+  if (!note || !note.capture) return;
+  const capture = note.capture;
+  openCaptureDialog(
+    {
+      text: note.text || '',
+      title: note.title || '',
+      image: capture.image || '',
+      fileName: capture.fileName || '',
+      mime: capture.mime || '',
+      type: capture.type,
+      form: capture.form,
+      subcategory: note.subcategory,
+      info: note.info,
+      color: note.color,
+      link: capture.linkId
+        ? { id: capture.linkId, label: capture.linkLabel || 'Linked item', kind: capture.linkKind || '' }
+        : null,
+    },
+    note.id
+  );
+}
+
+function openCaptureDialog(draft, editId = null) {
+  if (!draft) return;
+  const text = String(draft.text || '').trim();
+  const fileName = String(draft.fileName || '');
+  const image = String(draft.image || '');
+  if (!text && !fileName && !image) {
+    toast('Nothing to add.');
+    return;
+  }
+  if (captureDialog.open) captureDialog.close();
+  captureEditId = editId || null;
+  const type = CAPTURE_TYPES.includes(draft.type) ? draft.type : 'Note';
+  captureDraft = {
+    text,
+    title: truncateTitle(draft.title),
+    image,
+    fileName,
+    mime: draft.mime || '',
+    size: draft.size || 0,
+    type,
+    form: FORM_NAMES.includes(draft.form) ? draft.form : CAPTURE_FORM[type] || 'Idea',
+    subcategory: truncateTitle(draft.subcategory) || 'General',
+    info: String(draft.info || '').slice(0, 2000),
+    color: isColor(draft.color) ? draft.color : CAPTURE_COLOR[type] || 'yellow',
+    link: draft.link || null,
+  };
+  captureTitleEl.value = captureDraft.title;
+  captureSubcategoryEl.value = captureDraft.subcategory;
+  captureInfoEl.value = captureDraft.info;
+  renderColorPicker(captureColorsEl, captureDraft.color, (color) => { captureDraft.color = color; });
+  captureHeading.textContent = captureEditId ? 'Edit what it is' : 'Add what you have';
+  captureAddBtn.textContent = captureEditId ? 'Save details' : 'Add it';
+  captureSearchEl.value = '';
+  captureStageEl.value = captureDraft.form;
+  renderCaptureChips();
+  renderCapturePreview();
+  renderCaptureResults();
+  captureDialog.showModal();
+}
+
+function saveCaptureEdit() {
+  const note = findActiveNote(captureEditId);
+  if (!note || !note.capture || !captureDraft) return false;
+  const { type, form, link } = captureDraft;
+  const beforeCapture = { type: note.capture.type, form: note.capture.form, linkId: note.capture.linkId, linkLabel: note.capture.linkLabel, linkKind: note.capture.linkKind };
+  const beforeNote = { title: note.title, subcategory: note.subcategory, info: note.info, color: note.color };
+  mark();
+  note.capture.type = type;
+  note.capture.form = form;
+  note.capture.linkId = link ? link.id : null;
+  note.capture.linkLabel = link ? link.label : '';
+  note.capture.linkKind = link ? link.kind : '';
+  note.title = truncateTitle(captureTitleEl.value.trim());
+  note.subcategory = truncateTitle(captureSubcategoryEl.value) || 'General';
+  note.info = String(captureInfoEl.value || '').trim().slice(0, 2000);
+  note.color = isColor(captureDraft.color) ? captureDraft.color : note.color;
+  if (!persist()) {
+    Object.assign(note.capture, beforeCapture);
+    note.title = beforeNote.title;
+    note.subcategory = beforeNote.subcategory;
+    note.info = beforeNote.info;
+    note.color = beforeNote.color;
+    return false;
+  }
+  renderAll();
+  selectNote(note.id);
+  toast('Capture details saved.');
+  return true;
+}
+
+function baseLinkDetails(text) {
+  const value = String(text || '').trim();
+  const match = value.match(/https?:\/\/[^\s<>"']+/i)
+    || value.match(/\bwww\.[^\s<>"']+/i)
+    || value.match(/\b(?:x\.com|twitter\.com|linkedin\.com|indeed\.com|github\.com|youtube\.com|youtu\.be|reddit\.com)\/[^\s<>"']+/i);
+  if (!match) return null;
+  let raw = match[0].replace(/[),.;!?]+$/, '');
+  if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+  const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  const clean = (value) => String(value || '').replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const before = value.slice(0, match.index).trim().split(/\n+/).map((line) => line.trim()).filter(Boolean).pop() || '';
+  let title = '';
+  let subcategory = 'Web';
+  let color = 'green';
+  let info = url.href;
+
+  if (host === 'x.com' || host === 'twitter.com') {
+    const user = parts[0] && !['i', 'home', 'search', 'explore', 'notifications', 'messages'].includes(parts[0].toLowerCase()) ? parts[0] : '';
+    if (parts[1] === 'status') title = user ? `X post by @${user}` : 'X post';
+    else if (user) title = `X profile @${user}`;
+    else title = 'X';
+    subcategory = 'Social';
+    color = 'blue';
+    info = `X · ${url.href}`;
+  } else if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
+    if (parts[0] === 'in' && parts[1]) title = `LinkedIn profile · ${clean(parts[1])}`;
+    else if (parts[0] === 'jobs' && parts[1] === 'view' && parts[2]) title = `LinkedIn job · ${parts[2]}`;
+    else if (parts[0] === 'jobs' && url.searchParams.get('currentJobId')) title = `LinkedIn job · ${url.searchParams.get('currentJobId')}`;
+    else if (parts[0] === 'jobs' && url.searchParams.get('keywords')) title = `LinkedIn jobs · ${clean(url.searchParams.get('keywords'))}`;
+    else if (parts[0] === 'company' && parts[1]) title = `LinkedIn company · ${clean(parts[1])}`;
+    else if (parts[0] === 'posts' && parts[1]) title = `LinkedIn post · ${clean(parts[1])}`;
+    else title = 'LinkedIn';
+    subcategory = 'Professional';
+    color = 'blue';
+    info = `LinkedIn · ${url.href}`;
+  } else if (host === 'indeed.com' || host.endsWith('.indeed.com')) {
+    const jk = url.searchParams.get('jk') || url.searchParams.get('vjk');
+    const q = url.searchParams.get('q');
+    if (jk) title = `Indeed job · ${jk}`;
+    else if (parts[0] === 'viewjob') title = 'Indeed job';
+    else if (q) title = `Indeed jobs · ${clean(q)}`;
+    else title = 'Indeed';
+    subcategory = 'Jobs';
+    color = 'coral';
+    info = `Indeed · ${url.href}`;
+  } else if (host === 'github.com') {
+    if (parts[0] && parts[1]) title = `GitHub · ${parts[0]}/${parts[1]}`;
+    else if (parts[0]) title = `GitHub · ${parts[0]}`;
+    else title = 'GitHub';
+    subcategory = 'Code';
+    color = 'green';
+    info = `GitHub · ${url.href}`;
+  } else if (host === 'youtube.com' || host === 'youtu.be') {
+    const id = host === 'youtu.be' ? parts[0] : url.searchParams.get('v');
+    const channel = parts[0] && parts[0].startsWith('@') ? parts[0] : '';
+    title = id ? `YouTube video · ${id}` : channel ? `YouTube · ${channel}` : 'YouTube';
+    subcategory = 'Video';
+    color = 'coral';
+    info = `YouTube · ${url.href}`;
+  } else if (host === 'reddit.com' || host.endsWith('.reddit.com')) {
+    if (parts[0] === 'r' && parts[1]) title = `Reddit · r/${parts[1]}`;
+    else title = 'Reddit';
+    subcategory = 'Community';
+    color = 'coral';
+    info = `Reddit · ${url.href}`;
+  } else {
+    title = host;
+    if (parts.length) title += ` · ${clean(parts[parts.length - 1]).slice(0, 60)}`;
+    subcategory = 'Web';
+    color = 'green';
+    info = url.href;
+  }
+
+  if (before) title = before;
+  return {
+    url: url.href,
+    title: truncateTitle(title) || host,
+    subcategory: truncateTitle(subcategory),
+    color,
+    type: 'Link',
+    form: 'Library',
+    info,
+  };
+}
+
+function normalizeLinkRule(raw) {
+  const rule = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: String(rule.id || uid()).slice(0, 80),
+    enabled: rule.enabled !== false,
+    mode: ['contains', 'host', 'regex'].includes(rule.mode) ? rule.mode : 'contains',
+    match: String(rule.match || '').slice(0, 300),
+    title: String(rule.title || '').slice(0, 128),
+    type: CAPTURE_TYPES.includes(rule.type) ? rule.type : '',
+    form: FORM_NAMES.includes(rule.form) ? rule.form : '',
+    subcategory: String(rule.subcategory || '').slice(0, 128),
+    color: isColor(rule.color) ? rule.color : '',
+    info: String(rule.info || '').slice(0, 2000),
+  };
+}
+
+function defaultLinkRules() {
+  return DEFAULT_LINK_RULES.map((rule) => normalizeLinkRule(rule));
+}
+
+function loadLinkRuleConfig() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LINK_RULES_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return { rules: defaultLinkRules(), script: '', seeded: true };
+    const rules = Array.isArray(raw.rules) ? raw.rules.map(normalizeLinkRule) : [];
+    const script = String(raw.script || '').slice(0, 20000);
+    const seeded = raw.seeded === true || rules.length > 0 || script.trim().length > 0;
+    return { rules: seeded ? rules : defaultLinkRules(), script, seeded: true };
+  } catch {
+    return { rules: defaultLinkRules(), script: '', seeded: true };
+  }
+}
+
+function linkRuleMatches(rule, link) {
+  const match = String(rule.match || '').trim();
+  if (!match) return false;
+  if (rule.mode === 'regex') {
+    try { return new RegExp(match, 'i').test(link.url); } catch { return false; }
+  }
+  if (rule.mode === 'host') {
+    const target = match.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].toLowerCase();
+    return link.host === target || link.host.endsWith('.' + target);
+  }
+  return link.url.toLowerCase().includes(match.toLowerCase());
+}
+
+function expandLinkTemplate(template, link) {
+  const values = {
+    url: link.url,
+    host: link.host,
+    path: link.path,
+    query: link.query,
+    last: link.parts[link.parts.length - 1] || '',
+    user: link.parts[0] || '',
+  };
+  return String(template || '').replace(/\{(url|host|path|query|last|user)\}/gi, (_, key) => values[key.toLowerCase()] || '');
+}
+
+function applyLinkRule(rule, link, result) {
+  const next = { ...result };
+  if (rule.title) next.title = expandLinkTemplate(rule.title, link);
+  if (rule.type) next.type = rule.type;
+  if (rule.form) next.form = rule.form;
+  if (rule.subcategory) next.subcategory = expandLinkTemplate(rule.subcategory, link);
+  if (rule.color) next.color = rule.color;
+  if (rule.info) next.info = expandLinkTemplate(rule.info, link);
+  return next;
+}
+
+function applyLinkScript(result, link, rule, config) {
+  const script = String(config.script || '').trim();
+  if (!script) return result;
+  try {
+    const fn = new Function('url', 'host', 'path', 'query', 'result', 'rule', script);
+    const changes = fn(link.url, link.host, link.path, link.query, { ...result }, rule || null);
+    if (!changes || typeof changes !== 'object') return result;
+    return { ...result, ...changes };
+  } catch (error) {
+    return { ...result, scriptError: String(error.message || error) };
+  }
+}
+
+function linkDetails(text, config = linkRuleConfig) {
+  const base = baseLinkDetails(text);
+  if (!base) return null;
+  let url;
+  try { url = new URL(base.url); } catch { return base; }
+  const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  const link = {
+    url: base.url,
+    host: url.hostname.replace(/^www\./i, '').toLowerCase(),
+    path: url.pathname,
+    query: url.search,
+    parts,
+  };
+  let result = { ...base };
+  let matched = null;
+  for (const raw of config.rules || []) {
+    const rule = normalizeLinkRule(raw);
+    if (!rule.enabled || !linkRuleMatches(rule, link)) continue;
+    result = applyLinkRule(rule, link, result);
+    matched = rule;
+    break;
+  }
+  result = applyLinkScript(result, link, matched, config);
+  return {
+    ...result,
+    title: truncateTitle(result.title) || base.title,
+    subcategory: truncateTitle(result.subcategory) || base.subcategory,
+    type: CAPTURE_TYPES.includes(result.type) ? result.type : base.type,
+    form: FORM_NAMES.includes(result.form) ? result.form : base.form,
+    color: isColor(result.color) ? result.color : base.color,
+    info: String(result.info || '').slice(0, 2000),
+    matchedRule: matched ? matched.id : null,
+  };
+}
+
+function normalizeInputPlugin(raw) {
+  const plugin = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: String(plugin.id || uid()).slice(0, 80),
+    enabled: plugin.enabled !== false,
+    name: String(plugin.name || 'Plugin').slice(0, 80),
+    match: ['extension', 'mime', 'clipboard', 'all'].includes(plugin.match) ? plugin.match : 'extension',
+    value: String(plugin.value || '').slice(0, 200),
+    type: CAPTURE_TYPES.includes(plugin.type) ? plugin.type : '',
+    form: FORM_NAMES.includes(plugin.form) ? plugin.form : '',
+    subcategory: String(plugin.subcategory || '').slice(0, 128),
+    color: isColor(plugin.color) ? plugin.color : '',
+    title: String(plugin.title || '').slice(0, 128),
+    info: String(plugin.info || '').slice(0, 2000),
+    script: String(plugin.script || '').slice(0, 20000),
+  };
+}
+
+function defaultInputPlugins() {
+  return DEFAULT_INPUT_PLUGINS.map((plugin) => normalizeInputPlugin(plugin));
+}
+
+function loadInputPlugins() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(INPUT_PLUGINS_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return { plugins: defaultInputPlugins(), seeded: true };
+    const plugins = Array.isArray(raw.plugins) ? raw.plugins.map(normalizeInputPlugin) : [];
+    const seeded = raw.seeded === true || plugins.length > 0;
+    return { plugins: seeded ? plugins : defaultInputPlugins(), seeded: true };
+  } catch {
+    return { plugins: defaultInputPlugins(), seeded: true };
+  }
+}
+
+function inputPluginMatches(plugin, input) {
+  if (plugin.match === 'all') return true;
+  const value = String(plugin.value || '').trim().toLowerCase();
+  if (plugin.match === 'clipboard') {
+    if (input.kind !== 'clipboard') return false;
+    if (!value) return true;
+    if (value === 'html') return !!input.html;
+    if (value === 'image') return !!input.image;
+    return !!input.text;
+  }
+  if (input.kind !== 'file') return false;
+  if (plugin.match === 'extension') {
+    const name = String(input.name || '').toLowerCase();
+    return value.split(',').map((part) => part.trim().replace(/^\./, '')).filter(Boolean)
+      .some((ext) => name.endsWith('.' + ext));
+  }
+  if (plugin.match === 'mime') {
+    const mime = String(input.mime || '').toLowerCase();
+    return value.split(',').map((part) => part.trim()).filter(Boolean)
+      .some((type) => mime === type || mime.startsWith(type));
+  }
+  return false;
+}
+
+function pluginBase(input) {
+  const isImage = !!input.image;
+  const isFile = input.kind === 'file';
+  const name = String(input.name || '').trim();
+  const baseName = name.replace(/\.[^.]+$/, '') || (isFile ? 'File' : 'Clipboard');
+  return {
+    title: isFile ? baseName : (firstLine(input.text) || 'Clipboard'),
+    type: isImage ? 'Image' : isFile ? 'Document' : 'Note',
+    form: isImage ? 'Sketch' : isFile ? 'Collection' : 'Idea',
+    subcategory: isFile ? 'File' : 'Clipboard',
+    color: isImage ? 'pink' : isFile ? 'blue' : 'yellow',
+    info: isFile ? [input.mime, input.size ? bytesWords(input.size) : ''].filter(Boolean).join(' · ') : '',
+    text: String(input.text || ''),
+    html: String(input.html || ''),
+    image: String(input.image || ''),
+    plain: htmlText(input.html || input.text),
+  };
+}
+
+function expandPluginTemplate(template, input) {
+  const name = String(input.name || '');
+  const base = name.replace(/\.[^.]+$/, '');
+  const ext = name.includes('.') ? name.split('.').pop() : '';
+  const values = {
+    name,
+    base,
+    ext,
+    mime: input.mime || '',
+    size: input.size ? bytesWords(input.size) : '',
+    kind: input.kind || '',
+  };
+  return String(template || '').replace(/\{(name|base|ext|mime|size|kind)\}/gi, (_, key) => values[key.toLowerCase()] || '');
+}
+
+function applyInputPlugin(plugin, input, result) {
+  const next = { ...result };
+  if (plugin.title) next.title = expandPluginTemplate(plugin.title, input);
+  if (plugin.type) next.type = plugin.type;
+  if (plugin.form) next.form = plugin.form;
+  if (plugin.subcategory) next.subcategory = expandPluginTemplate(plugin.subcategory, input);
+  if (plugin.color) next.color = plugin.color;
+  if (plugin.info) next.info = expandPluginTemplate(plugin.info, input);
+  return next;
+}
+
+function applyInputPluginScript(result, input, plugin) {
+  const script = String(plugin.script || '').trim();
+  if (!script) return result;
+  let json = null;
+  if (input.text && (/json/i.test(input.mime || '') || /\.json$/i.test(input.name || ''))) {
+    try { json = JSON.parse(input.text); } catch { json = null; }
+  }
+  try {
+    const fn = new Function('name', 'mime', 'size', 'kind', 'text', 'html', 'image', 'plain', 'result', 'json', script);
+    const changes = fn(input.name || '', input.mime || '', input.size || 0, input.kind || '', input.text || '', input.html || '', input.image || '', result.plain || '', { ...result }, json);
+    if (!changes || typeof changes !== 'object') return result;
+    return { ...result, ...changes };
+  } catch (error) {
+    return { ...result, scriptError: String(error.message || error) };
+  }
+}
+
+function runInputPlugins(input, config = inputPluginConfig) {
+  const base = pluginBase(input);
+  let result = { ...base };
+  let matched = null;
+  for (const raw of config.plugins || []) {
+    const plugin = normalizeInputPlugin(raw);
+    if (!plugin.enabled || !inputPluginMatches(plugin, input)) continue;
+    result = applyInputPlugin(plugin, input, result);
+    result = applyInputPluginScript(result, input, plugin);
+    matched = plugin;
+    break;
+  }
+  const text = String(result.text || '').trim() || htmlText(result.html);
+  return {
+    ...result,
+    title: truncateTitle(result.title) || base.title,
+    type: CAPTURE_TYPES.includes(result.type) ? result.type : base.type,
+    form: FORM_NAMES.includes(result.form) ? result.form : base.form,
+    subcategory: truncateTitle(result.subcategory) || base.subcategory,
+    color: isColor(result.color) ? result.color : base.color,
+    info: String(result.info || '').slice(0, 2000),
+    text: text.slice(0, 2000),
+    html: String(result.html || '').slice(0, 300000),
+    image: String(result.image || ''),
+    matchedPlugin: matched ? matched.id : null,
+    scriptError: result.scriptError || '',
+  };
+}
+
+function ruleOptions(items, value, blank) {
+  return `<option value="">${esc(blank)}</option>` + items.map((item) => {
+    const key = typeof item === 'string' ? item : item[0];
+    const label = typeof item === 'string' ? item.charAt(0).toUpperCase() + item.slice(1) : item[1];
+    return `<option value="${esc(key)}"${key === value ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+}
+
+function renderLinkRuleRows() {
+  if (!linkRuleListEl || !linkRulesDraft) return;
+  if (!linkRulesDraft.rules.length) {
+    linkRuleListEl.innerHTML = '<p class="empty-hint">No rules yet. Add one, or use the script below.</p>';
+    return;
+  }
+  linkRuleListEl.innerHTML = linkRulesDraft.rules.map((rule, index) => `
+    <section class="rule-card" data-rule-id="${esc(rule.id)}">
+      <div class="rule-head">
+        <label class="rule-on"><input type="checkbox" data-rule-field="enabled"${rule.enabled ? ' checked' : ''} /> Rule ${index + 1}</label>
+        <span class="rule-actions">
+          <button type="button" class="rule-icon" data-rule-action="up" title="Move up" aria-label="Move rule up"${index === 0 ? ' disabled' : ''}>↑</button>
+          <button type="button" class="rule-icon" data-rule-action="down" title="Move down" aria-label="Move rule down"${index === linkRulesDraft.rules.length - 1 ? ' disabled' : ''}>↓</button>
+          <button type="button" class="rule-icon danger" data-rule-action="delete" title="Delete rule" aria-label="Delete rule">×</button>
+        </span>
+      </div>
+      <div class="rule-match">
+        <select data-rule-field="mode" aria-label="Match type">
+          <option value="contains"${rule.mode === 'contains' ? ' selected' : ''}>URL contains</option>
+          <option value="host"${rule.mode === 'host' ? ' selected' : ''}>Host is</option>
+          <option value="regex"${rule.mode === 'regex' ? ' selected' : ''}>Regex</option>
+        </select>
+        <input data-rule-field="match" value="${esc(rule.match)}" placeholder="x.com, linkedin.com/jobs, example.*" maxlength="300" />
+      </div>
+      <div class="rule-fields">
+        <label>Title template<input data-rule-field="title" value="${esc(rule.title)}" placeholder="{host} · {last}" maxlength="128" /></label>
+        <label>Type<select data-rule-field="type">${ruleOptions(CAPTURE_TYPES, rule.type, 'Keep type')}</select></label>
+        <label>Form<select data-rule-field="form">${ruleOptions(FORM_NAMES, rule.form, 'Keep form')}</select></label>
+        <label>Sub category<input data-rule-field="subcategory" value="${esc(rule.subcategory)}" placeholder="Keep sub category" maxlength="128" /></label>
+        <label>Colour<select data-rule-field="color">${ruleOptions(COLORS, rule.color, 'Keep colour')}</select></label>
+        <label>Information<input data-rule-field="info" value="${esc(rule.info)}" placeholder="Keep information" maxlength="2000" /></label>
+      </div>
+    </section>`).join('');
+}
+
+function openLinkRules() {
+  if (!linkRulesDialog) return;
+  linkRulesDraft = {
+    rules: linkRuleConfig.rules.map((rule) => normalizeLinkRule({ ...rule })),
+    script: linkRuleConfig.script || '',
+  };
+  linkRulesScriptEl.value = linkRulesDraft.script;
+  linkRuleTestEl.value = '';
+  linkRulesPreviewEl.hidden = true;
+  renderLinkRuleRows();
+  if (!linkRulesDialog.open) linkRulesDialog.showModal();
+}
+
+function saveLinkRules() {
+  const script = linkRulesScriptEl.value.slice(0, 20000);
+  try {
+    new Function('url', 'host', 'path', 'query', 'result', 'rule', script);
+  } catch (error) {
+    toast('Script error: ' + (error.message || error));
+    return;
+  }
+  linkRuleConfig = {
+    rules: linkRulesDraft.rules.map((rule) => normalizeLinkRule(rule)),
+    script,
+    seeded: true,
+  };
+  try {
+    localStorage.setItem(LINK_RULES_KEY, JSON.stringify(linkRuleConfig));
+  } catch {
+    toast('Could not save the link rules in this browser.');
+    return;
+  }
+  linkRulesDialog.close();
+  toast('Link rules saved.');
+}
+
+function testLinkRules() {
+  const value = linkRuleTestEl.value.trim();
+  if (!value) {
+    toast('Paste a link to test.');
+    return;
+  }
+  if (!linkRulesDraft) return;
+  const result = linkDetails(value, { rules: linkRulesDraft.rules, script: linkRulesScriptEl.value });
+  linkRulesPreviewEl.hidden = false;
+  if (!result) {
+    linkRulesPreviewEl.innerHTML = '<p class="rules-error">No web link found in that text.</p>';
+    return;
+  }
+  const matched = linkRulesDraft.rules.find((rule) => rule.id === result.matchedRule);
+  linkRulesPreviewEl.innerHTML = `
+    <div class="rules-result-head"><b>${esc(result.title)}</b><span>${matched ? 'Rule ' + (linkRulesDraft.rules.indexOf(matched) + 1) : 'Built-in handling'}</span></div>
+    <div class="rules-result-grid">
+      <span>Type</span><b>${esc(result.type)}</b>
+      <span>Form</span><b>${esc(result.form)}</b>
+      <span>Sub category</span><b>${esc(result.subcategory)}</b>
+      <span>Colour</span><b>${esc(result.color)}</b>
+      <span>Information</span><b>${esc(result.info)}</b>
+    </div>
+    ${result.scriptError ? `<p class="rules-error">Script: ${esc(result.scriptError)}</p>` : ''}`;
+}
+
+function updateLinkRuleField(event) {
+  const field = event.target.dataset.ruleField;
+  const card = event.target.closest('[data-rule-id]');
+  const rule = card && linkRulesDraft?.rules.find((item) => item.id === card.dataset.ruleId);
+  if (!field || !rule) return;
+  rule[field] = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+}
+
+linkRuleListEl?.addEventListener('input', updateLinkRuleField);
+linkRuleListEl?.addEventListener('change', updateLinkRuleField);
+
+linkRuleListEl?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-rule-action]');
+  const card = event.target.closest('[data-rule-id]');
+  if (!button || !card || !linkRulesDraft) return;
+  const index = linkRulesDraft.rules.findIndex((rule) => rule.id === card.dataset.ruleId);
+  if (index < 0) return;
+  const action = button.dataset.ruleAction;
+  if (action === 'delete') linkRulesDraft.rules.splice(index, 1);
+  else if (action === 'up' && index > 0) [linkRulesDraft.rules[index - 1], linkRulesDraft.rules[index]] = [linkRulesDraft.rules[index], linkRulesDraft.rules[index - 1]];
+  else if (action === 'down' && index < linkRulesDraft.rules.length - 1) [linkRulesDraft.rules[index + 1], linkRulesDraft.rules[index]] = [linkRulesDraft.rules[index], linkRulesDraft.rules[index + 1]];
+  else return;
+  renderLinkRuleRows();
+});
+
+$('link-rule-add')?.addEventListener('click', () => {
+  if (!linkRulesDraft) return;
+  linkRulesDraft.rules.push(normalizeLinkRule({ enabled: true, mode: 'contains', match: '' }));
+  renderLinkRuleRows();
+});
+$('link-rule-test-btn')?.addEventListener('click', testLinkRules);
+$('link-rules-save')?.addEventListener('click', saveLinkRules);
+$('link-rules-close')?.addEventListener('click', () => linkRulesDialog.close());
+$('capture-link-rules')?.addEventListener('click', openLinkRules);
+$('link-rules-form')?.addEventListener('submit', (event) => {
+  if (event.submitter && event.submitter.value === 'cancel') return;
+  event.preventDefault();
+  saveLinkRules();
+});
+
+function renderInputPluginRows() {
+  if (!inputPluginListEl || !inputPluginsDraft) return;
+  if (!inputPluginsDraft.plugins.length) {
+    inputPluginListEl.innerHTML = '<p class="empty-hint">No plugins yet. Add one for a file type or clipboard input.</p>';
+    return;
+  }
+  inputPluginListEl.innerHTML = inputPluginsDraft.plugins.map((plugin, index) => `
+    <section class="rule-card plugin-card" data-plugin-id="${esc(plugin.id)}">
+      <div class="rule-head">
+        <label class="rule-on"><input type="checkbox" data-plugin-field="enabled"${plugin.enabled ? ' checked' : ''} /> Plugin ${index + 1}</label>
+        <span class="rule-actions">
+          <button type="button" class="rule-icon" data-plugin-action="up" title="Move up" aria-label="Move plugin up"${index === 0 ? ' disabled' : ''}>↑</button>
+          <button type="button" class="rule-icon" data-plugin-action="down" title="Move down" aria-label="Move plugin down"${index === inputPluginsDraft.plugins.length - 1 ? ' disabled' : ''}>↓</button>
+          <button type="button" class="rule-icon danger" data-plugin-action="delete" title="Delete plugin" aria-label="Delete plugin">×</button>
+        </span>
+      </div>
+      <div class="rule-match plugin-match">
+        <input data-plugin-field="name" value="${esc(plugin.name)}" placeholder="Plugin name" maxlength="80" />
+        <select data-plugin-field="match" aria-label="Match type">
+          <option value="extension"${plugin.match === 'extension' ? ' selected' : ''}>File extension</option>
+          <option value="mime"${plugin.match === 'mime' ? ' selected' : ''}>File type</option>
+          <option value="clipboard"${plugin.match === 'clipboard' ? ' selected' : ''}>Clipboard</option>
+          <option value="all"${plugin.match === 'all' ? ' selected' : ''}>Any input</option>
+        </select>
+        <input data-plugin-field="value" value="${esc(plugin.value)}" placeholder="md,markdown / image/ / text" maxlength="200" />
+      </div>
+      <div class="rule-fields">
+        <label>Title template<input data-plugin-field="title" value="${esc(plugin.title)}" placeholder="Keep the file name" maxlength="128" /></label>
+        <label>Type<select data-plugin-field="type">${ruleOptions(CAPTURE_TYPES, plugin.type, 'Keep type')}</select></label>
+        <label>Form<select data-plugin-field="form">${ruleOptions(FORM_NAMES, plugin.form, 'Keep form')}</select></label>
+        <label>Sub category<input data-plugin-field="subcategory" value="${esc(plugin.subcategory)}" placeholder="Keep sub category" maxlength="128" /></label>
+        <label>Colour<select data-plugin-field="color">${ruleOptions(COLORS, plugin.color, 'Keep colour')}</select></label>
+        <label>Information<input data-plugin-field="info" value="${esc(plugin.info)}" placeholder="Keep information" maxlength="2000" /></label>
+      </div>
+      <label class="plugin-script">Script<textarea data-plugin-field="script" rows="4" spellcheck="false">${esc(plugin.script)}</textarea></label>
+    </section>`).join('');
+}
+
+function openInputPlugins() {
+  if (!inputPluginsDialog) return;
+  inputPluginsDraft = {
+    plugins: inputPluginConfig.plugins.map((plugin) => normalizeInputPlugin({ ...plugin })),
+  };
+  inputPluginTestNameEl.value = '';
+  inputPluginTestTextEl.value = '';
+  inputPluginsPreviewEl.hidden = true;
+  renderInputPluginRows();
+  if (!inputPluginsDialog.open) inputPluginsDialog.showModal();
+}
+
+function saveInputPlugins() {
+  for (const plugin of inputPluginsDraft.plugins) {
+    try {
+      new Function('name', 'mime', 'size', 'kind', 'text', 'html', 'image', 'plain', 'result', 'json', plugin.script || '');
+    } catch (error) {
+      toast(`Script error in ${plugin.name || 'a plugin'}: ${error.message || error}`);
+      return;
+    }
+  }
+  inputPluginConfig = {
+    plugins: inputPluginsDraft.plugins.map((plugin) => normalizeInputPlugin(plugin)),
+    seeded: true,
+  };
+  try {
+    localStorage.setItem(INPUT_PLUGINS_KEY, JSON.stringify(inputPluginConfig));
+  } catch {
+    toast('Could not save the input plugins in this browser.');
+    return;
+  }
+  inputPluginsDialog.close();
+  toast('Input plugins saved.');
+}
+
+function testInputPlugins() {
+  const name = inputPluginTestNameEl.value.trim();
+  const text = inputPluginTestTextEl.value;
+  if (!name && !text.trim()) {
+    toast('Add a file name or some text to test.');
+    return;
+  }
+  if (!inputPluginsDraft) return;
+  const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+  const mime = ext === 'md' || ext === 'markdown' ? 'text/markdown'
+    : ext === 'json' ? 'application/json'
+      : ext === 'html' || ext === 'htm' ? 'text/html'
+        : ext === 'csv' ? 'text/csv'
+          : ext === 'pdf' ? 'application/pdf'
+            : ext === 'png' ? 'image/png'
+              : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+                : '';
+  const result = runInputPlugins({
+    kind: name ? 'file' : 'clipboard',
+    name,
+    mime,
+    size: text.length,
+    text,
+    html: '',
+    image: '',
+  }, { plugins: inputPluginsDraft.plugins });
+  const matched = inputPluginsDraft.plugins.find((plugin) => plugin.id === result.matchedPlugin);
+  inputPluginsPreviewEl.hidden = false;
+  inputPluginsPreviewEl.innerHTML = `
+    <div class="rules-result-head"><b>${esc(result.title)}</b><span>${matched ? esc(matched.name) : 'No plugin matched'}</span></div>
+    <div class="rules-result-grid">
+      <span>Type</span><b>${esc(result.type)}</b>
+      <span>Form</span><b>${esc(result.form)}</b>
+      <span>Sub category</span><b>${esc(result.subcategory)}</b>
+      <span>Colour</span><b>${esc(result.color)}</b>
+      <span>Information</span><b>${esc(result.info)}</b>
+      <span>Text</span><b>${esc(result.text.slice(0, 160))}</b>
+    </div>
+    ${result.scriptError ? `<p class="rules-error">Script: ${esc(result.scriptError)}</p>` : ''}`;
+}
+
+function updateInputPluginField(event) {
+  const field = event.target.dataset.pluginField;
+  const card = event.target.closest('[data-plugin-id]');
+  const plugin = card && inputPluginsDraft?.plugins.find((item) => item.id === card.dataset.pluginId);
+  if (!field || !plugin) return;
+  plugin[field] = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+}
+
+inputPluginListEl?.addEventListener('input', updateInputPluginField);
+inputPluginListEl?.addEventListener('change', updateInputPluginField);
+
+inputPluginListEl?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-plugin-action]');
+  const card = event.target.closest('[data-plugin-id]');
+  if (!button || !card || !inputPluginsDraft) return;
+  const index = inputPluginsDraft.plugins.findIndex((plugin) => plugin.id === card.dataset.pluginId);
+  if (index < 0) return;
+  const action = button.dataset.pluginAction;
+  if (action === 'delete') inputPluginsDraft.plugins.splice(index, 1);
+  else if (action === 'up' && index > 0) [inputPluginsDraft.plugins[index - 1], inputPluginsDraft.plugins[index]] = [inputPluginsDraft.plugins[index], inputPluginsDraft.plugins[index - 1]];
+  else if (action === 'down' && index < inputPluginsDraft.plugins.length - 1) [inputPluginsDraft.plugins[index + 1], inputPluginsDraft.plugins[index]] = [inputPluginsDraft.plugins[index], inputPluginsDraft.plugins[index + 1]];
+  else return;
+  renderInputPluginRows();
+});
+
+$('plugin-add')?.addEventListener('click', () => {
+  if (!inputPluginsDraft) return;
+  inputPluginsDraft.plugins.push(normalizeInputPlugin({ enabled: true, name: 'New plugin', match: 'extension', value: '', type: 'Note', form: 'Idea', color: 'yellow' }));
+  renderInputPluginRows();
+});
+$('plugin-test-btn')?.addEventListener('click', testInputPlugins);
+$('input-plugins-save')?.addEventListener('click', saveInputPlugins);
+$('input-plugins-close')?.addEventListener('click', () => inputPluginsDialog.close());
+$('capture-input-plugins')?.addEventListener('click', openInputPlugins);
+$('input-plugins-form')?.addEventListener('submit', (event) => {
+  if (event.submitter && event.submitter.value === 'cancel') return;
+  event.preventDefault();
+  saveInputPlugins();
+});
+
+function handleCaptureText(text, html = '') {
+  const value = String(text || '').trim();
+  if (!value && !html) {
+    toast('The clipboard is empty.');
+    return;
+  }
+  const link = linkDetails(value);
+  if (link) {
+    openCaptureDialog({
+      text: link.url,
+      title: link.title,
+      type: 'Link',
+      form: 'Library',
+      subcategory: link.subcategory,
+      info: link.info,
+      color: link.color,
+    });
+    return;
+  }
+  const result = runInputPlugins({
+    kind: 'clipboard',
+    name: 'Clipboard',
+    mime: html ? 'text/html' : 'text/plain',
+    size: value.length,
+    text: value,
+    html,
+    image: '',
+  });
+  openCaptureDialog({
+    text: result.text,
+    title: result.title,
+    type: result.type,
+    form: result.form,
+    subcategory: result.subcategory,
+    info: result.info,
+    color: result.color,
+  });
+}
+
+async function handleCaptureFile(file) {
+  if (!file) return;
+  const isImage = String(file.type).startsWith('image/');
+  let image = '';
+  let text = '';
+  if (isImage && file.size <= 1300000) image = await readDataUrl(file);
+  const textLike = String(file.type).startsWith('text/') || /\.(txt|md|markdown|csv|json|log|html?|xml|ya?ml)$/i.test(file.name);
+  if (!isImage && textLike && file.size <= 200000) {
+    try { text = await file.text(); } catch { text = ''; }
+  }
+  const result = runInputPlugins({
+    kind: 'file',
+    name: file.name,
+    mime: file.type,
+    size: file.size,
+    text,
+    html: '',
+    image,
+  });
+  openCaptureDialog({
+    image: result.image || image,
+    text: result.text,
+    fileName: file.name,
+    mime: file.type,
+    size: file.size,
+    title: result.title,
+    type: result.type,
+    form: result.form,
+    subcategory: result.subcategory,
+    info: result.info,
+    color: result.color,
+  });
+  if (isImage && !image) toast('This image is too large to store in the browser. Only its name is kept.');
+  else if (!isImage && textLike && !text) toast('This file is too large to read. Only its name is kept.');
+}
+
+async function captureFromClipboard() {
+  if (!navigator.clipboard || !navigator.clipboard.read) {
+    toast('Press Ctrl+V on the board to paste.');
+    return;
+  }
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const imageType = item.types.find((type) => type.startsWith('image/'));
+      if (imageType) {
+        const blob = await item.getType(imageType);
+        await handleCaptureFile(new File([blob], 'Clipboard image', { type: imageType }));
+        return;
+      }
+      const htmlType = item.types.find((type) => type === 'text/html');
+      const textType = item.types.find((type) => type === 'text/plain');
+      if (htmlType || textType) {
+        const html = htmlType ? await (await item.getType(htmlType)).text() : '';
+        const text = textType ? await (await item.getType(textType)).text() : '';
+        handleCaptureText(text, html);
+        return;
+      }
+    }
+    toast('The clipboard is empty.');
+  } catch {
+    toast('Press Ctrl+V on the board to paste.');
+  }
+}
+
+function commitCapture() {
+  if (!captureDraft) return false;
+  if (captureEditId) return saveCaptureEdit();
+  const { type, form, link } = captureDraft;
+  const title = truncateTitle(captureTitleEl.value.trim());
+  const subcategory = truncateTitle(captureSubcategoryEl.value) || 'General';
+  const info = String(captureInfoEl.value || '').trim().slice(0, 2000);
+  const previousSel = sel;
+  const previousSelected = new Set(selected);
+  const body = captureDraft.text
+    ? (captureDraft.fileName ? `${captureDraft.fileName}\n${captureDraft.text}` : captureDraft.text)
+    : (captureDraft.fileName || (type === 'Image' ? 'Image' : ''));
+  const p = boardCenter();
+  const n = activeNotes().length;
+  mark();
+  const note = makeNote(
+    body.slice(0, 2000),
+    p.x - 120 + (n % 4) * 40,
+    p.y - 80 + (n % 3) * 30,
+    type === 'Image' ? 250 : 240,
+    type === 'Image' ? 220 : 195,
+    isColor(captureDraft.color) ? captureDraft.color : CAPTURE_COLOR[type] || 'yellow',
+    {
+      parentId: viewParent || null,
+      title,
+      subcategory,
+      info,
+      capture: {
+        type,
+        form,
+        linkId: link ? link.id : null,
+        linkLabel: link ? link.label : '',
+        linkKind: link ? link.kind : '',
+        fileName: captureDraft.fileName,
+        mime: captureDraft.mime,
+        image: captureDraft.image,
+      },
+    }
+  );
+  activeNotes().push(note);
+  sectionView = null;
+  sel = note.id;
+  selected = new Set([note.id]);
+  if (!persist()) {
+    const at = activeNotes().indexOf(note);
+    if (at >= 0) activeNotes().splice(at, 1);
+    sel = previousSel;
+    selected = previousSelected;
+    renderAll();
+    return false;
+  }
+  renderAll();
+  selectNote(note.id);
+  centerViewOnNote(note);
+  toast(`Added ${type.toLowerCase()} as ${form}.`);
+  return true;
+}
+
+async function wrapSelected() {
+  const notes = [...selected]
+    .map(findActiveNote)
+    .filter((n) => n && n.class === 'note' && (n.parentId || null) === (viewParent || null));
+  if (notes.length < 2) {
+    toast('Select two or more notes with Shift or Ctrl, then wrap them.');
+    return;
+  }
+  const title = await askName('Name this group', '', 'The ideas stay. The group holds them.');
+  if (title == null) return;
+  mark();
+  const flights = notes
+    .map((n) => {
+      const el = canvas.querySelector(`.note[data-id="${CSS.escape(n.id)}"]`);
+      return el ? { rect: el.getBoundingClientRect(), bg: getComputedStyle(el).backgroundColor } : null;
+    })
+    .filter(Boolean);
+  const minX = Math.min(...notes.map((n) => n.x));
+  const minY = Math.min(...notes.map((n) => n.y));
+  const maxX = Math.max(...notes.map((n) => n.x + n.w));
+  const maxY = Math.max(...notes.map((n) => n.y + n.h));
+  const index = makeIndex(
+    title,
+    minX + (maxX - minX) / 2 - 130,
+    minY + (maxY - minY) / 2 - 85,
+    viewParent || null,
+    'yellow'
+  );
+  activeNotes().push(index);
+  for (const note of notes) note.parentId = index.id;
+  sel = index.id;
+  selected = new Set([index.id]);
+  persist();
+  renderAll();
+  flyInto(index.id, flights);
+  toast(`Wrapped ${notes.length} ideas into a group. Double-click it to open.`);
+}
+
+function flyInto(indexId, flights) {
+  if (!flights.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const target = canvas.querySelector(`.note[data-id="${CSS.escape(indexId)}"]`);
+  if (!target) return;
+  const to = target.getBoundingClientRect();
+  for (const flight of flights) {
+    const ghost = document.createElement('div');
+    ghost.className = 'fly-ghost';
+    ghost.style.left = flight.rect.left + 'px';
+    ghost.style.top = flight.rect.top + 'px';
+    ghost.style.width = flight.rect.width + 'px';
+    ghost.style.height = flight.rect.height + 'px';
+    ghost.style.background = flight.bg;
+    document.body.append(ghost);
+    const dx = to.left + to.width / 2 - (flight.rect.left + flight.rect.width / 2);
+    const dy = to.top + to.height / 2 - (flight.rect.top + flight.rect.height / 2);
+    requestAnimationFrame(() => {
+      ghost.style.transform = `translate(${dx}px, ${dy}px) scale(0.18)`;
+      ghost.style.opacity = '0';
+    });
+    setTimeout(() => ghost.remove(), 560);
+  }
+}
+
+function openGroupEditor(id) {
+  const note = findActiveNote(id);
+  if (!note || note.class !== 'index') return;
+  if (groupDialog.open) groupDialog.close();
+  groupEditId = id;
+  groupColor = isColor(note.color) ? note.color : 'yellow';
+  groupTitleEl.value = String(note.title || '').trim() || displayTitle(note);
+  groupSubEl.value = note.subcategory || 'General';
+  groupInfoEl.value = note.info || '';
+  renderColorPicker(groupColorsEl, groupColor, (color) => { groupColor = color; });
+  groupDialog.showModal();
+  setTimeout(() => groupTitleEl.focus(), 0);
+}
+
+function saveGroupEditor() {
+  const note = findActiveNote(groupEditId);
+  if (!note || note.class !== 'index') {
+    groupDialog.close();
+    return;
+  }
+  const title = truncateTitle(groupTitleEl.value.trim());
+  const sub = truncateTitle(groupSubEl.value.trim()) || 'General';
+  const info = String(groupInfoEl.value || '').trim().slice(0, 2000);
+  if (title === note.title && sub === note.subcategory && info === note.info && groupColor === note.color) {
+    groupDialog.close();
+    return;
+  }
+  mark();
+  note.title = title;
+  note.subcategory = sub;
+  note.info = info;
+  note.color = groupColor;
+  persist();
+  groupDialog.close();
+  renderAll();
+  toast('Group updated.');
+}
+
+function editTreeItem(id) {
+  const item = findActiveNote(id);
+  if (!item) return;
+  if (item.class === 'index') openGroupEditor(id);
+  else openEditor(id);
+}
+
+function copyTreeItem(id) {
+  const item = findActiveNote(id);
+  if (!item) return;
+  selectNote(id);
+  copySelected();
+}
+
+function openTreeMenu(x, y, id) {
+  const item = findActiveNote(id);
+  if (!item) return;
+  if (!groupMenuEl.hidden) closeGroupMenu();
+  treeMenuId = id;
+  const isGroup = item.class === 'index';
+  const edit = treeMenuEl.querySelector('[data-tree-act="edit"]');
+  const copy = treeMenuEl.querySelector('[data-tree-act="copy"]');
+  const open = treeMenuEl.querySelector('[data-tree-act="open"]');
+  if (edit) edit.textContent = isGroup ? 'Edit group' : 'Edit idea';
+  if (copy) copy.textContent = isGroup ? 'Copy group' : 'Copy idea';
+  if (open) open.hidden = !isGroup;
+  treeMenuEl.hidden = false;
+  const left = Math.max(8, Math.min(x, window.innerWidth - treeMenuEl.offsetWidth - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - treeMenuEl.offsetHeight - 8));
+  treeMenuEl.style.left = left + 'px';
+  treeMenuEl.style.top = top + 'px';
+}
+
+function closeTreeMenu() {
+  treeMenuEl.hidden = true;
+  treeMenuId = null;
+}
+
+function openGroupMenu(x, y, id) {
+  if (!appMenuEl.hidden) closeAppMenu();
+  if (!treeMenuEl.hidden) closeTreeMenu();
+  groupMenuId = id;
+  groupMenuEl.hidden = false;
+  const left = Math.max(8, Math.min(x, window.innerWidth - groupMenuEl.offsetWidth - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - groupMenuEl.offsetHeight - 8));
+  groupMenuEl.style.left = left + 'px';
+  groupMenuEl.style.top = top + 'px';
+}
+
+function closeGroupMenu() {
+  groupMenuEl.hidden = true;
+  groupMenuId = null;
+}
+
+function openIndex(id) {
+  const item = findActiveNote(id);
+  if (!item || item.class !== 'index') return;
+  const chain = [];
+  const seen = new Set([id]);
+  let parent = item.parentId || null;
+  while (parent && !seen.has(parent)) {
+    chain.unshift(parent);
+    seen.add(parent);
+    const holder = findActiveNote(parent);
+    parent = holder ? holder.parentId || null : null;
+  }
+  chain.push(id);
+  indexStack = chain;
+  viewParent = id;
+  sel = null;
+  selected.clear();
+  renderAll();
+  fitSoon();
+}
+
+function back() {
+  if (!indexStack.length) return;
+  indexStack.pop();
+  viewParent = indexStack.length ? indexStack[indexStack.length - 1] : null;
+  sel = null;
+  selected.clear();
+  renderAll();
+  fitSoon();
+}
+
+async function renameSelectedIdea() {
+  if (selected.size !== 1) {
+    toast('Select one idea to name.');
+    return;
+  }
+  const item = findActiveNote(sel);
+  if (!item) return;
+  const isGroup = item.class === 'index';
+  const title = await askName(
+    isGroup ? 'Name this group' : 'Name this idea',
+    displayTitle(item),
+    isGroup ? 'The group keeps the ideas inside it.' : 'The text stays. The name is the handle.'
+  );
+  if (title == null || title === item.title) return;
+  mark();
+  item.title = truncateTitle(title);
+  persist();
+  renderAll();
+}
+
+function setRest(item, at) {
+  mark();
+  item.restedAt = at;
+  persist();
+}
+
+function restSelected() {
+  if (selected.size !== 1) {
+    toast('Select one idea to rest.');
+    return;
+  }
+  const item = findActiveNote(sel);
+  if (!item) return;
+  setRest(item, Date.now());
+  sel = null;
+  selected.clear();
+  renderAll();
+  toast('Paused. Find it under Resting.');
+}
+
+function resumeRest(id) {
+  const item = findActiveNote(id);
+  if (!item) return;
+  setRest(item, null);
+  const chain = [];
+  let parent = item.parentId || null;
+  let guard = 0;
+  while (parent && guard++ < 50) {
+    chain.unshift(parent);
+    const holder = findActiveNote(parent);
+    parent = holder ? holder.parentId || null : null;
+  }
+  indexStack = chain;
+  viewParent = chain.length ? chain[chain.length - 1] : null;
+  renderAll();
+  selectNote(id);
+  fitSoon();
+  toast('Back on the board.');
+}
+
+function deleteSelected() {
+  if (!selected.size) return;
+  const notes = activeNotes();
+  const ids = new Set([...selected].filter((id) => notes.some((n) => n.id === id)));
+  if (!ids.size) return;
+  mark();
+  for (const note of notes) {
+    if (!ids.has(note.id) && note.parentId && ids.has(note.parentId)) {
+      const holder = notes.find((n) => n.id === note.parentId);
+      note.parentId = holder && holder.parentId ? holder.parentId : null;
+    }
+  }
+  for (let i = notes.length - 1; i >= 0; i--) if (ids.has(notes[i].id)) notes.splice(i, 1);
+  sel = null;
+  selected.clear();
+  persist();
+  renderAll();
+}
+
+function selectedTree() {
+  const out = [];
+  const seen = new Set();
+  const add = (id) => {
+    if (seen.has(id)) return;
+    const note = findActiveNote(id);
+    if (!note) return;
+    seen.add(id);
+    out.push(note);
+    if (note.class === 'index') {
+      for (const child of activeNotes()) if (child.parentId === note.id) add(child.id);
+    }
+  };
+  for (const id of selected) add(id);
+  return out;
+}
+
+function copySelected() {
+  if (!selected.size) {
+    toast('Select a box first.');
+    return;
+  }
+  copiedNotes = selectedTree().map((note) => JSON.parse(JSON.stringify(note)));
+  toast(`Copied ${copiedNotes.length} box${copiedNotes.length === 1 ? '' : 'es'}. Paste with Ctrl+V.`);
+}
+
+function pasteCopied() {
+  if (!copiedNotes.length) {
+    toast('Nothing copied yet.');
+    return;
+  }
+  mark();
+  const copies = copiedNotes.map((note) => ({
+    oldId: note.id,
+    note: { ...JSON.parse(JSON.stringify(note)), id: uid(), x: note.x + 30, y: note.y + 30, restedAt: null },
+  }));
+  const idMap = new Map(copies.map((copy) => [copy.oldId, copy.note.id]));
+  for (const copy of copies) {
+    copy.note.parentId = copy.note.parentId && idMap.has(copy.note.parentId) ? idMap.get(copy.note.parentId) : null;
+    activeNotes().push(copy.note);
+  }
+  selected = new Set(copies.map((copy) => copy.note.id));
+  sel = copies[0]?.note.id || null;
+  persist();
+  renderAll();
+  toast(`Pasted ${copies.length} box${copies.length === 1 ? '' : 'es'}.`);
+}
+
+function duplicateSelected() {
+  if (!selected.size) {
+    toast('Select a box first.');
+    return;
+  }
+  copySelected();
+  pasteCopied();
+}
+
+function startDrag(event, el) {
+  const note = findActiveNote(el.dataset.id);
+  if (!note || !selected.has(note.id)) return;
+  const items = [...selected].map((id) => {
+    const item = findActiveNote(id);
+    const node = canvas.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
+    return item && node ? { note: item, el: node, ox: item.x, oy: item.y } : null;
+  }).filter(Boolean);
+  drag = {
+    mode: 'move',
+    el,
+    note,
+    items,
+    sx: event.clientX,
+    sy: event.clientY,
+    moved: false,
+  };
+  event.preventDefault();
+}
+
+function startResize(event, el, dir) {
+  const note = findActiveNote(el.dataset.id);
+  if (!note) return;
+  drag = {
+    mode: 'resize',
+    dir: dir || 'se',
+    el,
+    note,
+    sx: event.clientX,
+    sy: event.clientY,
+    ow: note.w,
+    oh: note.h,
+    ox: note.x,
+    oy: note.y,
+    moved: false,
+  };
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function startMarquee(event) {
+  marquee = {
+    sx: event.clientX,
+    sy: event.clientY,
+    base: new Set(selected),
+    additive: event.shiftKey || event.ctrlKey || event.metaKey,
+    moved: false,
+  };
+  marqueeEl.hidden = false;
+  updateMarquee(event);
+  event.stopPropagation();
+}
+
+function updateMarquee(event) {
+  if (!marquee) return;
+  const rect = stage.getBoundingClientRect();
+  const left = Math.min(marquee.sx, event.clientX) - rect.left;
+  const top = Math.min(marquee.sy, event.clientY) - rect.top;
+  marqueeEl.style.left = left + 'px';
+  marqueeEl.style.top = top + 'px';
+  marqueeEl.style.width = Math.abs(event.clientX - marquee.sx) + 'px';
+  marqueeEl.style.height = Math.abs(event.clientY - marquee.sy) + 'px';
+  if (Math.hypot(event.clientX - marquee.sx, event.clientY - marquee.sy) < 3) return;
+  marquee.moved = true;
+  const a = toBoard(marquee.sx, marquee.sy);
+  const b = toBoard(event.clientX, event.clientY);
+  const l = Math.min(a.x, b.x);
+  const t = Math.min(a.y, b.y);
+  const r = Math.max(a.x, b.x);
+  const btm = Math.max(a.y, b.y);
+  const hits = activeNotes()
+    .filter((note) => note.x < r && note.x + note.w > l && note.y < btm && note.y + note.h > t)
+    .map((note) => note.id);
+  selected = new Set(marquee.additive ? [...marquee.base, ...hits] : hits);
+  sel = selected.values().next().value || null;
+  paintSelection();
+  renderChrome();
+}
+
+function finishMarquee() {
+  if (!marquee) return;
+  if (!marquee.moved && !marquee.additive) selectNote(null);
+  marqueeEl.hidden = true;
+  marquee = null;
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  const el = event.target.closest('.note');
+  if (!el) {
+    if (spaceDown || sectionView) return;
+    if (event.target.closest('.zoom, .empty, .size-panel')) return;
+    startMarquee(event);
+    return;
+  }
+  selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group]')) return;
+  const handle = event.target.closest('.note-resize');
+  if (handle) {
+    startResize(event, el, handle.dataset.resize);
+    return;
+  }
+  startDrag(event, el);
+});
+
+canvas.addEventListener('dblclick', (event) => {
+  const el = event.target.closest('.note');
+  if (el) {
+    event.preventDefault();
+    if (event.target.closest('[data-edit-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url]')) return;
+    if (el.dataset.class === 'index') openIndex(el.dataset.id);
+    else openEditor(el.dataset.id);
+    return;
+  }
+  const p = toBoard(event.clientX, event.clientY);
+  addNoteAt(p.x, p.y);
+});
+
+canvas.addEventListener('click', (event) => {
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group]');
+  if (!action) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (action.dataset.openUrl) {
+    window.open(action.dataset.openUrl, '_blank', 'noopener');
+    return;
+  }
+  const el = action.closest('.note');
+  const note = el ? findActiveNote(el.dataset.id) : null;
+  if (!note) return;
+  if (action.dataset.editGroup) openGroupEditor(note.id);
+  else if (action.dataset.openGroup) openIndex(note.id);
+  else if (action.dataset.openLink) openCaptureLink(note);
+  else openCaptureEditor(note);
+});
+
+canvas.addEventListener('contextmenu', (event) => {
+  const el = event.target.closest('.note.index');
+  if (!el) return;
+  event.preventDefault();
+  selectNote(el.dataset.id);
+  openGroupMenu(event.clientX, event.clientY, el.dataset.id);
+});
+
+stage.addEventListener('pointerdown', (event) => {
+  if (event.target.closest('.note') || event.target.closest('.zoom') || event.target.closest('.empty') || event.target.closest('.size-panel')) return;
+  if (event.button === 1 || spaceDown) {
+    pan = { sx: event.clientX, sy: event.clientY, ox: view.x, oy: view.y };
+    stage.classList.add('panning');
+    event.preventDefault();
+    return;
+  }
+  if (event.button === 0) {
+    if (sectionView) selectNote(null);
+    else startMarquee(event);
+  }
+});
+
+window.addEventListener('pointermove', (event) => {
+  if (marquee) {
+    updateMarquee(event);
+    return;
+  }
+  if (pan) {
+    view.x = pan.ox + (event.clientX - pan.sx);
+    view.y = pan.oy + (event.clientY - pan.sy);
+    applyView();
+    return;
+  }
+  if (!drag) return;
+  const dx = (event.clientX - drag.sx) / view.z;
+  const dy = (event.clientY - drag.sy) / view.z;
+
+  if (!drag.moved && Math.hypot(event.clientX - drag.sx, event.clientY - drag.sy) > 3) {
+    mark();
+    drag.moved = true;
+    for (const item of drag.items) item.el.classList.add('dragging');
+  }
+  if (!drag.moved) return;
+
+  if (drag.mode === 'move') {
+    for (const item of drag.items) {
+      item.el.style.left = Math.round(item.ox + dx) + 'px';
+      item.el.style.top = Math.round(item.oy + dy) + 'px';
+    }
+    highlightDrop(event);
+  } else {
+    const dir = drag.dir || 'se';
+    let w = drag.ow;
+    let h = drag.oh;
+    let x = drag.ox;
+    let y = drag.oy;
+    if (dir.includes('e')) w = drag.ow + dx;
+    if (dir.includes('s')) h = drag.oh + dy;
+    if (dir.includes('w')) { w = drag.ow - dx; x = drag.ox + dx; }
+    if (dir.includes('n')) { h = drag.oh - dy; y = drag.oy + dy; }
+    if (w < NOTE_MIN_W) { if (dir.includes('w')) x -= NOTE_MIN_W - w; w = NOTE_MIN_W; }
+    if (w > NOTE_MAX_W) { if (dir.includes('w')) x += w - NOTE_MAX_W; w = NOTE_MAX_W; }
+    if (h < NOTE_MIN_H) { if (dir.includes('n')) y -= NOTE_MIN_H - h; h = NOTE_MIN_H; }
+    if (h > NOTE_MAX_H) { if (dir.includes('n')) y += h - NOTE_MAX_H; h = NOTE_MAX_H; }
+    const fitted = fitElementSize(drag.el, w, h);
+    if (fitted.w !== w) {
+      if (dir.includes('w')) x -= fitted.w - w;
+      w = fitted.w;
+    }
+    if (fitted.h !== h) {
+      if (dir.includes('n')) y -= fitted.h - h;
+      h = fitted.h;
+    }
+    drag.el.style.left = Math.round(x) + 'px';
+    drag.el.style.top = Math.round(y) + 'px';
+    drag.el.style.width = Math.round(w) + 'px';
+    drag.el.style.height = Math.round(h) + 'px';
+  }
+});
+
+window.addEventListener('pointerup', (event) => {
+  if (marquee) {
+    finishMarquee();
+    return;
+  }
+  if (pan) {
+    pan = null;
+    stage.classList.remove('panning');
+    return;
+  }
+  if (!drag) return;
+  const finished = drag;
+  drag = null;
+  clearDrop();
+
+  if (!finished.moved) {
+    if (finished.items) for (const item of finished.items) item.el.classList.remove('dragging');
+    return;
+  }
+
+  if (finished.items) for (const item of finished.items) item.el.classList.remove('dragging');
+
+  if (finished.mode === 'move') {
+    const row = dropRowAt(event.clientX, event.clientY);
+    if (row && rowTarget(row) && rowTarget(row) !== activeNotes()) {
+      const movable = finished.items.map((item) => item.note).filter((note) => note.class !== 'index');
+      if (movable.length) {
+        fileNotes(movable, row);
+        return;
+      }
+    }
+    for (const item of finished.items) {
+      item.note.x = Math.round(parseFloat(item.el.style.left));
+      item.note.y = Math.round(parseFloat(item.el.style.top));
+    }
+    persist();
+    return;
+  }
+
+  finished.note.x = Math.round(parseFloat(finished.el.style.left));
+  finished.note.y = Math.round(parseFloat(finished.el.style.top));
+  finished.note.w = Math.round(parseFloat(finished.el.style.width));
+  finished.note.h = Math.round(parseFloat(finished.el.style.height));
+  persist();
+  renderSizePanel();
+});
+
+function dropRowAt(clientX, clientY) {
+  const target = document.elementFromPoint(clientX, clientY);
+  if (!target) return null;
+  return target.closest('[data-page-id], [data-inbox]');
+}
+
+function highlightDrop(event) {
+  clearDrop();
+  const row = dropRowAt(event.clientX, event.clientY);
+  if (row) row.classList.add('drop');
+}
+
+function clearDrop() {
+  for (const row of document.querySelectorAll('.row.drop')) row.classList.remove('drop');
+}
+
+function rowTarget(row) {
+  return row.hasAttribute('data-inbox') ? data.inbox.notes : findPage(row.dataset.pageId)?.page.notes;
+}
+
+function fileNote(note, row) {
+  if (!note || note.class === 'index') return;
+  const target = rowTarget(row);
+  if (!target) return;
+  const targetIsInbox = row.hasAttribute('data-inbox');
+  const source = activeNotes();
+  if (target === source) return;
+  const at = source.indexOf(note);
+  if (at < 0) return;
+
+  source.splice(at, 1);
+  note.x = 140 + (target.length % 5) * 22;
+  note.y = 120 + (target.length % 5) * 18;
+  note.parentId = null;
+  target.push(note);
+  sel = null;
+  persist();
+  renderAll();
+  toast(targetIsInbox ? 'Moved to the Inbox.' : 'Idea filed in ' + findPage(row.dataset.pageId).page.name + '.');
+}
+
+function fileNotes(notes, row) {
+  const target = rowTarget(row);
+  if (!target) return;
+  const source = activeNotes();
+  if (target === source) return;
+  const movable = [...new Set(notes)].filter((note) => note.class !== 'index' && source.includes(note));
+  if (!movable.length) return;
+  const minX = Math.min(...movable.map((note) => note.x));
+  const minY = Math.min(...movable.map((note) => note.y));
+  const skipped = notes.length - movable.length;
+  mark();
+  for (const note of movable) {
+    const at = source.indexOf(note);
+    if (at >= 0) source.splice(at, 1);
+    note.x = 140 + (note.x - minX);
+    note.y = 120 + (note.y - minY);
+    note.parentId = null;
+    target.push(note);
+  }
+  sel = null;
+  selected.clear();
+  persist();
+  renderAll();
+  const where = row.hasAttribute('data-inbox') ? 'the Inbox' : findPage(row.dataset.pageId).page.name;
+  toast(`Moved ${movable.length} box${movable.length === 1 ? '' : 'es'} to ${where}.${skipped ? ' Groups stay on their page.' : ''}`);
+}
+
+/* ------------------------------------------------------------------- view */
+
+stage.addEventListener(
+  'wheel',
+  (event) => {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.08 : 0.92;
+    zoomAt(event.clientX, event.clientY, factor);
+  },
+  { passive: false }
+);
+
+function zoomAt(clientX, clientY, factor) {
+  const rect = stage.getBoundingClientRect();
+  const px = clientX - rect.left;
+  const py = clientY - rect.top;
+  const wx = (px - view.x) / view.z;
+  const wy = (py - view.y) / view.z;
+  view.z = Math.min(2.4, Math.max(0.3, view.z * factor));
+  view.x = px - wx * view.z;
+  view.y = py - wy * view.z;
+  applyView();
+}
+
+function zoomStep(factor) {
+  const rect = stage.getBoundingClientRect();
+  zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor);
+}
+
+function fit() {
+  const notes = shownNotes();
+  const rect = stage.getBoundingClientRect();
+  if (!notes.length) {
+    view = { x: 70, y: 70, z: 1 };
+    applyView();
+    return;
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const n of notes) {
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.w);
+    maxY = Math.max(maxY, n.y + n.h);
+  }
+  const bw = maxX - minX;
+  const bh = maxY - minY;
+  const z = Math.max(0.55, Math.min(1.1, Math.min((rect.width - 130) / bw, (rect.height - 130) / bh)));
+  view.z = z;
+  view.x = (rect.width - bw * z) / 2 - minX * z;
+  view.y = (rect.height - bh * z) / 2 - minY * z;
+  applyView();
+}
+
+function fitSoon() {
+  requestAnimationFrame(fit);
+}
+
+/* ------------------------------------------------------------------ menu */
+
+const APP_MENUS = {
+  home: [
+    { label: 'New idea', hint: 'N', action: centerNote },
+    { label: 'Search all work…', hint: 'Ctrl+K', action: openSearch },
+    { label: 'Add from clipboard…', action: captureFromClipboard },
+    { label: 'Add a file…', action: () => $('capture-file-input').click() },
+    { sep: true },
+    { label: 'Workbench', action: () => openSection('workbench') },
+    { label: 'Fit board', action: fit },
+  ],
+  file: [
+    { label: 'New idea', hint: 'N', action: centerNote },
+    { label: 'Add from clipboard…', action: captureFromClipboard },
+    { label: 'Add a file…', action: () => $('capture-file-input').click() },
+    { sep: true },
+    { label: 'Export a copy', action: exportCopy },
+    { label: 'Open a copy…', action: () => fileInput.click() },
+    { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
+    { label: 'Load example work…', action: loadExampleWork },
+    { sep: true },
+    { label: 'Clear this board', action: clearBoard },
+  ],
+  edit: [
+    { label: 'Undo', hint: 'Ctrl+Z', action: undo },
+    { label: 'Redo', hint: 'Ctrl+Shift+Z', action: redo },
+    { sep: true },
+    { label: 'Copy selected boxes', hint: 'Ctrl+C', action: copySelected },
+    { label: 'Paste copied boxes', hint: 'Ctrl+V', action: pasteCopied },
+    { label: 'Duplicate selected', hint: 'Ctrl+D', action: duplicateSelected },
+    { label: 'Delete selected', hint: 'Delete', action: deleteSelected },
+    { sep: true },
+    { label: 'Select all boxes on this board', hint: 'Ctrl+A', action: selectAllNotes },
+  ],
+  view: [
+    { label: 'Search all work…', hint: 'Ctrl+K', action: openSearch },
+    { label: 'Workbench', action: () => openSection('workbench') },
+    { label: 'Board', action: backToBoard },
+    { sep: true },
+    { label: 'Fit board', action: fit },
+    { label: 'Zoom in', action: () => zoomStep(1.12) },
+    { label: 'Zoom out', action: () => zoomStep(0.9) },
+    { sep: true },
+    { label: 'Show or hide the library', action: toggleSidebar },
+    { label: 'Collapse all', action: collapseAll },
+    { label: 'Expand all', action: expandAll },
+  ],
+  insert: [
+    { label: 'New idea', hint: 'N', action: centerNote },
+    { label: 'Add from clipboard…', action: captureFromClipboard },
+    { label: 'Add a file…', action: () => $('capture-file-input').click() },
+    { sep: true },
+    { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
+    { label: 'Link analyser rules…', action: openLinkRules },
+    { label: 'Input plugins…', action: openInputPlugins },
+  ],
+  format: [
+    { label: 'Yellow', color: '#ffd166', action: () => setColor('yellow') },
+    { label: 'Coral', color: '#ef6f6c', action: () => setColor('coral') },
+    { label: 'Blue', color: '#6fb3ff', action: () => setColor('blue') },
+    { label: 'Green', color: '#8ad07a', action: () => setColor('green') },
+    { label: 'Pink', color: '#f4a7b9', action: () => setColor('pink') },
+    { sep: true },
+    { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
+    { label: 'Rename selected', hint: 'F2', action: renameSelectedIdea },
+  ],
+  help: [
+    { label: 'Keys and ideas', action: () => $('help-dialog').showModal() },
+    { label: 'Load example work…', action: loadExampleWork },
+  ],
+};
+
+let appMenuKey = null;
+
+function closeAppMenu() {
+  appMenuEl.hidden = true;
+  appMenuKey = null;
+  for (const btn of menubarEl.querySelectorAll('[data-app-menu]')) {
+    btn.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function renderAppMenu(key) {
+  const items = APP_MENUS[key];
+  if (!items) return;
+  appMenuEl.innerHTML = items.map((item, i) => {
+    if (item.sep) return '<hr />';
+    const dot = item.color ? `<span class="menu-dot" style="--c:${item.color}"></span>` : '';
+    const hint = item.hint ? `<span class="menu-hint">${esc(item.hint)}</span>` : '';
+    return `<button type="button" role="menuitem" data-app-item="${i}">${dot}<span>${esc(item.label)}</span>${hint}</button>`;
+  }).join('');
+  appMenuEl.hidden = false;
+  appMenuEl.setAttribute('aria-label', key.charAt(0).toUpperCase() + key.slice(1));
+  const btn = menubarEl.querySelector(`[data-app-menu="${key}"]`);
+  const rect = btn.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - appMenuEl.offsetWidth - 8, rect.left));
+  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - appMenuEl.offsetHeight - 8));
+  appMenuEl.style.left = left + 'px';
+  appMenuEl.style.top = top + 'px';
+  for (const other of menubarEl.querySelectorAll('[data-app-menu]')) {
+    other.setAttribute('aria-expanded', String(other === btn));
+  }
+  appMenuKey = key;
+}
+
+menubarEl.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-app-menu]');
+  if (!btn) return;
+  event.stopPropagation();
+  if (appMenuKey === btn.dataset.appMenu) {
+    closeAppMenu();
+    return;
+  }
+  renderAppMenu(btn.dataset.appMenu);
+});
+
+appMenuEl.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-app-item]');
+  if (!item) return;
+  const key = appMenuKey;
+  const entry = APP_MENUS[key]?.[Number(item.dataset.appItem)];
+  closeAppMenu();
+  if (entry && entry.action) entry.action();
+});
+
+document.addEventListener('click', (event) => {
+  if (!appMenuEl.hidden && !event.target.closest('#app-menu') && !event.target.closest('#menubar')) closeAppMenu();
+});
+
+window.addEventListener('resize', closeAppMenu);
+
+menuBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const open = menuEl.hidden;
+  menuEl.hidden = !open;
+  menuBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const rect = menuBtn.getBoundingClientRect();
+    menuEl.style.top = rect.bottom + 6 + 'px';
+    menuEl.style.right = Math.max(8, window.innerWidth - rect.right) + 'px';
+  }
+});
+
+menuEl.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-menu]');
+  if (!item) return;
+  const action = item.dataset.menu;
+  closeMenu();
+  if (action === 'capture') captureFromClipboard();
+  else if (action === 'capture-file') $('capture-file-input').click();
+  else if (action === 'file') openFileDialog();
+  else if (action === 'name') renameSelectedIdea();
+  else if (action === 'rest') restSelected();
+  else if (action === 'copy') copySelected();
+  else if (action === 'paste') pasteCopied();
+  else if (action === 'export') exportCopy();
+  else if (action === 'import') fileInput.click();
+  else if (action === 'sample') loadExampleWork();
+  else if (action === 'clear') clearBoard();
+  else if (action === 'rules') openLinkRules();
+  else if (action === 'input-plugins') openInputPlugins();
+  else if (action === 'help') $('help-dialog').showModal();
+});
+
+document.addEventListener('click', (event) => {
+  if (!menuEl.hidden && !event.target.closest('#menu') && !event.target.closest('#menu-btn')) closeMenu();
+});
+
+function closeMenu() {
+  menuEl.hidden = true;
+  menuBtn.setAttribute('aria-expanded', 'false');
+}
+
+captureStageEl.innerHTML = FORM_NAMES.map((name) => `<option>${name}</option>`).join('');
+
+$('capture-form').addEventListener('submit', (event) => {
+  if (!event.submitter || event.submitter.id !== 'capture-cancel') event.preventDefault();
+});
+
+captureTypesEl.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-capture-type]');
+  if (!chip || !captureDraft) return;
+  const oldType = captureDraft.type;
+  captureDraft.type = chip.dataset.captureType;
+  captureDraft.form = CAPTURE_FORM[captureDraft.type] || captureDraft.form;
+  if (captureDraft.color === CAPTURE_COLOR[oldType]) captureDraft.color = CAPTURE_COLOR[captureDraft.type] || 'yellow';
+  captureStageEl.value = captureDraft.form;
+  renderColorPicker(captureColorsEl, captureDraft.color, (color) => { captureDraft.color = color; });
+  renderCaptureChips();
+});
+
+captureStageEl.addEventListener('change', () => {
+  if (captureDraft) captureDraft.form = captureStageEl.value;
+});
+
+captureSearchEl.addEventListener('input', renderCaptureResults);
+captureSearchEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') event.preventDefault();
+});
+
+captureResultsEl.addEventListener('click', (event) => {
+  if (event.target.closest('[data-clear-link]')) {
+    if (captureDraft) captureDraft.link = null;
+    renderCaptureResults();
+    return;
+  }
+  const hit = event.target.closest('[data-link-id]');
+  if (!hit || !captureDraft) return;
+  const target = captureTargets().find((item) => item.id === hit.dataset.linkId);
+  if (target) {
+    captureDraft.link = target;
+    renderCaptureResults();
+  }
+});
+
+$('capture-add').addEventListener('click', () => {
+  if (!captureDraft) return;
+  const ok = captureEditId ? saveCaptureEdit() : commitCapture();
+  if (ok) captureDialog.close();
+});
+
+captureDialog.addEventListener('close', () => {
+  captureEditId = null;
+  captureHeading.textContent = 'Add what you have';
+  captureAddBtn.textContent = 'Add it';
+});
+
+$('capture-file-input').addEventListener('change', (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (file) handleCaptureFile(file);
+});
+
+document.addEventListener('paste', (event) => {
+  if (captureDialog.open) return;
+  const target = event.target;
+  if (target && target.closest && target.closest('input, textarea, [contenteditable="true"], .dialog')) return;
+  const files = event.clipboardData && event.clipboardData.files;
+  if (files && files.length) {
+    event.preventDefault();
+    handleCaptureFile(files[0]);
+    return;
+  }
+  const items = event.clipboardData && event.clipboardData.items;
+  if (items) {
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (file) {
+        event.preventDefault();
+        handleCaptureFile(file);
+        return;
+      }
+    }
+  }
+  const text = event.clipboardData && event.clipboardData.getData('text/plain');
+  const html = event.clipboardData && event.clipboardData.getData('text/html');
+  if ((text && text.trim()) || html) {
+    event.preventDefault();
+    handleCaptureText(text, html);
+  }
+});
+
+document.addEventListener('dragover', (event) => {
+  if (event.dataTransfer && [...event.dataTransfer.types].includes('Files')) event.preventDefault();
+});
+
+document.addEventListener('drop', (event) => {
+  const files = event.dataTransfer && event.dataTransfer.files;
+  if (!files || !files.length) return;
+  event.preventDefault();
+  if (document.querySelector('dialog[open]')) return;
+  handleCaptureFile(files[0]);
+});
+
+// OneNote saves a page as HTML. Read the headings and the paragraphs, and put
+// each heading on its own note. Real .one notebook files cannot be read.
+function oneNoteBlocks(html, fileName) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  const clean = (el) => String(el && el.textContent || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+  const h1 = doc.querySelector('h1');
+  const titleEl = doc.querySelector('title');
+  const title = truncateTitle((h1 && clean(h1)) || (titleEl && clean(titleEl).replace(/\s*-\s*OneNote\s*$/i, '')) || String(fileName || '').replace(/\.html?$/i, ''))
+    || 'OneNote page';
+  const notes = [];
+  let current = null;
+  const body = doc.body || doc.documentElement;
+  for (const el of body.querySelectorAll('h1,h2,h3,h4,p,blockquote,pre,li')) {
+    if (el.tagName !== 'LI' && el.closest('li')) continue;
+    const text = clean(el);
+    if (!text) continue;
+    if (/^H[1-4]$/.test(el.tagName) || !current) {
+      current = { title: truncateTitle(text) || 'Note', text: /^H[1-4]$/.test(el.tagName) ? '' : text.slice(0, 20000) };
+      notes.push(current);
+    } else {
+      current.text = (current.text ? current.text + '\n\n' : '') + text;
+      current.text = current.text.slice(0, 20000);
+    }
+    if (notes.length >= 60) break;
+  }
+  if (!notes.length) {
+    const text = truncateTitle(clean(body)) ? String(clean(body)).slice(0, 20000) : '';
+    if (text) notes.push({ title, text });
+  }
+  return { title, notes };
+}
+
+async function importOneNote(files) {
+  const list = [...files].filter((file) => /\.html?$/i.test(file.name || ''));
+  if (!list.length) {
+    toast('Choose a OneNote export. It is an .html file.');
+    return;
+  }
+  const parsed = [];
+  for (const file of list.slice(0, 20)) {
+    try {
+      parsed.push(oneNoteBlocks(await file.text(), file.name));
+    } catch {
+      /* one unreadable file must not stop the rest */
+    }
+  }
+  if (!parsed.length) {
+    toast('No OneNote page could be read.');
+    return;
+  }
+  mark();
+  let notebook = data.notebooks.find((item) => item.name === 'OneNote');
+  if (!notebook) {
+    notebook = { id: uid(), name: 'OneNote', color: '#9c6ade', binderId: null, sections: [{ id: uid(), name: 'Imported', pages: [] }] };
+    data.notebooks.push(notebook);
+  }
+  let section = notebook.sections.find((item) => item.name === 'Imported') || notebook.sections[0];
+  if (!section) {
+    section = { id: uid(), name: 'Imported', pages: [] };
+    notebook.sections.push(section);
+  }
+  const names = new Set(allPages().map(({ page }) => page.name.toLowerCase()));
+  const palette = ['yellow', 'sky', 'green', 'pink', 'coral', 'amber'];
+  const made = [];
+  const sizeBefore = JSON.stringify(data).length;
+  for (const entry of parsed) {
+    let name = entry.title;
+    let n = 2;
+    while (names.has(name.toLowerCase())) name = `${entry.title} (${n++})`;
+    names.add(name.toLowerCase());
+    const notes = entry.notes.slice(0, 60).map((note, i) => makeNote(
+      note.text,
+      60 + (i % 3) * 280,
+      60 + Math.floor(i / 3) * 210,
+      250,
+      170,
+      palette[i % palette.length],
+      { title: note.title },
+    ));
+    const page = { id: uid(), name, notes, ink: [] };
+    section.pages.push(page);
+    made.push(page);
+  }
+  expanded.add('nb:' + notebook.id);
+  active = { kind: 'page', pageId: made[0].id };
+  lastBoardId = made[0].id;
+  sectionView = null;
+  indexStack = [];
+  viewParent = null;
+  sel = null;
+  selected.clear();
+  if (JSON.stringify(data).length - sizeBefore > 4000000 || !persist()) {
+    toast('The import is too large to save in this browser.');
+    return;
+  }
+  renderAll();
+  fitSoon();
+  toast(made.length === 1 ? '1 OneNote page opened.' : made.length + ' OneNote pages opened.');
+}
+
+function exportCopy() {
+  const stamp = new Date().toISOString().slice(0, 10);
+  const blob = new Blob([JSON.stringify({ format: 'syncraft', version: 1, data }, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `syncraft-${stamp}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('A copy was downloaded.');
+}
+
+function loadExampleWork() {
+  if (!confirm('Load the example work? It replaces the copy in this browser. Export first if you want to keep your work.')) return;
+  mark();
+  data = sample();
+  expanded = new Set();
+  outlineCollapsed = new Set();
+  for (const nb of data.notebooks) {
+    expanded.add('nb:' + nb.id);
+    if (nb.binderId) expanded.add('binder:' + nb.binderId);
+    for (const section of nb.sections) expanded.add('sec:' + section.id);
+  }
+  const page = data.notebooks[0] && data.notebooks[0].sections[0] && data.notebooks[0].sections[0].pages[0];
+  active = page ? { kind: 'page', pageId: page.id } : { kind: 'inbox' };
+  sectionView = null;
+  viewParent = null;
+  indexStack = [];
+  sel = null;
+  selected.clear();
+  view = { x: 70, y: 70, z: 1 };
+  persist();
+  renderAll();
+  fitSoon();
+  toast('Example work loaded.');
+}
+
+function clearBoard() {
+  const info = activeInfo();
+  const visible = shownNotes();
+  if (!visible.length) {
+    toast('This board is already empty.');
+    return;
+  }
+  if (!confirm(`Clear every idea on “${info.title}”? You can undo this.`)) return;
+  mark();
+  const doomed = new Set(visible.map((n) => n.id));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const note of info.notes) {
+      if (note.parentId && doomed.has(note.parentId) && !doomed.has(note.id)) {
+        doomed.add(note.id);
+        grew = true;
+      }
+    }
+  }
+  for (let i = info.notes.length - 1; i >= 0; i--) if (doomed.has(info.notes[i].id)) info.notes.splice(i, 1);
+  sel = null;
+  selected.clear();
+  persist();
+  renderAll();
+}
+
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files && fileInput.files[0];
+  fileInput.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const incoming = parsed && parsed.data ? parsed.data : parsed;
+    if (!incoming || !Array.isArray(incoming.notebooks) || !Array.isArray(incoming.binders) || !incoming.inbox) {
+      throw new Error('This is not a Syncraft copy.');
+    }
+    if (!confirm('Open this copy? It replaces what is in this browser now.')) return;
+    mark();
+    data = normalize(incoming);
+    expanded = new Set();
+    outlineCollapsed = new Set();
+    for (const nb of data.notebooks) {
+      expanded.add('nb:' + nb.id);
+      if (nb.binderId) expanded.add('binder:' + nb.binderId);
+      for (const s of nb.sections) expanded.add('sec:' + s.id);
+    }
+    active = { kind: 'inbox' };
+    sel = null;
+    selected.clear();
+    viewParent = null;
+    indexStack = [];
+    persist();
+    renderAll();
+    fitSoon();
+    toast('The copy is open.');
+  } catch (error) {
+    toast(error.message || 'That file could not be opened.');
+  }
+});
+
+/* ----------------------------------------------------------------- dialog */
+
+function askName(title, value, hint) {
+  return new Promise((resolve) => {
+    nameTitle.textContent = title;
+    nameHint.textContent = hint || 'A short name. You can change it later.';
+    nameInput.value = value || '';
+    nameDialog.returnValue = '';
+    nameDialog.showModal();
+    nameInput.focus();
+    nameInput.select();
+    nameDialog.addEventListener('close', function once() {
+      nameDialog.removeEventListener('close', once);
+      resolve(nameDialog.returnValue === 'ok' ? nameInput.value.trim() : null);
+    });
+  });
+}
+
+function openFileDialog() {
+  if (!sel) {
+    toast('Select an idea first.');
+    return;
+  }
+  if (findActiveNote(sel)?.class === 'index') {
+    toast('An idea stays on its page. Open it to file its notes.');
+    return;
+  }
+  filedNoteId = sel;
+  fileTarget.replaceChildren();
+  fileTarget.append(new Option('Inbox — no page yet', 'inbox'));
+  for (const notebook of data.notebooks) {
+    for (const section of notebook.sections) {
+      if (!section.pages.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = notebook.name + ' / ' + section.name;
+      for (const page of section.pages) {
+        group.append(new Option(page.name, page.id));
+      }
+      fileTarget.append(group);
+    }
+  }
+  fileTarget.value = active.kind === 'page' ? active.pageId : 'inbox';
+  fileDialog.showModal();
+}
+
+fileForm.addEventListener('submit', () => {
+  setTimeout(() => {
+          const note = findActiveNote(filedNoteId);
+      if (note && note.class === 'index') {
+        toast('An idea stays on its page.');
+        filedNoteId = null;
+        return;
+      }
+      if (note && fileDialog.returnValue === 'ok') {
+      const value = fileTarget.value;
+      const target = value === 'inbox' ? data.inbox.notes : findPage(value)?.page.notes;
+      if (!target) return;
+      if (target === activeNotes()) {
+        toast('The idea is already on that board.');
+        return;
+      }
+      mark();
+      const source = activeNotes();
+      source.splice(source.indexOf(note), 1);
+      note.x = 140 + (target.length % 5) * 22;
+      note.y = 120 + (target.length % 5) * 18;
+      note.parentId = null;
+      target.push(note);
+      sel = null;
+      persist();
+      renderAll();
+      toast('The idea was filed.');
+    }
+    filedNoteId = null;
+  }, 0);
+});
+
+/* --------------------------------------------------------------- shortcuts */
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && searchDialog.open) {
+    event.preventDefault();
+    searchDialog.close();
+    return;
+  }
+  if (event.target.closest('input, textarea, select') || event.target.isContentEditable) {
+    if (event.key === 'Escape') event.target.blur();
+    return;
+  }
+  if (document.querySelector('dialog[open]')) return;
+
+  if (event.key === 'Escape' && penOn) {
+    event.preventDefault();
+    setPen(false);
+    return;
+  }
+
+  if (event.code === 'Space') {
+    spaceDown = true;
+    stage.classList.add('space');
+    event.preventDefault();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openSearch();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    if (event.shiftKey) redo();
+    else undo();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+    event.preventDefault();
+    redo();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
+    event.preventDefault();
+    duplicateSelected();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    event.preventDefault();
+    selectAllNotes();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
+    event.preventDefault();
+    copySelected();
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+    if (copiedNotes.length) {
+      event.preventDefault();
+      pasteCopied();
+    }
+    return;
+  }
+  if (event.key === 'Escape') {
+    if (!groupMenuEl.hidden) closeGroupMenu();
+    else if (!appMenuEl.hidden) closeAppMenu();
+    else if (indexStack.length) back();
+    else if (selected.size) selectNote(null);
+    else closeMenu();
+    return;
+  }
+  if (event.key.toLowerCase() === 'r' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    restSelected();
+    return;
+  }
+  if (event.key.toLowerCase() === 'w' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    wrapSelected();
+    return;
+  }
+  if (event.key === 'F2') {
+    event.preventDefault();
+    renameSelectedIdea();
+    return;
+  }
+  if (event.key === 'Enter' && selected.size === 1) {
+    const item = findActiveNote(sel);
+    if (item && item.class === 'index') {
+      event.preventDefault();
+      openIndex(item.id);
+      return;
+    }
+    if (item) {
+      event.preventDefault();
+      openEditor(item.id);
+      return;
+    }
+  }
+  if (event.key.toLowerCase() === 'n' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    centerNote();
+    return;
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (selected.size) {
+      event.preventDefault();
+      deleteSelected();
+    }
+  }
+});
+
+document.addEventListener('keyup', (event) => {
+  if (event.code === 'Space') {
+    spaceDown = false;
+    stage.classList.remove('space');
+  }
+});
+
+function undo() {
+  if (!undoStack.length) {
+    toast('Nothing to undo.');
+    return;
+  }
+  redoStack.push(JSON.stringify({ data, active }));
+  const prev = JSON.parse(undoStack.pop());
+  data = normalize(prev.data);
+  active = prev.active;
+  ensureActive();
+  sel = null;
+  selected.clear();
+  viewParent = null;
+  indexStack = [];
+  persist();
+  renderAll();
+}
+
+function redo() {
+  if (!redoStack.length) {
+    toast('Nothing to redo.');
+    return;
+  }
+  undoStack.push(JSON.stringify({ data, active }));
+  const next = JSON.parse(redoStack.pop());
+  data = normalize(next.data);
+  active = next.active;
+  ensureActive();
+  sel = null;
+  selected.clear();
+  viewParent = null;
+  indexStack = [];
+  persist();
+  renderAll();
+}
+
+/* ------------------------------------------------------------------ chrome */
+
+$('undo-btn').addEventListener('click', undo);
+$('redo-btn').addEventListener('click', redo);
+
+inkLayer.addEventListener('pointerdown', inkStart);
+inkLayer.addEventListener('pointermove', inkMove);
+inkLayer.addEventListener('pointerup', inkEnd);
+inkLayer.addEventListener('pointercancel', inkEnd);
+window.addEventListener('pointerup', (event) => { if (inkDraw) inkEnd(event); });
+inkToggle.addEventListener('click', () => setPen(!penOn));
+inkColorEl.addEventListener('change', () => { penColor = String(inkColorEl.value || '#1f2228'); });
+inkUndo.addEventListener('click', removeLastStroke);
+inkClear.addEventListener('click', clearInk);
+$('onenote-input').addEventListener('change', () => {
+  const input = $('onenote-input');
+  const files = [...input.files];
+  input.value = '';
+  importOneNote(files).catch(() => toast('The OneNote export could not be read.'));
+});
+$('add-note').addEventListener('click', centerNote);
+$('empty-add').addEventListener('click', centerNote);
+$('fit').addEventListener('click', fit);
+$('wrap').addEventListener('click', wrapSelected);
+$('back').addEventListener('click', back);
+$('zoom-in').addEventListener('click', () => {
+  const rect = stage.getBoundingClientRect();
+  zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 1.15);
+});
+$('zoom-out').addEventListener('click', () => {
+  const rect = stage.getBoundingClientRect();
+  zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 0.87);
+});
+$('size-apply').addEventListener('click', applySize);
+for (const input of [sizeW, sizeH]) {
+  input.addEventListener('change', applySize);
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    applySize();
+  });
+}
+
+for (const swatch of document.querySelectorAll('.swatch')) {
+  swatch.addEventListener('click', () => setColor(swatch.dataset.color));
+}
+
+$('nav-toggle').addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (sidebarEl.classList.contains('open')) closeSidebar();
+  else openSidebar();
+});
+
+$('sidebar-close').addEventListener('click', closeSidebar);
+$('sidebar-open').addEventListener('click', openSidebar);
+
+$('collapse-sections').addEventListener('click', collapseSections);
+$('expand-sections').addEventListener('click', expandSections);
+$('collapse-groups').addEventListener('click', collapseGroups);
+$('expand-groups').addEventListener('click', expandGroups);
+
+searchEl.addEventListener('input', renderTree);
+
+tabsEl.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-tab]');
+  if (!tab) return;
+  openSection(tab.dataset.tab);
+});
+
+tabsEl.addEventListener('keydown', (event) => {
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+  const items = [...tabsEl.querySelectorAll('[data-tab]')];
+  const at = items.indexOf(document.activeElement);
+  if (at < 0) return;
+  event.preventDefault();
+  let next = at;
+  if (event.key === 'ArrowRight') next = (at + 1) % items.length;
+  if (event.key === 'ArrowLeft') next = (at - 1 + items.length) % items.length;
+  if (event.key === 'Home') next = 0;
+  if (event.key === 'End') next = items.length - 1;
+  items[next].focus();
+});
+
+railList?.addEventListener('click', (event) => {
+  const layer = event.target.closest('[data-layer]');
+  if (!layer) return;
+  openLayer(layer.dataset.layer);
+});
+
+catsEl.addEventListener('click', (event) => {
+  const cat = event.target.closest('[data-cat]');
+  if (!cat) return;
+  openSection(cat.dataset.cat);
+});
+
+for (const id of ['tabs', 'cats']) {
+  const bar = $(id);
+  if (bar) bar.addEventListener('scroll', updateBarArrows);
+}
+
+for (const btn of document.querySelectorAll('.bar-arrow')) {
+  btn.addEventListener('click', () => {
+    const bar = $(btn.dataset.scroll);
+    const dir = Number(btn.dataset.dir);
+    if (bar) bar.scrollBy({ left: dir * Math.max(120, bar.clientWidth * 0.66), behavior: 'smooth' });
+  });
+}
+
+window.addEventListener('resize', updateBarArrows);
+
+$('search-btn').addEventListener('click', openSearch);
+
+searchAllEl.addEventListener('input', () => renderSearchResults(searchAllEl.value));
+searchAllEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') event.preventDefault();
+});
+
+searchResultsEl.addEventListener('click', (event) => {
+  const hit = event.target.closest('[data-search-kind]');
+  if (!hit) return;
+  openSearchHit(hit.dataset.searchKind, hit.dataset.searchId);
+});
+
+searchDialog.addEventListener('close', () => {
+  searchAllEl.value = '';
+});
+
+groupForm.addEventListener('submit', (event) => {
+  if (event.submitter?.id === 'group-save') {
+    event.preventDefault();
+    saveGroupEditor();
+  }
+});
+
+groupForm.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && event.target.tagName !== 'TEXTAREA') {
+    event.preventDefault();
+    saveGroupEditor();
+  }
+});
+
+groupMenuEl.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-group-act]');
+  if (!item) return;
+  const id = groupMenuId;
+  closeGroupMenu();
+  if (item.dataset.groupAct === 'edit') openGroupEditor(id);
+  else if (item.dataset.groupAct === 'open') openIndex(id);
+});
+
+treeMenuEl.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-tree-act]');
+  if (!item) return;
+  const id = treeMenuId;
+  closeTreeMenu();
+  if (!id) return;
+  if (item.dataset.treeAct === 'edit') editTreeItem(id);
+  else if (item.dataset.treeAct === 'copy') copyTreeItem(id);
+  else if (item.dataset.treeAct === 'open') openIndex(id);
+});
+
+document.addEventListener('click', (event) => {
+  if (!groupMenuEl.hidden && !event.target.closest('#group-menu')) closeGroupMenu();
+  if (!treeMenuEl.hidden && !event.target.closest('#tree-menu')) closeTreeMenu();
+});
+
+window.addEventListener('resize', closeGroupMenu);
+window.addEventListener('resize', closeTreeMenu);
+
+sectionViewEl.addEventListener('click', (event) => {
+  if (event.target.closest('[data-back-board]')) {
+    sectionView = null;
+    renderAll();
+    fitSoon();
+    return;
+  }
+  const card = event.target.closest('[data-card-kind]');
+  if (!card) return;
+  openCard(card.dataset.cardKind, card.dataset.cardId);
+});
+
+let toastTimer = 0;
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.hidden = true;
+  }, 2400);
+}
+
+window.addEventListener('resize', applyView);
+
+renderAll();
+fitSoon();
+
+// localStorage can be cleared or full. Keep the newer of the two copies.
+loadFromIDB()
+  .then((saved) => {
+    if (!saved || !saved.doc || saved.doc.format !== 'syncraft' || !saved.doc.data) return;
+    const localAt = Number(load()?.savedAt) || 0;
+    if (saved.savedAt <= localAt) return;
+    applySaved(saved.doc);
+    renderAll();
+    fitSoon();
+    toast('Restored your work from the browser database.');
+  })
+  .catch(() => {});

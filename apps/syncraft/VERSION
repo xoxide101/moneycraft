@@ -1,0 +1,23 @@
+Syncraft v1
+
+Built 2026-12-11.
+
+  index.html            app.js (a module, no version)
+  js/app.js             v1 (core/storage.js v1)
+  js/core/storage.js    v1 (the syncraft-db copy)
+  js/vendor/            the shared Craft editor, colour tool and colours
+
+The open view comes back after a reload: the app saves the group you were in.
+A click on the layer rail shows the work at that layer. A note takes tags, the
+board takes ink, and File reads a OneNote HTML export.
+
+The browser store belongs to Syncraft alone. Every key starts with `syncraft.`
+and the database is `syncraft-db`. The colour tool and the editor paste mode
+use the same prefix, so a palette saved here stays here. The newer of the two
+copies wins on start, so the work comes back when localStorage is cleared or
+full.
+
+The colour tool and the editor are shared vendor files with one local change:
+they read `data-store-prefix="syncraft."` from their script tag. Run
+`node check-vendor.mjs` after you update a vendor file. It fails when the
+change is missing.

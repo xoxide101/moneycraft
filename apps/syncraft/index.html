@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Syncraft — notes and boards</title>
+    <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#1a1c21" />
+    <link rel="stylesheet" href="./app.css?v=6" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="topbar">
+      <button id="nav-toggle" class="btn icon" aria-label="Show the library" title="Show the library">☰</button>
+
+      <div class="brand">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <div class="brand-text">
+          <h1>Syncraft</h1>
+          <p>Notes and boards</p>
+        </div>
+      </div>
+
+      <div id="crumbs" class="crumbs" aria-live="polite"></div>
+
+      <div class="actions">
+        <button id="back" class="btn" hidden title="Back to the page (Esc)">← Back</button>
+        <button id="wrap" class="btn" hidden title="Wrap the selected ideas into a group (W)">Wrap</button>
+        <button id="undo-btn" class="btn icon" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+        <button id="redo-btn" class="btn icon" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
+        <div id="colors" class="colors" role="group" aria-label="Note colour"></div>
+        <button id="add-note" class="btn primary" title="Add an idea (N)">+ Idea</button>
+        <button id="search-btn" class="btn icon" aria-label="Search all work" title="Search all work (Ctrl+K)">⌕</button>
+        <button id="fit" class="btn" title="Fit the board on screen">Fit</button>
+        <button id="menu-btn" class="btn icon" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" title="More actions">⋯</button>
+      </div>
+    </header>
+
+    <nav id="menubar" class="menubar" aria-label="Application menu">
+      <button class="menu-root" data-app-menu="home" aria-haspopup="menu" aria-expanded="false">Home</button>
+      <button class="menu-root" data-app-menu="file" aria-haspopup="menu" aria-expanded="false">File</button>
+      <button class="menu-root" data-app-menu="edit" aria-haspopup="menu" aria-expanded="false">Edit</button>
+      <button class="menu-root" data-app-menu="view" aria-haspopup="menu" aria-expanded="false">View</button>
+      <button class="menu-root" data-app-menu="insert" aria-haspopup="menu" aria-expanded="false">Insert</button>
+      <button class="menu-root" data-app-menu="format" aria-haspopup="menu" aria-expanded="false">Format</button>
+      <button class="menu-root" data-app-menu="help" aria-haspopup="menu" aria-expanded="false">Help</button>
+    </nav>
+    <div id="app-menu" class="app-menu" role="menu" hidden></div>
+    <div id="group-menu" class="group-menu" role="menu" hidden>
+      <button data-group-act="edit" role="menuitem">Edit group</button>
+      <button data-group-act="open" role="menuitem">Go to group</button>
+    </div>
+    <div id="tree-menu" class="group-menu" role="menu" hidden>
+      <button data-tree-act="edit" role="menuitem">Edit idea</button>
+      <button data-tree-act="copy" role="menuitem">Copy idea</button>
+      <button data-tree-act="open" role="menuitem">Open group</button>
+    </div>
+
+    <div class="tabs-bar">
+      <button class="bar-arrow" data-scroll="tabs" data-dir="-1" aria-label="Scroll forms left" hidden>‹</button>
+      <nav id="tabs" class="tabs" role="tablist" aria-label="The 11 forms"></nav>
+      <button class="bar-arrow" data-scroll="tabs" data-dir="1" aria-label="Scroll forms right" hidden>›</button>
+    </div>
+
+    <div class="shell">
+      <button id="sidebar-open" class="sidebar-open" aria-label="Open the library" title="Open the library">›</button>
+      <aside id="sidebar" class="sidebar" aria-label="Library">
+        <div class="search">
+          <input id="search" type="search" placeholder="Search the library…" autocomplete="off" aria-label="Search the library" />
+          <button id="sidebar-close" class="sidebar-close" aria-label="Close the library" title="Close the library">‹</button>
+        </div>
+        <div id="tree-tools" class="tree-tools" hidden>
+          <div class="tree-tool-row">
+            <span class="tree-tool-label">Sections</span>
+            <button id="collapse-sections" class="tree-tool" title="Close every shelf, binder and folder">Collapse all</button>
+            <button id="expand-sections" class="tree-tool" title="Open every shelf, binder and folder">Expand all</button>
+          </div>
+          <div class="tree-tool-row">
+            <span class="tree-tool-label">Groups</span>
+            <button id="collapse-groups" class="tree-tool" title="Close every group in this tree">Collapse all</button>
+            <button id="expand-groups" class="tree-tool" title="Open every group in this tree">Expand all</button>
+          </div>
+        </div>
+        <div id="tree" class="tree" role="tree" aria-label="Shelves, binders, folders and pages"></div>
+        <p class="sidebar-foot">Saved in this browser. Export to keep a copy.</p>
+      </aside>
+
+      <aside id="rail" class="rail" aria-label="Layers">
+        <h2>Layer</h2>
+        <ol id="rail-list"></ol>
+      </aside>
+
+            <main id="stage" class="stage" aria-label="Board">
+
+        <div id="canvas"></div>
+        <svg id="ink-layer" class="ink-layer" aria-hidden="true"></svg>
+        <div id="marquee" class="marquee" hidden></div>
+        <section id="section-view" class="section-view" role="region" aria-label="Section" hidden></section>
+
+        <div id="empty" class="empty" hidden>
+          <div class="card">
+            <span class="empty-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <h2>This board is empty</h2>
+            <p>Double-click anywhere to write an idea. Drag ideas to move them. Drop one on a page to file it.</p>
+            <button id="empty-add" class="btn primary">Add the first idea</button>
+          </div>
+        </div>
+
+        <div id="size-panel" class="size-panel" hidden>
+          <span>Size</span>
+          <label>W <input id="size-w" type="number" min="130" max="900" step="10" /></label>
+          <label>H <input id="size-h" type="number" min="70" max="700" step="10" /></label>
+          <button id="size-apply" class="btn" type="button">Set</button>
+        </div>
+
+        <div id="ink-bar" class="ink-bar" role="group" aria-label="Ink">
+          <button id="ink-toggle" class="zb" type="button" title="Pen: draw on this board" aria-pressed="false">✎</button>
+          <select id="ink-color" title="Ink colour" aria-label="Ink colour">
+            <option value="#1f2228">Ink black</option>
+            <option value="#e03131">Red</option>
+            <option value="#1971c2">Blue</option>
+            <option value="#2f9e44">Green</option>
+          </select>
+          <button id="ink-undo" class="zb" type="button" title="Remove the last stroke">↶</button>
+          <button id="ink-clear" class="zb" type="button" title="Clear the ink on this board">🗑</button>
+        </div>
+
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button id="zoom-out" class="zb" title="Zoom out">−</button>
+          <span id="zoom-label">100%</span>
+          <button id="zoom-in" class="zb" title="Zoom in">+</button>
+        </div>
+      </main>
+    </div>
+
+    <div class="cats-bar">
+      <button class="bar-arrow" data-scroll="cats" data-dir="-1" aria-label="Scroll categories left" hidden>‹</button>
+      <nav id="cats" class="cats" aria-label="Categories and groupings"></nav>
+      <button class="bar-arrow" data-scroll="cats" data-dir="1" aria-label="Scroll categories right" hidden>›</button>
+    </div>
+
+    <div id="menu" class="menu" role="menu" hidden>
+      <button data-menu="capture" role="menuitem">Add from clipboard…</button>
+      <button data-menu="capture-file" role="menuitem">Add a file…</button>
+      <hr />
+      <button data-menu="file" role="menuitem">File the selected idea…</button>
+      <button data-menu="name" role="menuitem">Name the selected idea…</button>
+      <button data-menu="rest" role="menuitem">Pause and rest the selected idea</button>
+      <button data-menu="copy" role="menuitem">Copy selected boxes</button>
+      <button data-menu="paste" role="menuitem">Paste copied boxes</button>
+      <button data-menu="export" role="menuitem">Export a copy</button>
+      <button data-menu="import" role="menuitem">Open a copy…</button>
+      <button data-menu="sample" role="menuitem">Load example work…</button>
+      <button data-menu="clear" role="menuitem">Clear this board</button>
+      <hr />
+      <button data-menu="rules" role="menuitem">Link analyser rules…</button>
+      <button data-menu="input-plugins" role="menuitem">Input plugins…</button>
+      <button data-menu="help" role="menuitem">Keys and ideas</button>
+    </div>
+
+    <input id="file-input" type="file" accept="application/json,.json" hidden />
+    <input id="onenote-input" type="file" accept=".html,.htm,text/html" multiple hidden />
+    <input id="capture-file-input" type="file" hidden />
+
+    <dialog id="capture-dialog" class="dialog capture-dialog">
+      <form method="dialog" id="capture-form">
+        <h2 id="capture-heading">Add what you have</h2>
+        <p class="muted">Say what it is, where it sits, and what it belongs to.</p>
+        <div id="capture-preview" class="capture-preview"></div>
+        <label class="field">
+          <span>Title (optional)</span>
+          <input id="capture-title" type="text" maxlength="128" placeholder="A clear title" autocomplete="off" />
+        </label>
+        <div class="field">
+          <span>What is it?</span>
+          <div id="capture-types" class="capture-chips"></div>
+        </div>
+        <label class="field">
+          <span>Where on the ladder?</span>
+          <select id="capture-stage"></select>
+        </label>
+        <label class="field">
+          <span>Sub category</span>
+          <input id="capture-subcategory" type="text" maxlength="128" placeholder="General" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Information</span>
+          <textarea id="capture-info" rows="2" maxlength="2000" placeholder="Details that travel with this item"></textarea>
+        </label>
+        <div class="field">
+          <span>Colour</span>
+          <div id="capture-colors" class="colors pick-colors" role="group" aria-label="Item colour"></div>
+        </div>
+        <label class="field">
+          <span>Link to something that exists</span>
+          <input id="capture-search" type="search" placeholder="Search boards, groups, ideas…" autocomplete="off" />
+        </label>
+        <div id="capture-results" class="capture-results"></div>
+        <button type="button" class="rules-link" id="capture-link-rules">Link analyser rules…</button>
+        <button type="button" class="rules-link" id="capture-input-plugins">Input plugins…</button>
+        <menu>
+          <button class="btn" id="capture-cancel" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" type="button" id="capture-add">Add it</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="editor-dialog" class="dialog editor-dialog">
+      <form id="editor-form">
+        <div class="editor-head">
+          <div>
+            <span class="editor-kicker">The page writes</span>
+            <h2>Write in the note</h2>
+          </div>
+          <span id="editor-capture-note" class="editor-capture-note" hidden>Captured item</span>
+        </div>
+        <label class="field">
+          <span>Title (optional)</span>
+          <input id="editor-title" type="text" maxlength="128" autocomplete="off" placeholder="A clear title" />
+        </label>
+        <div class="editor-meta">
+          <label class="field">
+            <span>Sub category</span>
+            <input id="editor-subcategory" type="text" maxlength="128" autocomplete="off" placeholder="General" />
+          </label>
+          <label class="field">
+            <span>Information</span>
+            <textarea id="editor-info" rows="1" maxlength="2000" placeholder="Details that travel with this note"></textarea>
+          </label>
+          <label class="field field-wide">
+            <span>Tags (up to 8, separated by commas)</span>
+            <input id="editor-tags" type="text" maxlength="200" autocomplete="off" placeholder="cork, sample, supplier" />
+          </label>
+        </div>
+        <div class="editor-color-row">
+          <span>Colour</span>
+          <div id="editor-colors" class="colors pick-colors" role="group" aria-label="Note colour"></div>
+        </div>
+        <div id="editor-mount" class="editor-mount"></div>
+        <p class="muted editor-hint">Rich text: headings, lists, tables, links, pictures and colours. If the title is empty, the first line becomes the title. Saved text stays in this browser.</p>
+        <menu>
+          <button class="btn" type="button" id="editor-cancel">Cancel</button>
+          <button class="btn primary" type="button" id="editor-save">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="group-dialog" class="dialog">
+      <form method="dialog" id="group-form">
+        <h2>Edit group</h2>
+        <p class="muted">The ideas inside stay in the group.</p>
+        <label class="field">
+          <span>Title</span>
+          <input id="group-title" type="text" maxlength="128" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Sub category</span>
+          <input id="group-subcategory" type="text" maxlength="128" autocomplete="off" placeholder="General" />
+        </label>
+        <label class="field">
+          <span>Information</span>
+          <textarea id="group-info" rows="2" maxlength="2000" placeholder="Details that travel with this group"></textarea>
+        </label>
+        <div class="editor-color-row">
+          <span>Colour</span>
+          <div id="group-colors" class="colors pick-colors" role="group" aria-label="Group colour"></div>
+        </div>
+        <menu>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" id="group-save" value="ok">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="link-rules-dialog" class="dialog rules-dialog">
+      <form method="dialog" id="link-rules-form">
+        <div class="rules-head">
+          <div>
+            <h2>Link analyser</h2>
+            <p class="muted">Rules change a pasted link before the capture opens. They run in order. The first match wins.</p>
+          </div>
+          <button type="button" class="btn icon" id="link-rules-close" aria-label="Close link rules">×</button>
+        </div>
+        <div class="rules-test">
+          <input id="link-rule-test" type="text" placeholder="Paste a link to test…" autocomplete="off" />
+          <button type="button" class="btn" id="link-rule-test-btn">Analyse</button>
+        </div>
+        <div id="link-rules-preview" class="rules-preview" hidden></div>
+        <div class="rules-list-head">
+          <h3>Rules</h3>
+          <button type="button" class="btn" id="link-rule-add">+ Add rule</button>
+        </div>
+        <div id="link-rule-list" class="rules-list"></div>
+        <label class="field rules-script">
+          <span>Script (optional)</span>
+          <textarea id="link-rules-script" rows="5" spellcheck="false" placeholder="return { subcategory: 'Web' };"></textarea>
+        </label>
+        <p class="muted rules-hint">Script has url, host, path, query, result and rule. Return fields to change the note. A syntax error stops the save.</p>
+        <menu>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" type="button" id="link-rules-save">Save rules</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="input-plugins-dialog" class="dialog rules-dialog">
+      <form method="dialog" id="input-plugins-form">
+        <div class="rules-head">
+          <div>
+            <h2>Input plugins</h2>
+            <p class="muted">Plugins read a file or clipboard input before the capture opens. They run in order. The first match wins.</p>
+          </div>
+          <button type="button" class="btn icon" id="input-plugins-close" aria-label="Close input plugins">×</button>
+        </div>
+        <div class="plugin-test">
+          <input id="plugin-test-name" type="text" placeholder="File name, e.g. notes.md" autocomplete="off" />
+          <textarea id="plugin-test-text" rows="2" placeholder="Sample text or JSON…"></textarea>
+          <button type="button" class="btn" id="plugin-test-btn">Test</button>
+        </div>
+        <div id="plugin-preview" class="rules-preview" hidden></div>
+        <div class="rules-list-head">
+          <h3>Plugins</h3>
+          <button type="button" class="btn" id="plugin-add">+ Add plugin</button>
+        </div>
+        <div id="input-plugin-list" class="rules-list"></div>
+        <p class="muted rules-hint">Script has name, mime, size, kind, text, html, image, plain, result and json. Return fields to change the note. A syntax error stops the save.</p>
+        <menu>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" type="button" id="input-plugins-save">Save plugins</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="name-dialog" class="dialog">
+      <form method="dialog" id="name-form">
+        <h2 id="name-title">Name it</h2>
+        <p class="muted" id="name-hint">A short name. You can change it later.</p>
+        <input id="name-input" type="text" maxlength="128" required autocomplete="off" />
+        <menu>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" id="name-save" value="ok">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="file-dialog" class="dialog">
+      <form method="dialog" id="file-form">
+        <h2>File this idea</h2>
+        <p class="muted">Pick a page, or send the idea back to the Inbox.</p>
+        <label class="field">
+          <span>Send to</span>
+          <select id="file-target" required></select>
+        </label>
+        <menu>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" value="ok">File it</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="search-dialog" class="dialog search-dialog">
+      <form method="dialog" id="search-form">
+        <div class="search-head">
+          <div>
+            <h2>Search all work</h2>
+            <p class="muted">Find boards, groups, ideas and captures by section.</p>
+          </div>
+          <button class="btn icon" value="cancel" aria-label="Close search">×</button>
+        </div>
+        <input id="search-all" class="search-input" type="search" placeholder="Search boards, groups, ideas and captures…" autocomplete="off" aria-label="Search all work" />
+        <div id="search-summary" class="search-summary"></div>
+        <div id="search-results" class="search-results"></div>
+      </form>
+    </dialog>
+
+    <dialog id="help-dialog" class="dialog wide">
+      <form method="dialog">
+        <h2>How Syncraft works</h2>
+        <div class="help-cols">
+          <div>
+            <h3>The library</h3>
+            <p>Shelves hold binders. A binder holds folders. A folder holds pages. The words are temporary.</p>
+            <p>The 11 forms run across the top. Each opens a list for that form. The bottom bar groups the work: shelves, binders, folders, boards, groups, loose ideas and rest.</p>
+            <p>The <b>Workbench</b> tab at the far left of the bottom bar shows all 11 forms in one view. Open a form from there.</p>
+            <p>The menu bar has <b>Home</b>, <b>File</b>, <b>Edit</b>, <b>View</b>, <b>Insert</b>, <b>Format</b> and <b>Help</b>. File and View hold the usual commands.</p>
+            <p>Press <b>Ctrl/Cmd+K</b>, or click the magnifier, to search all work. Results group by section and group.</p>
+            <p>Use the small arrow at the search to close the library, and the arrow at the left edge to open it. Sections and Groups each have Collapse all and Expand all. Groups indent under their parent, even when the parent is a note.</p>
+            <p>The Inbox holds quick ideas that have no page yet. Drag an idea onto a page in the library to file it.</p>
+            <p>Every page is a board, so you can write in the order you think, not only from top to bottom.</p>
+          </div>
+          <div>
+            <h3>The board</h3>
+            <ul>
+              <li><b>N</b> or double-click: a new idea.</li>
+              <li>Hold <b>Shift</b> or <b>Ctrl</b> and click to select more than one idea. Drag on empty board space to select a group of boxes. Then press <b>Wrap</b>.</li>
+              <li>Drag any selected box to move the whole group. Drag selected boxes onto a page in the library to move them there. Groups stay on their page. <b>Ctrl/Cmd+C</b> copies and <b>Ctrl/Cmd+V</b> pastes.</li>
+              <li><b>F2</b> names the selected idea or group. <b>Enter</b> opens a group.</li>
+              <li>Right-click a group, or use its <b>Edit group</b> button, to change its title, sub category, information and colour. <b>Go to group</b> opens it.</li>
+              <li><b>R</b> pauses the selected idea. It waits under Resting; click to resume.</li>
+              <li>Drag an idea by its paper. Drag any corner or edge to resize it. Select one box to type an exact size in the Size panel. A box stops at the size that fits its title, text and actions.</li>
+              <li>The top bar has 16 basic colours. The <b>+</b> button opens the Craft colour selector for any other colour.</li>
+              <li>Double-click an idea to open the rich editor. <b>Save</b> keeps it; <b>Esc</b> closes without saving.</li>
+              <li><b>Delete</b> removes the selected idea. Use the top bar <b>↶</b> and <b>↷</b> buttons, or <b>Ctrl/Cmd+Z</b>, to undo and redo.</li>
+              <li>Wheel zooms. Hold <b>Space</b> and drag, or drag with the middle button, to move the board.</li>
+              <li>The idea menu files an idea to another page.</li>
+              <li>Paste something, drop a file, or use <b>⋯ → Add from clipboard</b>. Say what it is, choose its form, and link it to work that already exists.</li>
+              <li>Paste a web link. The app reads the address and builds a title, sub category and information. X, LinkedIn, Indeed, GitHub, YouTube and Reddit get special handling. You can change the title before you add it.</li>
+              <li><b>On this board</b>, <b>Loose ideas</b> and <b>Resting</b> are tree sections. Click a title to hide or show its items. When the Inbox is open, use <b>Back</b> in the On this board row to return to the last page.</li>
+              <li>Hover an idea or group in the left tree for the <b>✎ Edit</b> and <b>⧉ Copy</b> flags. Right-click for the same actions. A copied group includes its ideas; paste with <b>Ctrl/Cmd+V</b>.</li>
+              <li><b>Insert → Link analyser rules…</b> or the link under the capture results opens the rules. Match by URL, host or regex. The first matching rule wins. A rule can set the title, type, form, sub category, colour and information. Add a script for more control, then test a URL before you save. Default rules cover X, Twitter, LinkedIn, GitHub, YouTube, Reddit and Indeed.</li>
+              <li><b>Insert → Input plugins…</b> opens the plugins for files and clipboard input. Default plugins cover Markdown, JSON, HTML, CSV, text, images, PDFs and clipboard text or HTML. Match a file extension, a MIME type or a clipboard kind. A plugin can set the note fields. Add a script for more control, then test a file name and sample text.</li>
+            </ul>
+          </div>
+        </div>
+        <menu><button class="btn primary" value="close">Back to the board</button></menu>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="./js/vendor/craft-colors.js"></script>
+    <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
+    <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
