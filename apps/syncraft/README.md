@@ -232,6 +232,20 @@ The full model, the class ladder and the rules for wrap and open are in
 
 ## Limit of this version
 
+A document line has a kind. Hover a line and pick the kind in the small box on
+the left: Title, Heading, Text, Bullet, Number, Check, Highlight, Quote, Code,
+Table, Date or File. **+ line** at the foot of the card adds a line. A table
+writes its rows as `Head | Head 2; Value | Value 2`, one row per `;`. A date
+line holds `YYYY-MM-DD`. A file line holds one file up to 400 KB; click it to
+save the file again.
+
+A line can also hold a link and coloured text. `[label](https://example.com)`
+becomes a link. `{blue}text{/}` takes a colour: red, green, blue, orange,
+purple or grey. The excerpt card shows the same way.
+
+Every date line of a board shows in the **Calendar** view. Days with a date
+carry a dot, and the list under the grid opens the card.
+
 A pin point is one line of a document, tied to one card. The card stores the
 pin, not the text:
 

@@ -28,6 +28,12 @@ into the card and stops at the item. Every section from the bottom bar shows
 its work as a board, a list or an explorer tree. Fit in the corner fits the
 whole board on the screen, or centers it at 100, 75, 50 or 25 percent.
 
+A document line can be a quote, a code block, a table, a date or a file. A kind
+box on each line changes it. A table writes rows with `;` and cells with `|`.
+A line takes `[label](url)` for a link and `{blue}text{/}` for colour. The
+Calendar view shows every date line of the board, and a file line holds one
+file up to 400 KB.
+
 A pin point is a record: pinId, docId, sectionId, quoteText, index, headingPath,
 charStart, charEnd, prefix and suffix. The badge on its card reads docId#pinId.
 A click opens the document and flashes the line. The card finds the line by its

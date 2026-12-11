@@ -682,9 +682,65 @@ function cleanList(raw) {
 
 // A document card holds named sections: headings, paragraphs, bullets,
 // checks and highlighted text. Each section can hold a string.
+const DOC_KINDS = [
+  { v: 'h1', label: 'Title' },
+  { v: 'h2', label: 'Heading' },
+  { v: 'p', label: 'Text' },
+  { v: 'bullet', label: 'Bullet' },
+  { v: 'num', label: 'Number' },
+  { v: 'check', label: 'Check' },
+  { v: 'mark', label: 'Highlight' },
+  { v: 'quote', label: 'Quote' },
+  { v: 'code', label: 'Code' },
+  { v: 'table', label: 'Table' },
+  { v: 'date', label: 'Date' },
+  { v: 'file', label: 'File' },
+];
+
+// {red}text{/} is coloured text. [label](url) is a link.
+const INLINE_COLORS = { red: '#c92a2a', green: '#2b8a3e', blue: '#1864ab', orange: '#d9480f', purple: '#7048e8', grey: '#6b6b6b' };
+
+function inlineNode(text) {
+  const frag = document.createDocumentFragment();
+  const raw = String(text == null ? '' : text);
+  const re = /\{(red|green|blue|orange|purple|grey)\}([\s\S]*?)\{\/\}|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let last = 0;
+  let hit = re.exec(raw);
+  while (hit) {
+    if (hit.index > last) frag.append(document.createTextNode(raw.slice(last, hit.index)));
+    if (hit[1]) {
+      const span = document.createElement('span');
+      span.className = 'inline-color';
+      span.style.color = INLINE_COLORS[hit[1]];
+      span.textContent = hit[2];
+      frag.append(span);
+    } else {
+      const link = document.createElement('a');
+      link.href = hit[4];
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.draggable = false;
+      link.textContent = hit[3];
+      frag.append(link);
+    }
+    last = re.lastIndex;
+    hit = re.exec(raw);
+  }
+  if (last < raw.length) frag.append(document.createTextNode(raw.slice(last)));
+  return frag;
+}
+
+function formatDate(iso) {
+  const at = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  if (Number.isNaN(at.getTime())) return String(iso || 'No date');
+  return at.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// A document card holds named sections: headings, paragraphs, bullets,
+// checks, highlights, quotes, code, tables, dates and files.
 function cleanDoc(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const kinds = ['h1', 'h2', 'p', 'bullet', 'num', 'check', 'mark'];
+  const kinds = DOC_KINDS.map((kind) => kind.v);
   const sections = (Array.isArray(raw.sections) ? raw.sections : [])
     .filter((sec) => sec && typeof sec === 'object')
     .slice(0, 40)
@@ -693,6 +749,13 @@ function cleanDoc(raw) {
       kind: kinds.includes(sec.kind) ? sec.kind : 'p',
       text: String(sec.text == null ? '' : sec.text).slice(0, 400),
       checked: !!sec.checked,
+      file: sec.file && sec.file.data
+        ? {
+          name: String(sec.file.name || 'file').slice(0, 120),
+          type: String(sec.file.type || '').slice(0, 80),
+          data: String(sec.file.data).slice(0, 700000),
+        }
+        : null,
     }));
   return { sections };
 }
@@ -1315,7 +1378,7 @@ function applySaved(saved) {
         resting: sections.resting !== false,
       };
     }
-    if (['board', 'list', 'explorer', 'sheet', 'tree', 'pie'].includes(saved.ui.sectionMode)) sectionMode = saved.ui.sectionMode;
+    if (['board', 'list', 'explorer', 'sheet', 'tree', 'pie', 'calendar'].includes(saved.ui.sectionMode)) sectionMode = saved.ui.sectionMode;
     const sort = saved.ui.sheetSort;
     if (sort && ['name', 'kind', 'stageKey', 'depth', 'strings'].includes(sort.key) && (sort.dir === 1 || sort.dir === -1)) sheetSort = { key: sort.key, dir: sort.dir };
     if (saved.ui.lastBoardId && typeof saved.ui.lastBoardId === 'string') lastBoardId = saved.ui.lastBoardId;
@@ -1987,6 +2050,7 @@ function renderSection() {
           <button type="button" data-view-mode="sheet" class="${sectionMode === 'sheet' ? 'on' : ''}" aria-pressed="${sectionMode === 'sheet'}">Sheet</button>
           <button type="button" data-view-mode="tree" class="${sectionMode === 'tree' ? 'on' : ''}" aria-pressed="${sectionMode === 'tree'}">Tree</button>
           <button type="button" data-view-mode="pie" class="${sectionMode === 'pie' ? 'on' : ''}" aria-pressed="${sectionMode === 'pie'}">Pie</button>
+          <button type="button" data-view-mode="calendar" class="${sectionMode === 'calendar' ? 'on' : ''}" aria-pressed="${sectionMode === 'calendar'}">Calendar</button>
         </div>
         <button class="section-back" data-back-board="1">← Back to board</button>
       </div>
@@ -2020,6 +2084,7 @@ function sectionBodyHtml(cards, gridClass, emptyText) {
   if (sectionMode === 'sheet') return sheetHtml(cards);
   if (sectionMode === 'tree') return treeHtml();
   if (sectionMode === 'pie') return pieHtml(cards);
+  if (sectionMode === 'calendar') return calendarHtml(cards);
   if (sectionMode === 'explorer') {
     const groups = new Map();
     for (const card of cards) {
@@ -2113,6 +2178,61 @@ function sheetHtml(cards) {
         <span class="sheet-parent">${esc(row.parentName || '\u2014')}</span>
         <span class="sheet-strings">${row.strings}</span>
       </button>`).join('')}
+  </div>`;
+}
+
+// Every date line on the board, with the card that holds it.
+function calendarDates(cards) {
+  const out = [];
+  for (const card of cards) {
+    const note = findActiveNote(card.id);
+    if (!note || !note.doc) continue;
+    for (const sec of note.doc.sections || []) {
+      if (sec.kind !== 'date') continue;
+      const iso = String(sec.text || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+      out.push({ iso, note });
+    }
+  }
+  return out;
+}
+
+function calendarHtml(cards) {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  const first = new Date(year, month, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const daysIn = new Date(year, month + 1, 0).getDate();
+  const dates = calendarDates(cards);
+  const byDay = new Map();
+  for (const item of dates) {
+    const at = new Date(item.iso + 'T00:00:00');
+    if (at.getFullYear() !== year || at.getMonth() !== month) continue;
+    if (!byDay.has(at.getDate())) byDay.set(at.getDate(), []);
+    byDay.get(at.getDate()).push(item);
+  }
+  const cells = [];
+  for (let i = 0; i < lead; i += 1) cells.push('<button type="button" class="cal-day blank" disabled></button>');
+  for (let day = 1; day <= daysIn; day += 1) {
+    const hits = byDay.get(day) || [];
+    const cls = 'cal-day' + (hits.length ? ' has' : '') + (day === today.getDate() ? ' today' : '');
+    const title = hits.map((item) => truncateTitle(displayTitle(item.note))).join(', ');
+    cells.push(`<button type="button" class="${cls}"${hits.length ? ` data-cal-open="${esc(hits[0].note.id)}"` : ''} title="${esc(title)}"><b>${day}</b>${hits.length ? '<span class="cal-dot"></span>' : ''}</button>`);
+  }
+  while (cells.length % 7) cells.push('<button type="button" class="cal-day blank" disabled></button>');
+  const monthName = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<span>${day}</span>`).join('');
+  const list = dates.slice().sort((a, b) => a.iso.localeCompare(b.iso)).map((item) => `
+    <button type="button" class="cal-row" data-cal-open="${esc(item.note.id)}" style="--c:${colorHex(item.note.color)}">
+      <span class="cal-when">${esc(formatDate(item.iso))}</span>
+      <span class="cal-what">${esc(truncateTitle(displayTitle(item.note)))}</span>
+    </button>`).join('');
+  return `<div class="cal-wrap">
+    <div class="cal-head"><b>${esc(monthName)}</b><span>${dates.length ? dates.length + (dates.length === 1 ? ' date' : ' dates') + ' on this board' : 'No date lines yet. Add a Date line to a document.'}</span></div>
+    <div class="cal-grid cal-week">${week}</div>
+    <div class="cal-grid">${cells.join('')}</div>
+    ${list ? `<div class="cal-list">${list}</div>` : ''}
   </div>`;
 }
 
@@ -3311,16 +3431,62 @@ function docBody(note) {
       const mark = document.createElement('mark');
       mark.textContent = sec.text;
       text.append(mark);
+    } else if (sec.kind === 'quote') {
+      text.append(inlineNode(sec.text));
+    } else if (sec.kind === 'code') {
+      const code = document.createElement('pre');
+      code.className = 'doc-code';
+      code.textContent = sec.text;
+      text.append(code);
+    } else if (sec.kind === 'table') {
+      const table = document.createElement('table');
+      table.className = 'doc-table';
+      String(sec.text || '').split(';').map((lineRow) => lineRow.trim()).filter(Boolean).forEach((lineRow, index) => {
+        const tr = document.createElement('tr');
+        lineRow.split('|').map((cell) => cell.trim()).forEach((cell) => {
+          const cellEl = document.createElement(index === 0 ? 'th' : 'td');
+          cellEl.append(inlineNode(cell));
+          tr.append(cellEl);
+        });
+        table.append(tr);
+      });
+      text.append(table);
+    } else if (sec.kind === 'date') {
+      const time = document.createElement('time');
+      time.className = 'doc-date';
+      time.dateTime = String(sec.text || '').slice(0, 10);
+      time.textContent = formatDate(sec.text);
+      text.append(time);
+    } else if (sec.kind === 'file') {
+      const file = document.createElement('button');
+      file.type = 'button';
+      file.className = 'doc-file';
+      file.dataset.docFile = sec.id;
+      file.textContent = (sec.file && sec.file.name ? '\ud83d\udcce ' + sec.file.name : '\ud83d\udcce Attach a file');
+      file.title = sec.file ? 'Open or save ' + sec.file.name : 'Attach a file to this line';
+      text.append(file);
     } else {
-      text.textContent = sec.text;
+      text.append(inlineNode(sec.text));
     }
+    row.classList.add('kind-' + sec.kind);
     const pin = document.createElement('button');
     pin.type = 'button';
     pin.className = 'doc-pin' + (pinned.has(sec.id) ? ' on' : '');
     pin.dataset.docPin = sec.id;
     pin.textContent = pinned.has(sec.id) ? 'Unpin' : 'Pin';
     pin.title = pinned.has(sec.id) ? 'Take this line off the board' : 'Put this line on the board as its own card';
-    row.append(listAnchorBtn('sec:' + sec.id + ':left'), text, pin, listAnchorBtn('sec:' + sec.id + ':right'));
+    const kindPick = document.createElement('select');
+    kindPick.className = 'doc-kind';
+    kindPick.dataset.docKind = sec.id;
+    kindPick.title = 'The kind of this line';
+    DOC_KINDS.forEach((kind) => {
+      const option = document.createElement('option');
+      option.value = kind.v;
+      option.textContent = kind.label;
+      if (kind.v === sec.kind) option.selected = true;
+      kindPick.append(option);
+    });
+    row.append(listAnchorBtn('sec:' + sec.id + ':left'), kindPick, text, pin, listAnchorBtn('sec:' + sec.id + ':right'));
     body.append(row);
   });
   if (!note.doc.sections.length) {
@@ -3341,6 +3507,13 @@ function docBody(note) {
     sum.title = 'A check line is true when it is ticked. AND is true only when every line is true.';
     body.append(sum);
   }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'doc-add';
+  add.dataset.docAdd = '1';
+  add.textContent = '+ line';
+  add.title = 'Add a line to this document';
+  body.append(add);
   return body;
 }
 
@@ -3463,9 +3636,12 @@ function excerptEl(note) {
   } else if (src.sec.kind === 'check') {
     body.textContent = (src.sec.checked ? '☑ ' : '☐ ') + src.sec.text;
   } else if (src.sec.kind === 'bullet' || src.sec.kind === 'num') {
-    body.textContent = '• ' + src.sec.text;
-  } else {
+    body.textContent = '• ';
+    body.append(inlineNode(src.sec.text));
+  } else if (src.sec.kind === 'code' || src.sec.kind === 'table') {
     body.textContent = src.sec.text;
+  } else {
+    body.append(inlineNode(src.sec.text));
   }
 
   const foot = document.createElement('div');
@@ -6740,6 +6916,62 @@ function makeDoc(noteId) {
   toast('Document added to card ' + numberLabel(noteId) + '. Each line can hold a string.');
 }
 
+// A file can hang on one document line. Small files travel inside the work.
+let docFileTarget = null;
+
+function attachDocFile(noteId, secId) {
+  const input = $('doc-file-input');
+  if (!input) return;
+  docFileTarget = { noteId, secId };
+  input.value = '';
+  input.click();
+}
+
+async function applyDocFile(noteId, secId, file) {
+  const note = findActiveNote(noteId);
+  const sec = note && note.doc && note.doc.sections.find((item) => item.id === secId);
+  if (!sec || !file) return;
+  if (file.size > 400000) {
+    toast('That file is too big. Keep it under 400 KB.');
+    return;
+  }
+  const data = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+  if (!data) {
+    toast('The file could not be read.');
+    return;
+  }
+  mark();
+  sec.kind = 'file';
+  sec.text = file.name.slice(0, 200);
+  sec.file = { name: file.name.slice(0, 120), type: file.type || '', data };
+  persist();
+  renderAll();
+  toast('File attached to this line.');
+}
+
+function openDocFile(noteId, secId) {
+  const note = findActiveNote(noteId);
+  const sec = note && note.doc && note.doc.sections.find((item) => item.id === secId);
+  if (!sec) return;
+  if (!sec.file) {
+    attachDocFile(noteId, secId);
+    return;
+  }
+  const link = document.createElement('a');
+  link.href = sec.file.data;
+  link.download = sec.file.name || 'file';
+  link.rel = 'noopener';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  toast('Saved ' + sec.file.name + '.');
+}
+
 function addDocSection(noteId) {
   const note = findActiveNote(noteId);
   if (!note || !note.doc) return;
@@ -7260,7 +7492,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-doc-pin], [data-excerpt-open], [data-excerpt-unpin]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-doc-pin], [data-doc-add], [data-doc-file], [data-doc-kind], [data-excerpt-open], [data-excerpt-unpin]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -7291,7 +7523,7 @@ canvas.addEventListener('dblclick', (event) => {
 });
 
 canvas.addEventListener('click', (event) => {
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-doc-pin], [data-excerpt-open], [data-excerpt-unpin]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-doc-pin], [data-doc-add], [data-doc-file], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -7303,6 +7535,8 @@ canvas.addEventListener('click', (event) => {
   const note = el ? findActiveNote(el.dataset.id) : null;
   if (!note) return;
   if (action.dataset.docPin) pinDocSection(note.id, action.dataset.docPin);
+  else if (action.dataset.docAdd) addDocSection(note.id);
+  else if (action.dataset.docFile) openDocFile(note.id, action.dataset.docFile);
   else if (action.dataset.excerptOpen) openExcerptSource(note);
   else if (action.dataset.excerptUnpin) pinDocSection(note.excerpt.docId || note.excerpt.cardId, note.excerpt.sectionId);
   else if (action.dataset.looseEdit) editLoose(note);
@@ -8526,6 +8760,38 @@ todoListEl.addEventListener('click', (event) => {
     renderTodoPanel();
   }
 });
+canvas.addEventListener('change', (event) => {
+  const pick = event.target.closest('[data-doc-kind]');
+  if (!pick) return;
+  const holder = pick.closest('.note');
+  const note = holder ? findActiveNote(holder.dataset.id) : null;
+  const sec = note && note.doc && note.doc.sections.find((item) => item.id === pick.dataset.docKind);
+  if (!sec) return;
+  const next = pick.value;
+  if (next === 'file' && !sec.file) {
+    attachDocFile(note.id, sec.id);
+    renderBoard();
+    return;
+  }
+  mark();
+  sec.kind = next;
+  if (next === 'date' && !/^\d{4}-\d{2}-\d{2}/.test(String(sec.text || ''))) sec.text = new Date().toISOString().slice(0, 10);
+  if (next === 'table' && !String(sec.text || '').includes('|')) sec.text = 'Item | Owner; Plan | Me; Build | Me';
+  persist();
+  renderBoard();
+  toast('Line kind: ' + next + '.');
+});
+
+const docFileInput = $('doc-file-input');
+if (docFileInput) {
+  docFileInput.addEventListener('change', () => {
+    const file = docFileInput.files && docFileInput.files[0];
+    const target = docFileTarget;
+    docFileTarget = null;
+    if (file && target) applyDocFile(target.noteId, target.secId, file);
+  });
+}
+
 canvas.addEventListener('click', (event) => {
   const box = event.target.closest('[data-doc-check]');
   if (box) {
@@ -8772,6 +9038,13 @@ sectionViewEl.addEventListener('click', (event) => {
     sheetSort = { key, dir: sheetSort.key === key ? -sheetSort.dir : 1 };
     persist();
     renderSection();
+    return;
+  }
+  const calHit = event.target.closest('[data-cal-open]');
+  if (calHit) {
+    sectionView = null;
+    renderAll();
+    selectNote(calHit.dataset.calOpen);
     return;
   }
   const pieDot = event.target.closest('[data-pie-card]');

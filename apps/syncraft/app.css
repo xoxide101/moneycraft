@@ -3162,6 +3162,188 @@ body.flow .list-anchor {
   padding-right: 28px;
 }
 
+/* Document line kinds: quote, code, table, date and file, plus the picker. */
+.doc-kind {
+  flex: 0 0 auto;
+  max-width: 76px;
+  padding: 1px 2px;
+  font: 600 8px var(--ui);
+  color: #7d7668;
+  background: #fffdf7;
+  border: 1px solid #d8d0bd;
+  border-radius: 3px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.doc-sec:hover .doc-kind,
+.doc-kind:focus { opacity: 1; }
+
+.doc-text a { color: #1864ab; text-decoration: underline; }
+
+.doc-quote .doc-text {
+  padding-left: 8px;
+  font-style: italic;
+  color: #4a453b;
+  border-left: 3px solid #b8c4d6;
+}
+
+.doc-code .doc-text pre {
+  margin: 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  background: #f2efe6;
+  border-radius: 4px;
+}
+
+.doc-table .doc-text table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 11px var(--ui);
+}
+
+.doc-table .doc-text th,
+.doc-table .doc-text td {
+  padding: 3px 5px;
+  text-align: left;
+  border: 1px solid #d8d0bd;
+}
+
+.doc-table .doc-text th { background: #f2efe6; }
+
+.doc-date .doc-text time {
+  display: inline-flex;
+  padding: 2px 7px;
+  font: 600 10px var(--ui);
+  color: #1864ab;
+  background: #e7f1fb;
+  border-radius: 10px;
+}
+
+.doc-file .doc-text button {
+  padding: 3px 8px;
+  font: 600 10px var(--ui);
+  color: #2b8a3e;
+  background: #eaf6ec;
+  border: 1px solid #b7e0c0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.doc-add {
+  align-self: flex-start;
+  margin: 6px 2px 0;
+  padding: 2px 8px;
+  font: 600 9px var(--ui);
+  color: #7d7668;
+  background: #f4efe2;
+  border: 1px dashed #cfc6b1;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.doc-add:hover { color: #24201a; }
+
+.inline-color { font-weight: 600; }
+
+/* Calendar view: the date lines of this board on a month. */
+.cal-wrap {
+  max-width: 760px;
+  margin: 6px auto 40px;
+}
+
+.cal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font: 11px var(--ui);
+  color: #8a8578;
+}
+
+.cal-head b {
+  font: 700 18px var(--ui);
+  color: #24201a;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-week { margin-bottom: 4px; }
+
+.cal-week span {
+  font: 600 9px var(--ui);
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-transform: uppercase;
+  color: #8a8578;
+}
+
+.cal-day {
+  position: relative;
+  min-height: 54px;
+  padding: 6px;
+  font: 600 12px var(--ui);
+  color: #24201a;
+  text-align: left;
+  background: #fffdf7;
+  border: 1px solid #e4dbc7;
+  border-radius: 4px;
+  cursor: default;
+}
+
+.cal-day.has {
+  border-left: 3px solid #1864ab;
+  cursor: pointer;
+}
+
+.cal-day.today { box-shadow: inset 0 0 0 2px #ffd166; }
+
+.cal-day.blank {
+  background: transparent;
+  border: none;
+}
+
+.cal-dot {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #1864ab;
+}
+
+.cal-list {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.cal-row {
+  display: flex;
+  gap: 10px;
+  padding: 6px 9px;
+  font: 12px var(--ui);
+  color: #24201a;
+  text-align: left;
+  background: #fffdf7;
+  border: 1px solid #e4dbc7;
+  border-left: 4px solid var(--c, #ffd166);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.cal-when {
+  font-weight: 700;
+  color: #1864ab;
+}
+
 /* A document card: paper on the board, one block per section. */
 .doc-body {
   margin: 7px 2px 5px;
