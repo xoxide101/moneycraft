@@ -3,14 +3,17 @@
 
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
+import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from './model.js?v=14';
+import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
+import { renderNote, chartSeries } from './cards.js?v=15';
+import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
+import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=1';
+import { showcasePage } from './showcase.js?v=3';
 
 const KEY = 'syncraft.v1';
 const LINK_RULES_KEY = 'syncraft.link-rules.v1';
 const INPUT_PLUGINS_KEY = 'syncraft.input-plugins.v1';
-const COLORS = ['yellow', 'amber', 'orange', 'coral', 'red', 'rose', 'pink', 'magenta', 'purple', 'violet', 'blue', 'sky', 'teal', 'green', 'lime', 'slate'];
-const CAPTURE_TYPES = ['Idea', 'Note', 'Reference', 'Sketch', 'Image', 'Document', 'Link'];
-const FORM_NAMES = ['Idea', 'Sketch', 'Outline', 'Group', 'Folder', 'Binder', 'Shelf', 'Library', 'Collection', 'Volume', 'Product'];
-const CAPTURE_FORM = { Idea: 'Idea', Note: 'Idea', Reference: 'Library', Sketch: 'Sketch', Image: 'Sketch', Document: 'Collection', Link: 'Library' };
 const CAPTURE_COLOR = { Idea: 'yellow', Note: 'yellow', Reference: 'coral', Sketch: 'pink', Image: 'pink', Document: 'blue', Link: 'green' };
 
 const DEFAULT_LINK_RULES = [
@@ -79,56 +82,10 @@ return { title: title ? title.textContent.trim() : result.title, info: desc ? de
 return { title: line.replace(/^#+/, '').trim() || result.title, subcategory: 'Clipboard' };`,
   },
 ];
-const NOTE_HEX = {
-  yellow: '#ffd166',
-  amber: '#ffa94d',
-  orange: '#ff922b',
-  coral: '#ef6f6c',
-  red: '#e03131',
-  rose: '#e64980',
-  pink: '#f4a7b9',
-  magenta: '#d6336c',
-  purple: '#9c6ade',
-  violet: '#7048e8',
-  blue: '#6fb3ff',
-  sky: '#22b8cf',
-  teal: '#20c997',
-  green: '#8ad07a',
-  lime: '#a9e34b',
-  slate: '#868e96',
-};
-const LINK_COLORS = ['#c2410c', '#e03131', '#1971c2', '#2f9e44', '#f08c00', '#1f2228'];
 const LINK_COLOR_NAMES = { '#c2410c': 'Rust', '#e03131': 'Red', '#1971c2': 'Blue', '#2f9e44': 'Green', '#f08c00': 'Amber', '#1f2228': 'Ink' };
-const LINK_WEIGHTS = [
-  { key: 'thread', name: 'Thread', width: 1.5, dash: '' },
-  { key: 'string', name: 'String', width: 2.5, dash: '' },
-  { key: 'yarn', name: 'Yarn', width: 3.5, dash: '7 3' },
-  { key: 'rope', name: 'Rope', width: 5, dash: '' },
-];
-const LINK_PINS = [
-  { key: 'round', name: 'Round pin', color: '#c2410c', size: 3 },
-  { key: 'red', name: 'Red pin (important)', color: '#e03131', size: 4.5 },
-  { key: 'blue', name: 'Blue pin (reference)', color: '#1971c2', size: 4.5 },
-];
+// The string styles, the pin sizes and the link rules live in model.js.
 
-// A string attaches at one of eight places on a card: the four corners and the
-// four middle edges.
-const LINK_SPOTS = [
-  { key: 'tl', name: 'Top left', fx: 0, fy: 0 },
-  { key: 'tm', name: 'Top middle', fx: 0.5, fy: 0 },
-  { key: 'tr', name: 'Top right', fx: 1, fy: 0 },
-  { key: 'rm', name: 'Right middle', fx: 1, fy: 0.5 },
-  { key: 'br', name: 'Bottom right', fx: 1, fy: 1 },
-  { key: 'bm', name: 'Bottom middle', fx: 0.5, fy: 1 },
-  { key: 'bl', name: 'Bottom left', fx: 0, fy: 1 },
-  { key: 'lm', name: 'Left middle', fx: 0, fy: 0.5 },
-];
 
-const COLOR_HEX_RE = /^#[0-9a-f]{6}$/i;
-
-function isColor(value) {
-  return COLORS.includes(value) || COLOR_HEX_RE.test(String(value || ''));
-}
 
 function colorHex(value) {
   return NOTE_HEX[value] || (COLOR_HEX_RE.test(String(value || '')) ? String(value) : NOTE_HEX.yellow);
@@ -138,7 +95,6 @@ function colorFromHex(hex) {
   const value = String(hex || '').toLowerCase();
   return COLORS.find((color) => NOTE_HEX[color].toLowerCase() === value) || value;
 }
-const TITLE_MAX = 128;
 
 const $ = (id) => document.getElementById(id);
 const colorsEl = $('colors');
@@ -160,8 +116,102 @@ const inkUndo = $('ink-undo');
 const inkClear = $('ink-clear');
 const flowLayer = $('flow-layer');
 const flowInside = $('flow-inside');
+const pinLayer = $('pin-layer');
 const flowToggle = $('flow-toggle');
 const flowUnlink = $('flow-unlink');
+const stringDepthSelect = $('string-depth');
+const pinToggle = $('pin-toggle');
+const dockToggle = $('dock-toggle');
+const toolDock = $('tool-dock');
+
+// Where the strings sit: behind the cards, see-through over them, or in front.
+// The pins can be hidden, so a finished board reads without them.
+const STRING_DEPTHS = ['behind', 'see', 'front'];
+let stringDepth = 'behind';
+let pinsOn = true;
+let dockTop = false;
+let savedZoom = 0;
+let zoomSaveTimer = 0;
+
+function applyLayerClasses() {
+  document.body.classList.toggle('strings-see', stringDepth === 'see');
+  document.body.classList.toggle('strings-front', stringDepth === 'front');
+  document.body.classList.toggle('no-pins', !pinsOn);
+  if (stringDepthSelect) stringDepthSelect.value = stringDepth;
+  if (pinToggle) {
+    pinToggle.classList.toggle('on', pinsOn);
+    pinToggle.setAttribute('aria-pressed', pinsOn ? 'true' : 'false');
+  }
+  document.body.classList.toggle('dock-top', dockTop);
+  if (dockToggle) {
+    dockToggle.classList.toggle('on', dockTop);
+    dockToggle.setAttribute('aria-pressed', dockTop ? 'true' : 'false');
+    dockToggle.title = dockTop ? 'Put the tools at the bottom of the board' : 'Put the tools at the top of the board';
+  }
+}
+
+function setStringDepth(next) {
+  stringDepth = STRING_DEPTHS.includes(next) ? next : 'behind';
+  applyLayerClasses();
+  persist();
+  toast(stringDepth === 'front'
+    ? 'Strings in front of the cards.'
+    : stringDepth === 'see' ? 'Strings see-through over the cards.' : 'Strings behind the cards.');
+}
+
+function setPins(on) {
+  pinsOn = !!on;
+  applyLayerClasses();
+  persist();
+  toast(pinsOn ? 'Pins shown.' : 'Pins hidden. Each string keeps its place.');
+}
+
+// The panels sit above the tool bar, so the app gives them the bar height.
+function trackDockHeight() {
+  if (!toolDock) return;
+  const set = () => {
+    document.documentElement.style.setProperty('--dock-h', toolDock.offsetHeight + 'px');
+    if (dockTop) {
+      applyView();
+      clearFromDock();
+    }
+  };
+  set();
+  if (typeof ResizeObserver === 'function') new ResizeObserver(set).observe(toolDock);
+  window.addEventListener('resize', set);
+}
+
+function setDock(top) {
+  dockTop = !!top;
+  applyLayerClasses();
+  // The board moves down when the bar moves to the top, so no card hides.
+  applyView();
+  clearFromDock();
+  persist();
+  toast(dockTop ? 'Tools at the top of the board.' : 'Tools at the bottom of the board.');
+}
+
+// Line up the board so no card peeks out from under the top bar.
+function clearFromDock() {
+  if (!dockTop || !toolDock) return;
+  const stageTop = stage.getBoundingClientRect().top;
+  const barBottom = stageTop + 10 + toolDock.offsetHeight;
+  let shift = 0;
+  for (const el of document.querySelectorAll('.note')) {
+    const r = el.getBoundingClientRect();
+    if (r.top < barBottom && r.bottom > stageTop) shift = Math.max(shift, barBottom - r.top);
+  }
+  if (shift > 0) {
+    view.y += shift;
+    applyView();
+  }
+}
+
+// A wheel turn changes the zoom many times. Save it once, a moment later.
+function persistZoomSoon() {
+  clearTimeout(zoomSaveTimer);
+  zoomSaveTimer = setTimeout(persist, 400);
+}
 const linkPanel = $('link-panel');
 const todoPanel = $('todo-panel');
 const todoListEl = $('todo-list');
@@ -175,6 +225,7 @@ const linkMenu = $('link-menu');
 const linkColorEl = $('link-color');
 const linkWeightEl = $('link-weight');
 const linkPinEl = $('link-pin');
+const linkPinColorEl = $('link-pin-color');
 const linkDirEl = $('link-dir');
 const searchEl = $('search');
 const menuEl = $('menu');
@@ -262,6 +313,10 @@ let lastBoardId = null;
 let active = { kind: 'inbox' };
 let sel = null;
 let selected = new Set();
+// Picking boards in the Boards holder. A picked board moves or deletes with
+// the other picked boards, so one action covers the whole set.
+let boardPick = false;
+const boardSel = new Set();
 let viewParent = null;
 let indexStack = [];
 let openViewSaved = '';
@@ -278,7 +333,10 @@ let tieFrom = null;
 let menuTarget = null;
 let flowDrag = null;
 let selLink = null;
-let linkStyle = { color: LINK_COLORS[0], weight: 'string', pin: 'round' };
+// A new string gets a small white pin, like a real push pin.
+const PIN_WHITE = '#f7f4ea';
+const PIN_BLACK = '#1f2228';
+let linkStyle = { color: LINK_COLORS[0], weight: 'string', pin: 'little', pinColor: PIN_WHITE };
 let undoStack = [];
 let redoStack = [];
 let drag = null;
@@ -296,12 +354,14 @@ let linkRulesDraft = null;
 let inputPluginConfig = loadInputPlugins();
 let inputPluginsDraft = null;
 
+// The rules for strings live in model.js. The card rectangle is the one thing
+// that must come from the screen, so the wrapper hands it in.
+function cleanLinks(rawLinks, notes) {
+  return cleanLinksOf(rawLinks, notes, { rect: cardRect });
+}
+
 /* ------------------------------------------------------------------ state */
 
-function uid() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  return 'n' + Math.random().toString(36).slice(2) + Date.now().toString(36);
-}
 
 function makeNote(text, x, y, w, h, color, extra = {}) {
   return {
@@ -524,6 +584,7 @@ function sample() {
                   ),
                 ],
               },
+              showcasePage(),
             ],
           },
         ],
@@ -537,262 +598,58 @@ function sample() {
   };
 }
 
-function normalize(raw) {
-  const out = { binders: [], notebooks: [], inbox: { notes: [] } };
-  if (!raw || typeof raw !== 'object') return sample();
-  out.binders = (Array.isArray(raw.binders) ? raw.binders : [])
-    .filter((b) => b && b.id && b.name)
-    .map((b) => ({ id: String(b.id), name: truncateTitle(b.name) }));
-  const binderIds = new Set(out.binders.map((b) => b.id));
-  out.notebooks = (Array.isArray(raw.notebooks) ? raw.notebooks : [])
-    .filter((n) => n && n.id && n.name)
-    .map((n) => ({
-      id: String(n.id),
-      name: truncateTitle(n.name),
-      color: /^#[0-9a-f]{6}$/i.test(String(n.color)) ? n.color : '#6fb3ff',
-      binderId: binderIds.has(n.binderId) ? n.binderId : null,
-      sections: (Array.isArray(n.sections) ? n.sections : [])
-        .filter((s) => s && s.id && s.name)
-        .map((s) => ({
-          id: String(s.id),
-          name: truncateTitle(s.name),
-          pages: (Array.isArray(s.pages) ? s.pages : [])
-            .filter((p) => p && p.id && p.name)
-            .map((p) => {
-              const notes = cleanNotes(p.notes);
-              return {
-                id: String(p.id),
-                name: truncateTitle(p.name),
-                parentId: p.parentId ? String(p.parentId) : null,
-                notes,
-                ink: cleanInk(p.ink),
-                links: cleanLinks(p.links, notes),
-                tree: cleanTree(p.tree),
-              };
-            }),
-        })),
-    }));
-  out.inbox.notes = cleanNotes(raw.inbox && raw.inbox.notes);
-  out.inbox.ink = cleanInk(raw.inbox && raw.inbox.ink);
-  out.inbox.links = cleanLinks(raw.inbox && raw.inbox.links, out.inbox.notes);
-      if (!out.notebooks.length) {
-    out.binders = [];
-  }
-  fixBoardParents(out);
-  return out;
-}
 
-// A board points to one parent board. A missing parent, a self link or a loop
-// would hide it, so clear the link and let the board sit at the top.
-function fixBoardParents(doc = data) {
-  const pages = [];
-  for (const notebook of doc.notebooks || []) {
-    for (const section of notebook.sections || []) {
-      for (const page of section.pages || []) pages.push(page);
-    }
-  }
-  const ids = new Set(pages.map((page) => page.id));
-  for (const page of pages) {
-    if (!page.parentId || !ids.has(page.parentId) || page.parentId === page.id) page.parentId = null;
-  }
-  for (const page of pages) {
-    const seen = new Set([page.id]);
-    let cursor = page.parentId;
-    while (cursor) {
-      if (seen.has(cursor)) {
-        page.parentId = null;
-        break;
-      }
-      seen.add(cursor);
-      const holder = pages.find((item) => item.id === cursor);
-      cursor = holder ? holder.parentId : null;
-    }
-  }
-  return pages;
-}
-
-function cleanInk(raw) {
-  if (!Array.isArray(raw)) return [];
-  const out = [];
-  let left = 60000;
-  for (const stroke of raw.slice(0, 300)) {
-    if (left <= 0) break;
-    if (!stroke || !Array.isArray(stroke.points)) continue;
-    const points = stroke.points
-      .filter((p) => Array.isArray(p) && p.length === 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
-      .slice(0, 1200)
-      .map((p) => [Math.round(Number(p[0]) * 10) / 10, Math.round(Number(p[1]) * 10) / 10]);
-    if (points.length < 2) continue;
-    left -= points.length;
-    const color = COLOR_HEX_RE.test(String(stroke.color)) ? String(stroke.color) : '#1f2228';
-    const width = Math.min(12, Math.max(1, Number(stroke.width) || 3));
-    out.push({ color, width, points });
-  }
-  return out;
-}
 
 // A link is a string between two cards. The card the string starts on is below;
 // the card it ends on is above. A card can carry many strings.
-function cleanLinks(rawLinks, notes) {
-  const ids = new Set(notes.map((note) => note.id));
-  const noteById = new Map(notes.map((note) => [note.id, note]));
-  const seen = new Set();
-  const out = [];
-  const add = (from, to, style) => {
-    if (!from || !to || from === to || !ids.has(from) || !ids.has(to)) return;
-    const key = from + '>' + to;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({
-      id: style && style.id ? String(style.id) : key,
-      from,
-      to,
-      color: LINK_COLORS.includes(style && style.color) ? style.color : LINK_COLORS[0],
-      weight: LINK_WEIGHTS.some((w) => w.key === (style && style.weight)) ? style.weight : 'string',
-      pin: LINK_PINS.some((p) => p.key === (style && style.pin)) ? style.pin : 'round',
-      two: !!(style && style.two),
-      no: Number(style && style.no) || 0,
-      fromSpot: style && style.fromSpot,
-      toSpot: style && style.toSpot,
-      // Drop an end that points at a list item or a line that is gone.
-      fromAnchor: cleanAnchor(style && style.fromAnchor, noteById.get(from)),
-      toAnchor: cleanAnchor(style && style.toAnchor, noteById.get(to)),
-    });
-  };
-  for (const link of Array.isArray(rawLinks) ? rawLinks : []) {
-    if (!link || !link.from || !link.to) continue;
-    add(String(link.from), String(link.to), link);
-  }
-  // An older copy kept one parent on the card. Turn it into a string.
-  for (const note of notes) {
-    if (!note.flowParentId) continue;
-    add(note.id, note.flowParentId, {});
-    note.flowParentId = null;
-  }
-  // A string and its reverse are one two-way string. It is drawn thicker.
-  const mergedOut = mergeReverseLinks(out);
-  // Keep a number on every string, so a badge at each end shows which string
-  // it is. The number only goes up. A copy can hold one link twice, so keep
-  // one copy and one number for each link.
-  const pruned = pruneLinkLoops(mergedOut, notes);
-  const seenIds = new Set();
-  const kept = [];
-  for (const link of pruned) {
-    if (seenIds.has(link.id)) continue;
-    seenIds.add(link.id);
-    kept.push(link);
-  }
-  const byId = new Map(notes.map((note) => [note.id, note]));
-  const taken = new Set();
-  for (const link of kept) {
-    const no = Number(link.no);
-    link.no = Number.isInteger(no) && no > 0 && no < 1000000 && !taken.has(no) ? no : 0;
-    if (link.no) taken.add(link.no);
-  }
-  let next = 1;
-  for (const link of kept) {
-    if (!link.no) {
-      while (taken.has(next)) next += 1;
-      link.no = next;
-      taken.add(next);
-    }
-    const from = byId.get(link.from);
-    const to = byId.get(link.to);
-    link.fromSpot = cleanSpot(link.fromSpot, nearestSpot(from, to));
-    link.toSpot = cleanSpot(link.toSpot, nearestSpot(to, from));
-    link.fromAnchor = cleanAnchor(link.fromAnchor, from);
-    link.toAnchor = cleanAnchor(link.toAnchor, to);
-  }
-  return kept;
-}
 
 // A list card holds named items. A string can hold one item, not the card.
-function cleanList(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const items = (Array.isArray(raw.items) ? raw.items : [])
-    .filter((item) => item && typeof item === 'object')
-    .slice(0, 60)
-    .map((item) => ({
-      id: item.id ? String(item.id) : uid(),
-      text: String(item.text == null ? '' : item.text).slice(0, 300),
-    }));
-  return {
-    title: truncateTitle(raw.title) || '',
-    items,
-  };
-}
 
 // A document card holds named sections: headings, paragraphs, bullets,
 // checks and highlighted text. Each section can hold a string.
-const CHART_TYPES = [
-  { v: 'bar', label: 'Bar' },
-  { v: 'bar3d', label: 'Bar 3D' },
-  { v: 'hbar', label: 'Bar flat' },
-  { v: 'pie', label: 'Pie' },
-  { v: 'pie3d', label: 'Pie 3D' },
-  { v: 'donut', label: 'Donut' },
-  { v: 'line', label: 'Line' },
-  { v: 'area', label: 'Area' },
-  { v: 'scatter', label: 'Scatter' },
-];
 
-const CHART_COLORS = ['#e8590c', '#1864ab', '#2b8a3e', '#c2255c', '#7048e8', '#0c8599', '#f08c00', '#5c940d', '#a61e4d', '#495057'];
 
-function cleanChart(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const type = CHART_TYPES.some((item) => item.v === raw.type) ? raw.type : 'bar';
-  const data = (Array.isArray(raw.data) ? raw.data : [])
-    .filter((item) => item && typeof item === 'object')
-    .slice(0, 12)
-    .map((item) => ({ label: String(item.label == null ? '' : item.label).slice(0, 24), value: Number(item.value) || 0 }));
-  return { type, data };
-}
 
-const DOC_KINDS = [
-  { v: 'h1', label: 'Title' },
-  { v: 'h2', label: 'Heading' },
-  { v: 'p', label: 'Text' },
-  { v: 'bullet', label: 'Bullet' },
-  { v: 'num', label: 'Number' },
-  { v: 'check', label: 'Check' },
-  { v: 'mark', label: 'Highlight' },
-  { v: 'quote', label: 'Quote' },
-  { v: 'code', label: 'Code' },
-  { v: 'table', label: 'Table' },
-  { v: 'date', label: 'Date' },
-  { v: 'file', label: 'File' },
-];
 
 // {red}text{/} is coloured text. [label](url) is a link.
-const INLINE_COLORS = { red: '#c92a2a', green: '#2b8a3e', blue: '#1864ab', orange: '#d9480f', purple: '#7048e8', grey: '#6b6b6b' };
 
 function inlineNode(text) {
   const frag = document.createDocumentFragment();
-  const raw = String(text == null ? '' : text);
-  const re = /\{(red|green|blue|orange|purple|grey)\}([\s\S]*?)\{\/\}|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
-  let last = 0;
-  let hit = re.exec(raw);
-  while (hit) {
-    if (hit.index > last) frag.append(document.createTextNode(raw.slice(last, hit.index)));
-    if (hit[1]) {
-      const span = document.createElement('span');
-      span.className = 'inline-color';
-      span.style.color = INLINE_COLORS[hit[1]];
-      span.textContent = hit[2];
-      frag.append(span);
-    } else {
-      const link = document.createElement('a');
-      link.href = hit[4];
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.draggable = false;
-      link.textContent = hit[3];
-      frag.append(link);
+  // Markdown marks show as real marks: **bold**, *italic*, `code`, ~~strike~~.
+  // A mark can hold another mark, so each part draws its own parts.
+  const append = (parts, into) => {
+    for (const part of parts) {
+      if (part.type === 'text') {
+        into.append(document.createTextNode(part.text));
+        continue;
+      }
+      let node;
+      if (part.type === 'color') {
+        node = document.createElement('span');
+        node.className = 'inline-color';
+        node.style.color = INLINE_COLORS[part.color];
+      } else if (part.type === 'link') {
+        node = document.createElement('a');
+        node.href = part.href;
+        node.target = '_blank';
+        node.rel = 'noopener noreferrer';
+        node.draggable = false;
+      } else if (part.type === 'bold') {
+        node = document.createElement('strong');
+      } else if (part.type === 'strike') {
+        node = document.createElement('del');
+      } else if (part.type === 'code') {
+        node = document.createElement('code');
+        node.className = 'inline-code';
+      } else {
+        node = document.createElement('em');
+      }
+      if (part.parts) append(part.parts, node);
+      else node.textContent = part.text;
+      into.append(node);
     }
-    last = re.lastIndex;
-    hit = re.exec(raw);
-  }
-  if (last < raw.length) frag.append(document.createTextNode(raw.slice(last)));
+  };
+  append(inlineParts(text), frag);
   return frag;
 }
 
@@ -804,123 +661,10 @@ function formatDate(iso) {
 
 // A document card holds named sections: headings, paragraphs, bullets,
 // checks, highlights, quotes, code, tables, dates and files.
-function cleanDoc(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const kinds = DOC_KINDS.map((kind) => kind.v);
-  const sections = (Array.isArray(raw.sections) ? raw.sections : [])
-    .filter((sec) => sec && typeof sec === 'object')
-    .slice(0, 40)
-    .map((sec) => ({
-      id: sec.id ? String(sec.id) : uid(),
-      kind: kinds.includes(sec.kind) ? sec.kind : 'p',
-      text: String(sec.text == null ? '' : sec.text).slice(0, 400),
-      checked: !!sec.checked,
-      file: sec.file && sec.file.data
-        ? {
-          name: String(sec.file.name || 'file').slice(0, 120),
-          type: String(sec.file.type || '').slice(0, 80),
-          data: String(sec.file.data).slice(0, 700000),
-        }
-        : null,
-    }));
-  return { sections };
-}
 
 // '' means a spot on the card edge. 'group' is the list title bar.
 // 'item:<id>:left' and 'sec:<id>:right' are the two ends of one line.
-function cleanAnchor(value, note) {
-  const raw = String(value || '');
-  if (raw === 'group' && note && note.list) return 'group';
-  if (!note || !raw.includes(':')) return '';
-  const [kind, id, side] = raw.split(':');
-  if (!id || (side !== 'left' && side !== 'right')) return '';
-  if (kind === 'item' && note.list) {
-    return note.list.items.some((item) => item.id === id) ? raw : '';
-  }
-  if (kind === 'sec' && note.doc) {
-    return note.doc.sections.some((sec) => sec.id === id) ? raw : '';
-  }
-  return '';
-}
 
-function mergeReverseLinks(links) {
-  const out = [];
-  for (const link of links) {
-    const twin = out.find((item) => item.from === link.to && item.to === link.from);
-    if (twin) {
-      twin.two = true;
-      continue;
-    }
-    out.push(link);
-  }
-  return out;
-}
-
-function pruneLinkLoops(links, notes) {
-  const byFrom = new Map();
-  for (const link of links) {
-    if (!byFrom.has(link.from)) byFrom.set(link.from, []);
-    byFrom.get(link.from).push(link);
-  }
-  const keep = new Set(links);
-  const state = new Map();
-  const visit = (id) => {
-    state.set(id, 1);
-    for (const link of byFrom.get(id) || []) {
-      if (!keep.has(link)) continue;
-      const seen = state.get(link.to) || 0;
-      if (seen === 1) keep.delete(link);
-      else if (seen === 0) visit(link.to);
-    }
-    state.set(id, 2);
-  };
-  for (const note of notes) if (!state.get(note.id)) visit(note.id);
-  return links.filter((link) => keep.has(link));
-}
-
-function cleanCapture(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const type = CAPTURE_TYPES.includes(raw.type) ? raw.type : 'Note';
-  const rawImage = typeof raw.image === 'string' ? raw.image : '';
-  const image = rawImage.startsWith('data:image/') && rawImage.length <= 1800000
-    ? rawImage
-    : /^img\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i.test(rawImage) ? rawImage : '';
-  return {
-    type,
-    form: FORM_NAMES.includes(raw.form) ? raw.form : CAPTURE_FORM[type],
-    linkId: raw.linkId ? String(raw.linkId).slice(0, 80) : null,
-    linkLabel: raw.linkLabel ? truncateTitle(raw.linkLabel) : '',
-    linkKind: raw.linkKind ? String(raw.linkKind).slice(0, 20) : '',
-    fileName: raw.fileName ? truncateTitle(raw.fileName) : '',
-    mime: raw.mime ? String(raw.mime).slice(0, 80) : '',
-    image,
-  };
-}
-
-function cleanRichHtml(value) {
-  const html = String(value == null ? '' : value);
-  return html.length <= 700000 ? html : '';
-}
-
-const TAG_MAX = 24;
-const TAGS_MAX = 8;
-const TODOS_MAX = 20;
-const TODO_TEXT_MAX = 200;
-
-function cleanTodos(raw) {
-  const list = Array.isArray(raw) ? raw : [];
-  const out = [];
-  for (const item of list) {
-    const text = String(item && item.text != null ? item.text : item == null ? '' : item)
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, TODO_TEXT_MAX);
-    if (!text) continue;
-    out.push({ text, done: !!(item && item.done) });
-    if (out.length >= TODOS_MAX) break;
-  }
-  return out;
-}
 
 function todosToText(list) {
   return cleanTodos(list)
@@ -928,52 +672,10 @@ function todosToText(list) {
     .join('\n');
 }
 
-function cleanTags(raw) {
-  const list = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(',');
-  const out = [];
-  const seen = new Set();
-  for (const item of list) {
-    const tag = String(item == null ? '' : item).trim().replace(/\s+/g, ' ').slice(0, TAG_MAX);
-    const key = tag.toLowerCase();
-    if (!tag || seen.has(key)) continue;
-    seen.add(key);
-    out.push(tag);
-    if (out.length >= TAGS_MAX) break;
-  }
-  return out;
-}
 
-// A card moves up the ladder: idea, sketch, outline, group ... product.
-const STAGES = ['idea', 'sketch', 'outline', 'group', 'folder', 'binder', 'shelf', 'library', 'collection', 'volume', 'product'];
-const STAGE_LABEL = {
-  idea: 'Idea', sketch: 'Sketch', outline: 'Outline', group: 'Group', folder: 'Folder',
-  binder: 'Binder', shelf: 'Shelf', library: 'Library', collection: 'Collection',
-  volume: 'Volume', product: 'Product',
-};
-
-function cleanStage(value, noteClass) {
-  const raw = String(value || '').toLowerCase();
-  if (STAGES.includes(raw)) return raw;
-  return noteClass === 'index' ? 'group' : 'idea';
-}
 
 // The manual part of the tree: strings the user told the tree to skip, and a
 // hand-made order under one parent. The parent itself stays in parentId.
-function cleanTree(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const ignored = (Array.isArray(raw.ignored) ? raw.ignored : [])
-    .filter((key) => typeof key === 'string' && key.includes('>'))
-    .slice(0, 200);
-  const order = {};
-  if (raw.order && typeof raw.order === 'object') {
-    for (const [parent, list] of Object.entries(raw.order)) {
-      if (!Array.isArray(list)) continue;
-      const ids = list.filter((id) => typeof id === 'string').slice(0, 200);
-      if (ids.length) order[parent] = ids;
-    }
-  }
-  return { ignored, order };
-}
 
 function activePage() {
   if (active.kind !== 'page') return null;
@@ -1353,96 +1055,8 @@ function treeHtml() {
 // A pin point ties one line of a document to one card on the board. It keeps a
 // short quote and the text on each side, so it still finds the line after the
 // document is edited.
-function cleanExcerpt(raw) {
-  if (!raw) return undefined;
-  const docId = raw.docId || raw.cardId;
-  const sectionId = raw.sectionId;
-  if (!docId || !sectionId) return undefined;
-  const text = (value, max) => String(value == null ? '' : value).slice(0, max);
-  return {
-    pinId: text(raw.pinId, 24) || 'p-' + String(sectionId).slice(0, 6),
-    docId: String(docId),
-    sectionId: String(sectionId),
-    quoteText: text(raw.quoteText, 600),
-    index: Number.isFinite(Number(raw.index)) ? Number(raw.index) : -1,
-    headingPath: Array.isArray(raw.headingPath) ? raw.headingPath.slice(0, 6).map((h) => text(h, 120)) : [],
-    charStart: Number(raw.charStart) >= 0 ? Number(raw.charStart) : 0,
-    charEnd: Number(raw.charEnd) >= 0 ? Number(raw.charEnd) : 0,
-    prefix: text(raw.prefix, 80),
-    suffix: text(raw.suffix, 80),
-  };
-}
 
-function cleanNotes(list) {
-  const notes = (Array.isArray(list) ? list : []).filter((n) => n && n.id)
-    .map((n) => ({
-      id: String(n.id),
-      class: n.class === 'index' ? 'index' : 'note',
-      text: String(n.text == null ? '' : n.text).slice(0, 20000),
-      title: truncateTitle(n.title),
-      subcategory: truncateTitle(n.subcategory) || 'General',
-      info: String(n.info == null ? '' : n.info).slice(0, 2000),
-      tags: cleanTags(n.tags),
-      todos: cleanTodos(n.todos),
-      stage: cleanStage(n.stage, n.class === 'index' ? 'index' : 'note'),
-      num: Number.isInteger(Number(n.num)) && Number(n.num) > 0 ? Number(n.num) : 0,
-      kind: n.kind === 'list' ? 'list' : n.kind === 'doc' ? 'doc' : 'note',
-      loose: n.loose === 'text' || n.loose === 'box' || n.loose === 'circle' ? n.loose : undefined,
-      excerpt: cleanExcerpt(n.excerpt),
-      chart: cleanChart(n.chart),
-      list: cleanList(n.list),
-      doc: cleanDoc(n.doc),
-      restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
-      flowParentId: n.flowParentId ? String(n.flowParentId) : null,
-      html: cleanRichHtml(n.html),
-      parentId: n.parentId ? String(n.parentId) : null,
-      x: number(n.x, 100),
-      y: number(n.y, 100),
-      w: Math.min(900, Math.max(130, number(n.w, 230))),
-      h: Math.min(700, Math.max(70, number(n.h, 150))),
-      color: isColor(n.color) ? n.color : 'yellow',
-      capture: cleanCapture(n.capture),
-    }));
-  const ids = new Set(notes.map((n) => n.id));
-  const byId = new Map(notes.map((n) => [n.id, n]));
-  for (const n of notes) {
-    // A flow link stays on one board, and it never makes a loop.
-    if (n.flowParentId && (!ids.has(n.flowParentId) || n.flowParentId === n.id)) n.flowParentId = null;
-    let flowCursor = n.flowParentId;
-    const flowSeen = new Set([n.id]);
-    while (flowCursor) {
-      if (flowSeen.has(flowCursor)) {
-        n.flowParentId = null;
-        break;
-      }
-      flowSeen.add(flowCursor);
-      const holder = byId.get(flowCursor);
-      flowCursor = holder ? holder.flowParentId : null;
-    }
-  }
-  for (const n of notes) {
-    if (n.parentId && !ids.has(n.parentId)) n.parentId = null;
-    if (n.parentId === n.id) n.parentId = null;
-    let cursor = n.parentId;
-    const seen = new Set([n.id]);
-    while (cursor && byId.has(cursor)) {
-      if (seen.has(cursor)) {
-        n.parentId = null;
-        break;
-      }
-      seen.add(cursor);
-      cursor = byId.get(cursor).parentId;
-    }
-    if (n.class === 'index' && !n.title.trim()) n.title = 'Untitled group';
-    if (n.class === 'note' && !n.title.trim()) n.title = truncateTitle(contentTitle(n));
-  }
-  return notes;
-}
 
-function number(v, fallback) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 function load() {
   try {
@@ -1457,7 +1071,7 @@ function load() {
 }
 
 function applySaved(saved) {
-  data = normalize(saved.data);
+  data = normalize(saved.data, { sample, cleanLinks });
   if (saved.ui) {
     expanded = new Set(Array.isArray(saved.ui.expanded) ? saved.ui.expanded : []);
     outlineCollapsed = new Set(Array.isArray(saved.ui.outlineCollapsed) ? saved.ui.outlineCollapsed : []);
@@ -1465,6 +1079,18 @@ function applySaved(saved) {
     boardClosed = new Set(Array.isArray(saved.ui.boardClosed)
       ? saved.ui.boardClosed.filter((id) => typeof id === 'string' && boardIds.has(id)).slice(0, 400)
       : []);
+    // The Workbench folds come back too. A key for a board that is gone drops.
+    const foldKeys = (list) => (Array.isArray(list) ? list : [])
+      .filter((key) => typeof key === 'string' && key.length <= 200)
+      .slice(0, 400);
+    treeOpen.clear();
+    treeClosed.clear();
+    for (const key of foldKeys(saved.ui.treeOpen)) {
+      if (!key.startsWith('page:') || boardIds.has(key.slice(5))) treeOpen.add(key);
+    }
+    for (const key of foldKeys(saved.ui.treeClosed)) {
+      if (!key.startsWith('page:') || boardIds.has(key.slice(5))) treeClosed.add(key);
+    }
     const sections = saved.ui.outlineSections;
     if (sections && typeof sections === 'object') {
       outlineSections = {
@@ -1478,6 +1104,10 @@ function applySaved(saved) {
     if (sort && ['name', 'kind', 'stageKey', 'depth', 'strings'].includes(sort.key) && (sort.dir === 1 || sort.dir === -1)) sheetSort = { key: sort.key, dir: sort.dir };
     if (saved.ui.lastBoardId && typeof saved.ui.lastBoardId === 'string') lastBoardId = saved.ui.lastBoardId;
     if (saved.ui.active && (saved.ui.active.kind === 'inbox' || saved.ui.active.kind === 'page')) active = saved.ui.active;
+    if (STRING_DEPTHS.includes(saved.ui.strings)) stringDepth = saved.ui.strings;
+    pinsOn = saved.ui.pins !== false;
+    dockTop = saved.ui.dock === 'top';
+    if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
   ensureActive();
@@ -1512,6 +1142,7 @@ if (boot) {
   }
 }
 ensureActive();
+applyLayerClasses();
 openViewSaved = openViewKey();
 
 function ensureActive() {
@@ -1528,12 +1159,18 @@ function persist() {
       expanded: [...expanded],
       outlineCollapsed: [...outlineCollapsed],
       boardClosed: [...boardClosed],
+      treeOpen: [...treeOpen],
+      treeClosed: [...treeClosed],
       outlineSections,
       sectionMode,
       sheetSort,
       lastBoardId,
       active,
       open: { parent: viewParent, stack: indexStack },
+      strings: stringDepth,
+      pins: pinsOn,
+      dock: dockTop ? 'top' : 'bottom',
+      zoom: Math.round(view.z * 1000) / 1000,
     },
     savedAt: Date.now(),
   };
@@ -1707,14 +1344,6 @@ function activeLinks() {
 
 function findActiveNote(id) {
   return activeNotes().find((n) => n.id === id);
-}
-
-function esc(value) {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
 }
 
 const RICH_TAGS = new Set(['p', 'div', 'br', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code', 'a', 'img', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'hr', 'font']);
@@ -1911,9 +1540,19 @@ const NOTE_MIN_H = 70;
 const NOTE_MAX_W = 900;
 const NOTE_MAX_H = 700;
 
+// Scrap paper is smaller than every other box, so it gets its own floor.
+const SCRAP_MIN_W = 120;
+const SCRAP_MIN_H = 36;
+
+function minBox(el) {
+  const scrap = el && el.classList && el.classList.contains('loose-scrap');
+  return scrap ? { w: SCRAP_MIN_W, h: SCRAP_MIN_H } : { w: NOTE_MIN_W, h: NOTE_MIN_H };
+}
+
 function fitElementSize(el, width, height) {
-  let w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, Math.round(width)));
-  let h = Math.min(NOTE_MAX_H, Math.max(NOTE_MIN_H, Math.round(height)));
+  const min = minBox(el);
+  let w = Math.min(NOTE_MAX_W, Math.max(min.w, Math.round(width)));
+  let h = Math.min(NOTE_MAX_H, Math.max(min.h, Math.round(height)));
   if (!el) return { w, h };
 
   for (let pass = 0; pass < 2; pass += 1) {
@@ -2011,16 +1650,8 @@ function openLayer(name) {
   openSection(key);
 }
 
-const CATS = [
-  { key: 'workbench', label: 'Workbench', color: '#ffd166' },
-  { key: 'shelves', label: 'Shelves', color: '#ffd166' },
-  { key: 'binders', label: 'Binders', color: '#ef6f6c' },
-  { key: 'folders', label: 'Folders', color: '#6fb3ff' },
-  { key: 'boards', label: 'Boards', color: '#8ad07a' },
-  { key: 'groups', label: 'Groups', color: '#f4a7b9' },
-  { key: 'loose', label: 'Loose', color: '#ffd166' },
-  { key: 'resting', label: 'Resting', color: '#9aa0aa' },
-];
+// The bottom bar is the ladder, from one idea up to the whole library.
+const CATS = LADDER;
 
 const FORMS = [
   { n: 1, name: 'Idea', made: 'one thought', adds: 'the raw thought', status: 'built', to: 'loose', color: '#ffd166', note: 'One thought on a board.' },
@@ -2055,9 +1686,11 @@ function renderTabs() {
 
 function renderCats() {
   if (!catsEl) return;
-  catsEl.innerHTML = '<span class="cats-label">Categories</span>' + CATS.map((cat) => {
+  catsEl.innerHTML = '<span class="cats-label">Ladder</span>' + CATS.map((cat) => {
     const on = sectionView === cat.key || (!sectionView && cat.key === 'boards');
-    return `<button class="cat" data-cat="${cat.key}" aria-pressed="${on}" style="--c:${cat.color}"><span class="tdot" aria-hidden="true"></span>${cat.label}</button>`;
+    const rung = cat.rung ? `<span class="cat-rung" aria-hidden="true">${cat.rung}</span>` : '';
+    const title = cat.rung ? `Rung ${cat.rung} of ${RUNGS}: ${cat.size}` : cat.size;
+    return `<button class="cat" data-cat="${cat.key}" aria-pressed="${on}" style="--c:${cat.color}" title="${esc(title)}"><span class="tdot" aria-hidden="true"></span>${rung}${cat.label}</button>`;
   }).join('');
   settleBar(catsEl);
 }
@@ -2095,6 +1728,8 @@ function settleBar(bar) {
 
 function openSection(key, focusId = null) {
   sectionView = key;
+  // The bookshelf view belongs to the Shelves step. Other steps use the grid.
+  if (key !== 'shelves' && sectionMode === 'bookshelf') sectionMode = 'board';
   pendingFocusCard = focusId;
   sel = null;
   selected.clear();
@@ -2116,6 +1751,12 @@ function renderSection() {
   const on = !!sectionView;
   document.body.classList.toggle('sectioning', on);
   if (!sectionViewEl) return;
+  // Picking belongs to the Boards holder only. A board that is gone drops out.
+  if (sectionView !== 'boards' && (boardPick || boardSel.size)) {
+    boardPick = false;
+    boardSel.clear();
+  }
+  for (const id of [...boardSel]) if (!findPage(id)) boardSel.delete(id);
   if (!on) {
     sectionViewEl.hidden = true;
     sectionViewEl.replaceChildren();
@@ -2125,13 +1766,16 @@ function renderSection() {
   const tab = form ? { label: form.name, color: form.color } : CATS.find((t) => t.key === sectionView) || { label: 'Section', color: '#ffd166' };
   const cards = form ? formCards(form) : sectionCards(sectionView);
   const boardCount = sectionView === 'boards' ? allPages().length : 0;
-  const count = form
+  const plainCount = form
     ? `Form ${form.n} of 11 · ${form.status}`
     : sectionView === 'workbench'
       ? '11 forms · whole workbench'
       : sectionView === 'boards'
         ? plural(boardCount, 'board')
         : cards.length === 1 ? '1 entry' : `${cards.length} entries`;
+  // A rung names its place in the ladder, so the size of the work is clear.
+  const rung = rungText(sectionView);
+  const count = rung ? `${rung} · ${plainCount}` : plainCount;
   sectionViewEl.hidden = false;
   sectionViewEl.scrollTop = 0;
   const head =
@@ -2142,6 +1786,7 @@ function renderSection() {
         <p>${esc(form ? form.note : sectionBlurb(sectionView))}</p>
       </div>
       <div class="section-tools">
+        ${sectionView === 'boards' ? `<button type="button" class="section-pick${boardPick ? ' on' : ''}" data-board-pick-mode="1" aria-pressed="${boardPick}">${boardPick ? 'Picking' : 'Select'}</button>` : ''}
         <div class="view-switch" role="group" aria-label="View">
           <button type="button" data-view-mode="board" class="${sectionMode === 'board' ? 'on' : ''}" aria-pressed="${sectionMode === 'board'}">Board</button>
           <button type="button" data-view-mode="list" class="${sectionMode === 'list' ? 'on' : ''}" aria-pressed="${sectionMode === 'list'}">List</button>
@@ -2150,6 +1795,7 @@ function renderSection() {
           <button type="button" data-view-mode="tree" class="${sectionMode === 'tree' ? 'on' : ''}" aria-pressed="${sectionMode === 'tree'}">Tree</button>
           <button type="button" data-view-mode="pie" class="${sectionMode === 'pie' ? 'on' : ''}" aria-pressed="${sectionMode === 'pie'}">Pie</button>
           <button type="button" data-view-mode="calendar" class="${sectionMode === 'calendar' ? 'on' : ''}" aria-pressed="${sectionMode === 'calendar'}">Calendar</button>
+          ${sectionView === 'shelves' ? `<button type="button" data-view-mode="bookshelf" class="${sectionMode === 'bookshelf' ? 'on' : ''}" aria-pressed="${sectionMode === 'bookshelf'}">Bookshelf</button>` : ''}
         </div>
         <button class="section-back" data-back-board="1">← Back to board</button>
       </div>
@@ -2163,7 +1809,8 @@ function renderSection() {
     applyFocusCard();
     return;
   }
-  sectionViewEl.innerHTML = head + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView), sectionView === 'boards');
+  const pickBar = sectionView === 'boards' && boardPick ? boardPickBarHtml() : '';
+  sectionViewEl.innerHTML = head + pickBar + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView), sectionView === 'boards');
   applyFocusCard();
 }
 
@@ -2174,11 +1821,15 @@ function sectionBodyHtml(cards, gridClass, emptyText, nested) {
     return `<div class="section-list">
       <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
       ${cards.map((card) => `
-      <div class="section-row" role="button" tabindex="0" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${card.depth || 0};margin-left:${(card.depth || 0) * 18}px">
+      <div class="section-row${boardSel.has(card.id) ? ' picked' : ''}" role="button" tabindex="0" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${card.depth || 0};margin-left:${(card.depth || 0) * 18}px">
         <span class="row-kicker">${card.fold ? `<button type="button" class="row-fold" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</button>` : ''}${esc(card.kicker)}</span>
-        <b>${esc(truncateTitle(card.title))}${card.sub ? `<button type="button" class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>` : ''}</b>
-        <span class="row-meta">${esc(card.meta)}</span>
+        <b>${card.kind === 'board' ? boardPickBox(card.id) : ''}${esc(truncateTitle(card.title))}${card.sub ? `<button type="button" class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>` : ''}</b>
+        <span class="row-meta">${esc(card.meta)}${cardMenuButton(card)}</span>
       </div>`).join('')}</div>`;
+  }
+  if (sectionMode === 'bookshelf' && sectionView === 'shelves') return bookshelfHtml();
+  if (sectionMode === 'board' && (sectionView === 'folders' || sectionView === 'binders')) {
+    return groupedCardsHtml(cards, gridClass);
   }
   if (sectionMode === 'sheet') return sheetHtml(cards);
   if (sectionMode === 'tree') return treeHtml();
@@ -2228,7 +1879,13 @@ function sheetRow(card, tree) {
   const links = activeLinks();
   let depth = 0;
   let parentName = '';
-  if (note && tree) {
+  if (card.kind === 'board') {
+    // A board shows its parent board, not a card parent. The list gives depth.
+    const page = findPage(card.id)?.page;
+    const parent = page && page.parentId ? findPage(page.parentId)?.page : null;
+    depth = Number(card.depth) || 0;
+    parentName = parent ? truncateTitle(parent.name) : '';
+  } else if (note && tree) {
     let cursor = tree.parentOf.get(note.id);
     while (cursor && depth < 30) {
       depth += 1;
@@ -2269,16 +1926,17 @@ function sheetHtml(cards) {
   });
   const head = (label, name) => `<button type="button" class="sheet-sort${key === name ? ' on' : ''}" data-sort-key="${name}">${label}${key === name ? (dir > 0 ? ' \u25b2' : ' \u25bc') : ''}</button>`;
   return `<div class="sheet-wrap">
-    <div class="sheet-head">${head('Name', 'name')}${head('Kind', 'kind')}${head('Stage', 'stageKey')}${head('Depth', 'depth')}<span>Parent</span>${head('Strings', 'strings')}</div>
+    <div class="sheet-head">${head('Name', 'name')}${head('Kind', 'kind')}${head('Stage', 'stageKey')}${head('Depth', 'depth')}<span>Parent</span>${head('Strings', 'strings')}<span></span></div>
     ${rows.map((row) => `
-      <button type="button" class="sheet-row" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
-        <span class="sheet-name">${esc(truncateTitle(row.name))}</span>
+      <div class="sheet-row${boardSel.has(row.id) ? ' picked' : ''}" role="button" tabindex="0" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
+        <span class="sheet-name">${row.kind === 'board' ? boardPickBox(row.id) : ''}${esc(truncateTitle(row.name))}</span>
         <span class="sheet-kind" title="${esc(row.kicker)}">${esc(row.kind)}${row.subs ? ` · ${row.subs} sub` : ''}</span>
         <span class="sheet-stage"${row.stageKey ? ` style="--s:${STAGE_HEX[row.stageKey] || '#e6e2d8'}"` : ''}>${esc(row.stage || '\u2014')}</span>
         <span class="sheet-depth">${row.depth}</span>
         <span class="sheet-parent">${esc(row.parentName || '\u2014')}</span>
         <span class="sheet-strings">${row.strings}</span>
-      </button>`).join('')}
+        <span class="sheet-act">${row.kind === 'board' ? boardMenuButton(row.id) : ''}</span>
+      </div>`).join('')}
   </div>`;
 }
 
@@ -2493,43 +2151,9 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-// One tree of boards: each board with its sub-boards. A closed board hides its
-// whole branch, and every hidden board stays accounted for, so nothing jumps
-// back to the top. List, Board and the Workbench read the same tree.
+// The board tree for this work. The tree itself lives in boards.js.
 function boardTree() {
-  const pages = allPages();
-  const ids = new Set(pages.map((entry) => entry.page.id));
-  const children = new Map();
-  for (const entry of pages) {
-    const parent = entry.page.parentId && ids.has(entry.page.parentId) && entry.page.parentId !== entry.page.id ? entry.page.parentId : '';
-    if (!children.has(parent)) children.set(parent, []);
-    children.get(parent).push(entry);
-  }
-  const rows = [];
-  const seen = new Set();
-  const hidden = new Set();
-  const hide = (id) => {
-    for (const child of children.get(id) || []) {
-      if (seen.has(child.page.id) || hidden.has(child.page.id)) continue;
-      hidden.add(child.page.id);
-      hide(child.page.id);
-    }
-  };
-  const walk = (parentId, depth) => {
-    for (const entry of children.get(parentId) || []) {
-      if (seen.has(entry.page.id) || hidden.has(entry.page.id)) continue;
-      seen.add(entry.page.id);
-      rows.push({ entry, depth });
-      if (boardClosed.has(entry.page.id)) hide(entry.page.id);
-      else walk(entry.page.id, depth + 1);
-    }
-  };
-  walk('', 0);
-  // A board with a broken parent link still keeps its place at the top.
-  for (const entry of pages) {
-    if (!seen.has(entry.page.id) && !hidden.has(entry.page.id)) rows.push({ entry, depth: 0 });
-  }
-  return { pages, rows, children };
+  return boardTreeOf(allPages(), boardClosed);
 }
 
 function sectionCards(key) {
@@ -2556,7 +2180,8 @@ function sectionCards(key) {
         title: b.name,
         kicker: 'Shelf',
         meta: `${plural(nbs.length, 'binder')} · ${plural(pages, 'board')}`,
-        color: '#ffd166',
+        color: b.color || '#ffd166',
+        note: b.note || '',
       };
     });
   }
@@ -2602,23 +2227,20 @@ function sectionCards(key) {
     };
     // Every board, with its sub-boards under it. A closed board hides its whole
     // branch, but the fold state and the count stay the same.
-    const tree = boardTree();
-    const rows = tree.rows.map(({ entry, depth }) => {
-      const binder = entry.notebook.binderId ? data.binders.find((b) => b.id === entry.notebook.binderId) : null;
-      const ideas = entry.page.notes.filter((n) => n.class === 'note').length;
-      const sub = tree.children.get(entry.page.id) || [];
+    const rows = boardRows(allPages(), data.binders, boardClosed).map((row) => {
+      const ideas = row.page.notes.filter((n) => n.class === 'note').length;
       return {
         kind: 'board',
-        id: entry.page.id,
-        title: entry.page.name,
-        kicker: [binder && binder.name, entry.notebook.name, entry.section.name].filter(Boolean).join(' / '),
-        meta: [plural(ideas, 'idea'), sub.length ? plural(sub.length, 'sub-board') : ''].filter(Boolean).join(' · '),
+        id: row.page.id,
+        title: row.page.name,
+        kicker: [row.binder && row.binder.name, row.notebook.name, row.section.name].filter(Boolean).join(' / '),
+        meta: [plural(ideas, 'idea'), row.subs ? plural(row.subs, 'sub-board') : ''].filter(Boolean).join(' · '),
         color: '#8ad07a',
-        subs: sub.length,
-        depth,
-        fold: sub.length ? entry.page.id : null,
-        closed: boardClosed.has(entry.page.id),
-        sub: entry.page.id,
+        subs: row.subs,
+        depth: row.depth,
+        fold: row.subs ? row.page.id : null,
+        closed: row.closed,
+        sub: row.page.id,
       };
     });
     return [inbox, ...rows];
@@ -2668,6 +2290,46 @@ function sectionCards(key) {
   return [];
 }
 
+// One menu for every board action, and one box to pick a board for a group
+// action. Both show on the board card, the list row and the sheet row.
+function boardMenuButton(id) {
+  return `<button type="button" class="card-menu" draggable="false" data-board-menu="${esc(id)}" aria-label="Board menu" title="Board menu">⋯</button>`;
+}
+
+// A folder, a binder and a shelf carry the same menu as a board, so the higher
+// rungs can be organized too.
+function orgMenuButton(card) {
+  if (card.kind !== 'shelf' && card.kind !== 'binder' && card.kind !== 'folder') return '';
+  return `<button type="button" class="card-menu" draggable="false" data-org-menu="${esc(card.id)}" data-org-kind="${card.kind}" aria-label="Organize this ${card.kind}" title="Organize">⋯</button>`;
+}
+
+function cardMenuButton(card) {
+  return card.kind === 'board' ? boardMenuButton(card.id) : orgMenuButton(card);
+}
+
+function boardPickBox(id) {
+  if (!boardPick) return '';
+  return `<input type="checkbox" class="board-pick" data-board-pick="${esc(id)}"${boardSel.has(id) ? ' checked' : ''} aria-label="Pick this board" />`;
+}
+
+function toggleBoardPick(id) {
+  if (!findPage(id)) return;
+  if (boardSel.has(id)) boardSel.delete(id);
+  else boardSel.add(id);
+  renderSection();
+  sectionViewEl.querySelector(`[data-board-pick="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+}
+
+function boardPickBarHtml() {
+  const n = boardSel.size;
+  return `<div class="board-pick-bar" role="group" aria-label="Picked boards">
+    <span>${n ? plural(n, 'board') + ' picked' : 'Click a board to pick it.'}</span>
+    <button type="button" data-board-pick-move${n ? '' : ' disabled'}>Move under…</button>
+    <button type="button" data-board-pick-del${n ? '' : ' disabled'}>Delete</button>
+    <button type="button" data-board-pick-end>Done</button>
+  </div>`;
+}
+
 function sectionCardHtml(card) {
   const fold = card.fold
     ? `<button type="button" class="card-fold" draggable="false" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</button>`
@@ -2675,15 +2337,66 @@ function sectionCardHtml(card) {
   const sub = card.sub
     ? `<button type="button" class="row-sub" draggable="false" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>`
     : '';
-  const menu = card.kind === 'board'
-    ? `<button type="button" class="card-menu" draggable="false" data-board-menu="${esc(card.id)}" aria-label="Board menu" title="Board menu">⋯</button>`
-    : '';
-  const drag = card.kind === 'board' ? ' draggable="true"' : '';
-  return `<div class="section-card" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+  const menu = cardMenuButton(card);
+  const pick = card.kind === 'board' ? boardPickBox(card.id) : '';
+  // A board, a folder and a binder move by drag. A shelf is a target only.
+  const drag = card.kind === 'board' || card.kind === 'folder' || card.kind === 'binder' ? ' draggable="true"' : '';
+  const picked = card.kind === 'board' && boardSel.has(card.id) ? ' picked' : '';
+  const note = card.note ? `<span class="shelf-note">${esc(card.note)}</span>` : '';
+  return `<div class="section-card${picked}" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
     <span class="kicker">${fold}${esc(card.kicker)}${sub}${menu}</span>
-    <b>${esc(truncateTitle(card.title))}</b>
+    <b>${pick}${esc(truncateTitle(card.title))}</b>
+    ${note}
     <span class="meta">${esc(card.meta)}</span>
   </div>`;
+}
+
+// A folder sits under its binder, and a binder under its shelf, so a drag has
+// its target in the same view.
+function groupedCardsHtml(cards, gridClass) {
+  const byId = new Map(cards.map((card) => [card.id, card]));
+  const groups = [];
+  if (sectionView === 'folders') {
+    for (const nb of data.notebooks) {
+      const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+      groups.push({
+        head: {
+          kind: 'binder',
+          id: nb.id,
+          title: nb.name,
+          kicker: shelf ? 'Binder · ' + shelf.name : 'Binder · No shelf',
+          meta: plural(nb.sections.length, 'folder'),
+          color: '#ef6f6c',
+        },
+        cards: nb.sections.map((sec) => byId.get(sec.id)).filter(Boolean),
+      });
+    }
+  } else {
+    for (const shelf of data.binders) {
+      const binders = data.notebooks.filter((nb) => nb.binderId === shelf.id);
+      groups.push({
+        head: {
+          kind: 'shelf',
+          id: shelf.id,
+          title: shelf.name,
+          kicker: 'Shelf',
+          meta: plural(binders.length, 'binder'),
+          color: shelf.color || '#ffd166',
+          note: shelf.note || '',
+        },
+        cards: binders.map((nb) => byId.get(nb.id)).filter(Boolean),
+      });
+    }
+    const loose = data.notebooks.filter((nb) => !nb.binderId).map((nb) => byId.get(nb.id)).filter(Boolean);
+    if (loose.length) groups.push({ head: null, cards: loose });
+  }
+  return `<div class="card-groups">${groups.map(({ head, cards: list }) => `
+    <section class="card-group">
+      ${head ? sectionCardHtml(head) : '<p class="card-group-note">No shelf</p>'}
+      ${list.length
+        ? `<div class="card-group-body">${list.map(sectionCardHtml).join('')}</div>`
+        : `<p class="card-group-note">No ${sectionView === 'folders' ? 'folder' : 'binder'} here yet.</p>`}
+    </section>`).join('')}</div>`;
 }
 
 // In the Board view a sub-board sits inside the card of its parent board, so
@@ -2715,11 +2428,11 @@ function boardGridHtml(cards, gridClass) {
 }
 
 function sectionBlurb(key) {
-  if (key === 'workbench') return 'All 11 forms in one place. Open one to see its work.';
-  if (key === 'shelves') return 'Every shelf. Open one to reach its binders.';
-  if (key === 'binders') return 'Every binder. Open one to reach its folders.';
-  if (key === 'folders') return 'Every folder. Open one to reach its boards.';
-  if (key === 'boards') return 'Every board. Open one to work on it.';
+  if (key === 'workbench') return 'The whole library: every shelf, binder, folder, board and card.';
+  if (key === 'shelves') return 'The top rung. A shelf holds binders, like a row on a real bookshelf.';
+  if (key === 'binders') return 'A binder groups folders.';
+  if (key === 'folders') return 'A folder holds boards.';
+  if (key === 'boards') return 'One page and its cards.';
   if (key === 'groups') return 'Groups on this board. Open one to see its ideas.';
   if (key === 'loose') return 'Ideas on this board that are not in a group. Click one to select it.';
   if (key === 'resting') return 'Works set to rest on this board. Click one to resume.';
@@ -3310,41 +3023,9 @@ function outlineGroupRow(group, depth, seen) {
   return html;
 }
 
-function firstLine(text) {
-  return String(text || '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find(Boolean) || '';
-}
 
-function htmlText(html) {
-  const src = String(html || '');
-  if (!src) return '';
-  try {
-    const spaced = src
-      .replace(/<br\s*\/?>/gi, ' ')
-      .replace(/<\/(p|div|li|h[1-6]|tr|td|th)>/gi, ' ');
-    return new DOMParser().parseFromString(spaced, 'text/html').body.textContent || '';
-  } catch {
-    return '';
-  }
-}
 
-function contentTitle(note) {
-  const line = firstLine(note.text);
-  if (line) return line;
-  const fromHtml = htmlText(note.html).replace(/\s+/g, ' ').trim();
-  if (fromHtml) return fromHtml;
-  if (note.capture && note.capture.fileName) return note.capture.fileName;
-  if (note.capture) return `${note.capture.type} item`;
-  return note.class === 'index' ? 'Untitled group' : 'Untitled idea';
-}
 
-function truncateTitle(value) {
-  const text = String(value || '').replace(/\s+/g, ' ').trim();
-  if (text.length <= TITLE_MAX) return text;
-  return [...text].slice(0, TITLE_MAX - 1).join('').trimEnd() + '…';
-}
 
 function displayTitle(note) {
   return truncateTitle(String(note.title || '').trim() || contentTitle(note));
@@ -3480,271 +3161,6 @@ function fitBoardNotes(notes) {
   if (changed) persist();
 }
 
-const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-
-function resizeHandles() {
-  return RESIZE_DIRS.map((dir) => {
-    const handle = document.createElement('span');
-    handle.className = 'note-resize';
-    handle.dataset.resize = dir;
-    handle.title = 'Drag to resize';
-    handle.setAttribute('aria-hidden', 'true');
-    return handle;
-  });
-}
-
-function noteSubLine(note) {
-  const sub = document.createElement('div');
-  sub.className = 'note-sub';
-  sub.textContent = truncateTitle(note.subcategory) || 'General';
-  sub.title = note.subcategory || 'General';
-  return sub;
-}
-
-function noteTags(note) {
-  const list = cleanTags(note.tags);
-  if (!list.length) return null;
-  const row = document.createElement('div');
-  row.className = 'note-tags';
-  for (const tag of list.slice(0, 3)) {
-    const chip = document.createElement('span');
-    chip.className = 'note-tag';
-    chip.textContent = '#' + tag;
-    row.append(chip);
-  }
-  if (list.length > 3) {
-    const more = document.createElement('span');
-    more.className = 'note-tag more';
-    more.textContent = '+' + (list.length - 3);
-    more.title = list.slice(3).map((tag) => '#' + tag).join(' ');
-    row.append(more);
-  }
-  return row;
-}
-
-// The to-do list of a card. A click on a row marks the task done.
-function noteTodos(note) {
-  const list = cleanTodos(note.todos);
-  if (!list.length) return null;
-  const wrap = document.createElement('div');
-  wrap.className = 'note-todos';
-  const open = list.filter((task) => !task.done).length;
-  const head = document.createElement('span');
-  head.className = 'note-todos-head';
-  head.textContent = open ? open + (open === 1 ? ' task' : ' tasks') : 'All done';
-  wrap.append(head);
-  list.slice(0, 6).forEach((task, index) => {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'todo-row' + (task.done ? ' done' : '');
-    row.dataset.todo = String(index);
-    row.title = task.done ? 'Mark as not done' : 'Mark as done';
-    const box = document.createElement('span');
-    box.className = 'todo-box';
-    box.textContent = task.done ? '✓' : '';
-    const label = document.createElement('span');
-    label.className = 'todo-text';
-    label.textContent = task.text;
-    row.append(box, label);
-    wrap.append(row);
-  });
-  if (list.length > 6) {
-    const more = document.createElement('span');
-    more.className = 'todo-more';
-    more.textContent = '+' + (list.length - 6) + ' more';
-    wrap.append(more);
-  }
-  return wrap;
-}
-
-function noteInfoLine(note) {
-  if (!String(note.info || '').trim()) return null;
-  const info = document.createElement('div');
-  info.className = 'note-info';
-  info.textContent = truncateTitle(note.info);
-  info.title = note.info;
-  return info;
-}
-
-function listAnchorBtn(anchor) {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'list-anchor' + (anchor === 'group' ? ' group' : '');
-  btn.dataset.anchor = anchor;
-  btn.setAttribute('aria-label', 'String anchor');
-  btn.title = anchor === 'group' ? 'Drag a string from the list title' : 'Drag a string from this item';
-  return btn;
-}
-
-// The rows of a list card. Each item has an anchor at its left and right end,
-// and the title has one anchor for the whole list.
-// A document card: headings, paragraphs, bullets, checks and highlights.
-// Each section is a string end, just like a list item.
-function docBody(note) {
-  const body = document.createElement('div');
-  body.className = 'doc-body';
-  const pinned = new Set();
-  for (const item of activeNotes()) {
-    if (!item.excerpt || (item.excerpt.docId || item.excerpt.cardId) !== note.id) continue;
-    const src = excerptSource(item);
-    pinned.add(src ? src.sec.id : item.excerpt.sectionId);
-  }
-  let numRun = 0;
-  note.doc.sections.forEach((sec) => {
-    if (sec.kind !== 'num') numRun = 0;
-    const row = document.createElement('div');
-    row.className = 'doc-sec doc-' + sec.kind;
-    row.dataset.sec = sec.id;
-    const text = document.createElement('div');
-    text.className = 'doc-text';
-    if (sec.kind === 'check') {
-      const box = document.createElement('button');
-      box.type = 'button';
-      box.className = 'doc-box';
-      box.dataset.docCheck = sec.id;
-      box.setAttribute('role', 'checkbox');
-      box.setAttribute('aria-checked', sec.checked ? 'true' : 'false');
-      box.title = sec.checked ? 'Mark as not done' : 'Mark as done';
-      box.textContent = sec.checked ? '☑' : '☐';
-      text.append(box, document.createTextNode(sec.text));
-    } else if (sec.kind === 'bullet') {
-      const dot = document.createElement('span');
-      dot.className = 'doc-bullet';
-      dot.textContent = '•';
-      text.append(dot, document.createTextNode(sec.text));
-    } else if (sec.kind === 'num') {
-      numRun += 1;
-      const no = document.createElement('span');
-      no.className = 'doc-count';
-      no.textContent = numRun + '.';
-      text.append(no, document.createTextNode(sec.text));
-    } else if (sec.kind === 'mark') {
-      const mark = document.createElement('mark');
-      mark.textContent = sec.text;
-      text.append(mark);
-    } else if (sec.kind === 'quote') {
-      text.append(inlineNode(sec.text));
-    } else if (sec.kind === 'code') {
-      const code = document.createElement('pre');
-      code.className = 'doc-code';
-      code.textContent = sec.text;
-      text.append(code);
-    } else if (sec.kind === 'table') {
-      const table = document.createElement('table');
-      table.className = 'doc-table';
-      String(sec.text || '').split(';').map((lineRow) => lineRow.trim()).filter(Boolean).forEach((lineRow, index) => {
-        const tr = document.createElement('tr');
-        lineRow.split('|').map((cell) => cell.trim()).forEach((cell) => {
-          const cellEl = document.createElement(index === 0 ? 'th' : 'td');
-          cellEl.append(inlineNode(cell));
-          tr.append(cellEl);
-        });
-        table.append(tr);
-      });
-      text.append(table);
-    } else if (sec.kind === 'date') {
-      const time = document.createElement('time');
-      time.className = 'doc-date';
-      time.dateTime = String(sec.text || '').slice(0, 10);
-      time.textContent = formatDate(sec.text);
-      text.append(time);
-    } else if (sec.kind === 'file') {
-      const file = document.createElement('button');
-      file.type = 'button';
-      file.className = 'doc-file';
-      file.dataset.docFile = sec.id;
-      file.textContent = (sec.file && sec.file.name ? '\ud83d\udcce ' + sec.file.name : '\ud83d\udcce Attach a file');
-      file.title = sec.file ? 'Open or save ' + sec.file.name : 'Attach a file to this line';
-      text.append(file);
-    } else {
-      text.append(inlineNode(sec.text));
-    }
-    row.classList.add('kind-' + sec.kind);
-    const pin = document.createElement('button');
-    pin.type = 'button';
-    pin.className = 'doc-pin' + (pinned.has(sec.id) ? ' on' : '');
-    pin.dataset.docPin = sec.id;
-    pin.textContent = pinned.has(sec.id) ? 'Unpin' : 'Pin';
-    pin.title = pinned.has(sec.id) ? 'Take this line off the board' : 'Put this line on the board as its own card';
-    const kindPick = document.createElement('select');
-    kindPick.className = 'doc-kind';
-    kindPick.dataset.docKind = sec.id;
-    kindPick.title = 'The kind of this line';
-    DOC_KINDS.forEach((kind) => {
-      const option = document.createElement('option');
-      option.value = kind.v;
-      option.textContent = kind.label;
-      if (kind.v === sec.kind) option.selected = true;
-      kindPick.append(option);
-    });
-    row.append(listAnchorBtn('sec:' + sec.id + ':left'), kindPick, text, pin, listAnchorBtn('sec:' + sec.id + ':right'));
-    body.append(row);
-  });
-  if (!note.doc.sections.length) {
-    const empty = document.createElement('p');
-    empty.className = 'list-empty';
-    empty.textContent = 'No section yet.';
-    body.append(empty);
-  }
-  // The check lines are true or false values. This line counts them and shows
-  // the AND of them all: every line must be true for AND to be true.
-  const checks = note.doc.sections.filter((sec) => sec.kind === 'check');
-  if (checks.length) {
-    const on = checks.filter((sec) => sec.checked).length;
-    const all = on === checks.length;
-    const sum = document.createElement('div');
-    sum.className = 'doc-sum' + (all ? ' all' : '');
-    sum.textContent = 'Checks: ' + on + ' of ' + checks.length + ' true \u00b7 AND ' + (all ? 'true' : 'false');
-    sum.title = 'A check line is true when it is ticked. AND is true only when every line is true.';
-    body.append(sum);
-  }
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.className = 'doc-add';
-  add.dataset.docAdd = '1';
-  add.textContent = '+ line';
-  add.title = 'Add a line to this document';
-  body.append(add);
-  return body;
-}
-
-function listBody(note) {
-  const body = document.createElement('div');
-  body.className = 'list-body';
-  note.list.items.forEach((item, index) => {
-    const row = document.createElement('div');
-    row.className = 'list-row';
-    row.dataset.item = item.id;
-    const num = document.createElement('span');
-    num.className = 'list-num';
-    num.textContent = 'L' + (index + 1);
-    const span = document.createElement('span');
-    span.className = 'list-text';
-    span.dataset.item = item.id;
-    span.textContent = item.text || 'Item ' + (index + 1);
-    span.title = (item.text ? item.text + ' · ' : '') + 'Double-click to rename';
-    row.append(listAnchorBtn('item:' + item.id + ':left'), num, span, listAnchorBtn('item:' + item.id + ':right'));
-    body.append(row);
-  });
-  if (!note.list.items.length) {
-    const empty = document.createElement('p');
-    empty.className = 'list-empty';
-    empty.textContent = 'No item yet. Right-click the card and pick Add item.';
-    body.append(empty);
-  }
-  body.append(listAnchorBtn('group'));
-  return body;
-}
-
-// The word on the card: its stage, or the kind of card it is.
-function cardLabel(note) {
-  if (note.class === 'index') return 'Group';
-  if (note.capture) return note.capture.type;
-  if (note.kind === 'list') return 'List';
-  if (note.kind === 'doc') return 'Doc';
-  return STAGE_LABEL[note.stage] || 'Idea';
-}
-
 // A pinned line of a document. It reads from the document each time it draws,
 // so an edit in the document shows up on the board card at once.
 function excerptSource(note) {
@@ -3777,13 +3193,6 @@ function excerptSource(note) {
   return { doc, sec, heading, moved, changed: Boolean(pin.quoteText) && sec.text !== pin.quoteText };
 }
 
-// The badge text: the document and the pin, short enough for a card.
-function shortRef(pin) {
-  const doc = String(pin.docId || pin.cardId || '').replace(/[^a-z0-9]/gi, '').slice(0, 8);
-  const id = String(pin.pinId || '').replace(/[^a-z0-9]/gi, '').slice(-4);
-  return (doc || 'doc') + '#' + (id || '0000');
-}
-
 function flashDocLine(docId, secId) {
   const row = [...canvas.querySelectorAll('.doc-sec')].find((el) => el.closest('.note')?.dataset.id === docId && el.dataset.sec === secId);
   if (!row) return;
@@ -3791,84 +3200,177 @@ function flashDocLine(docId, secId) {
   window.setTimeout(() => row.classList.remove('doc-flash'), 1800);
 }
 
-function excerptEl(note) {
-  const el = document.createElement('article');
-  el.className = 'note excerpt' + (selected.has(note.id) ? ' sel' : '');
-  el.dataset.id = note.id;
-  el.dataset.class = note.class;
-  el.style.left = note.x + 'px';
-  el.style.top = note.y + 'px';
-  el.style.width = note.w + 'px';
-  el.style.height = note.h + 'px';
-  el.style.setProperty('--tilt', '0deg');
-
-  const src = excerptSource(note);
-  const head = document.createElement('div');
-  head.className = 'excerpt-head';
-  const badge = document.createElement('button');
-  badge.type = 'button';
-  badge.className = 'excerpt-badge';
-  badge.dataset.excerptOpen = '1';
-  badge.textContent = shortRef(note.excerpt);
-  badge.title = 'Open the source document at this line';
-  const from = document.createElement('span');
-  from.className = 'excerpt-from';
-  from.textContent = src ? truncateTitle(displayTitle(src.doc)) : 'Source is gone';
-  head.append(badge, from);
-
-  const body = document.createElement('div');
-  body.className = 'excerpt-text';
-  if (!src) {
-    body.textContent = 'The document or the line was deleted.';
-  } else if (src.sec.kind === 'mark') {
-    const mark = document.createElement('mark');
-    mark.textContent = src.sec.text;
-    body.append(mark);
-  } else if (src.sec.kind === 'check') {
-    body.textContent = (src.sec.checked ? '☑ ' : '☐ ') + src.sec.text;
-  } else if (src.sec.kind === 'bullet' || src.sec.kind === 'num') {
-    body.textContent = '• ';
-    body.append(inlineNode(src.sec.text));
-  } else if (src.sec.kind === 'code' || src.sec.kind === 'table') {
-    body.textContent = src.sec.text;
-  } else {
-    body.append(inlineNode(src.sec.text));
+// The card for one line of a document. It reads the line from the document, so
+// an edit there shows on the card at once.
+function excerptCardFor(doc, sec) {
+  const lines = doc.doc.sections || [];
+  const at = lines.findIndex((item) => item.id === sec.id);
+  const headings = [];
+  for (let i = at; i >= 0 && headings.length < 2; i -= 1) {
+    if (lines[i].kind === 'h1' || lines[i].kind === 'h2') headings.unshift(lines[i].text);
   }
+  const quote = String(sec.text || '');
+  const note = makeNote('', doc.x + doc.w + 30, doc.y + 20, 250, 130, 'pink', {
+    excerpt: {
+      pinId: 'p-' + uid().replace(/[^a-z0-9]/gi, '').slice(0, 6),
+      docId: doc.id,
+      sectionId: sec.id,
+      quoteText: quote.slice(0, 600),
+      index: at,
+      headingPath: headings,
+      charStart: 0,
+      charEnd: quote.length,
+      prefix: (lines[at - 1] ? String(lines[at - 1].text || '') : '').slice(-40),
+      suffix: (lines[at + 1] ? String(lines[at + 1].text || '') : '').slice(0, 40),
+    },
+    parentId: doc.parentId || null,
+  });
+  note.title = truncateTitle(quote || 'Excerpt');
+  return note;
+}
 
-  const foot = document.createElement('div');
-  foot.className = 'excerpt-foot';
-  if (src && src.heading) {
-    const where = document.createElement('span');
-    where.className = 'excerpt-where';
-    where.textContent = src.changed ? 'changed \u00b7 ' + src.heading : src.heading;
-    where.title = src.heading;
-    if (src.changed) where.classList.add('changed');
-    foot.append(where);
-  }
-  const acts = document.createElement('span');
-  acts.className = 'excerpt-acts';
-  if (src) {
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.dataset.excerptOpen = '1';
-    open.textContent = 'Open';
-    open.title = 'Go to the document';
-    acts.append(open);
-  }
-  const unpin = document.createElement('button');
-  unpin.type = 'button';
-  unpin.dataset.excerptUnpin = '1';
-  unpin.textContent = 'Unpin';
-  unpin.title = 'Take this line off the board';
-  acts.append(unpin);
-  const label = document.createElement('span');
-  label.className = 'excerpt-tag';
-  label.textContent = 'EXCERPT';
-  acts.append(label);
-  foot.append(acts);
+// Highlight one line, so the wheel can make its card.
+// A heading stops at 5 and a bullet at 3, the same limits as an attached file.
+function branchMax(sec) {
+  return sec.kind === 'h1' || sec.kind === 'h2' ? 5 : 3;
+}
 
-  el.append(head, body, foot, ...resizeHandles());
-  return el;
+function nextBranchDepth(sec, delta) {
+  const max = branchMax(sec);
+  const at = Math.min(max, Math.max(0, Number(sec.depth) || 0));
+  return Math.min(max, Math.max(0, at + delta));
+}
+
+// Move a branch line one level left or right.
+function shiftDocDepth(noteId, secId, delta) {
+  const note = findActiveNote(noteId);
+  const sec = note && note.doc ? note.doc.sections.find((item) => item.id === secId) : null;
+  if (!sec) return;
+  if (!['h1', 'h2', 'bullet', 'num'].includes(sec.kind)) {
+    toast('Only a heading or a bullet has a branch level.');
+    return;
+  }
+  const at = Math.min(branchMax(sec), Math.max(0, Number(sec.depth) || 0));
+  const next = nextBranchDepth(sec, delta);
+  if (next === at) {
+    toast(delta > 0 ? 'This line is at the deepest branch.' : 'This line is already at the top.');
+    return;
+  }
+  mark();
+  sec.depth = next;
+  persist();
+  renderBoard();
+  renderFlow();
+  toast(next ? 'Line moved to branch ' + next + '.' : 'Line moved to the top.');
+}
+
+// Close a heading's branch, or open it. The closed state is saved.
+function toggleDocFold(noteId, secId) {
+  const note = findActiveNote(noteId);
+  const sec = note && note.doc ? note.doc.sections.find((item) => item.id === secId) : null;
+  if (!sec || (sec.kind !== 'h1' && sec.kind !== 'h2')) return;
+  mark();
+  sec.collapsed = !sec.collapsed;
+  persist();
+  renderBoard();
+  renderFlow();
+  toast(sec.collapsed ? 'Branch closed.' : 'Branch open.');
+}
+
+// Fold a long list to its first rows, or open the whole list again.
+function toggleListFold(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note || !note.list) return;
+  mark();
+  note.list.folded = !note.list.folded;
+  persist();
+  renderBoard();
+  renderFlow();
+  toast(note.list.folded ? 'List folded to the first rows.' : 'List open.');
+}
+
+function toggleDocHighlight(noteId, secId) {
+  const note = findActiveNote(noteId);
+  const sec = note && note.doc ? note.doc.sections.find((item) => item.id === secId) : null;
+  if (!sec) return;
+  mark();
+  sec.hl = !sec.hl;
+  persist();
+  renderBoard();
+  renderFlow();
+  toast(sec.hl ? 'Line highlighted. Press Wheel to make its card.' : 'Highlight removed.');
+}
+
+// The string from the document to the card starts at the highlighted line,
+// not at the card edge. It leaves from the side the card sits on.
+function tieExcerpt(doc, card, sec, links) {
+  const fromAnchor = 'sec:' + sec.id + ':' + (card.x + card.w / 2 >= doc.x + doc.w / 2 ? 'right' : 'left');
+  const existing = links.find((link) => (link.from === doc.id && link.to === card.id) || (link.from === card.id && link.to === doc.id));
+  if (existing) {
+    if (existing.from === doc.id && !existing.fromAnchor) existing.fromAnchor = fromAnchor;
+    return existing;
+  }
+  let nextNo = 0;
+  for (const link of links) if (link.no > nextNo) nextNo = link.no;
+  const hub = { x: doc.x, y: doc.y, w: doc.w, h: doc.h };
+  const band = { x: card.x, y: card.y, w: card.w, h: card.h };
+  const link = {
+    id: uid(),
+    no: nextNo + 1,
+    from: doc.id,
+    to: card.id,
+    two: false,
+    fromSpot: nearestSpot(hub, band),
+    toSpot: nearestSpot(band, hub),
+    fromAnchor,
+    toAnchor: '',
+    color: linkStyle.color,
+    weight: linkStyle.weight,
+    pin: linkStyle.pin,
+    pinColor: linkStyle.pinColor || '',
+  };
+  links.push(link);
+  return link;
+}
+
+// The wheel: the document stays in the middle, and one card for each
+// highlighted line sits around it at the end of a string. A move of the
+// document carries the cards with it.
+function docWheel(doc) {
+  if (!doc || !doc.doc) return;
+  const marks = doc.doc.sections.filter((sec) => sec.hl);
+  if (!marks.length) {
+    toast('Highlight one or more lines first. Then press Wheel.');
+    return;
+  }
+  if (marks.length > 12) {
+    toast('A wheel holds 12 cards. Remove some highlights.');
+    return;
+  }
+  const notes = activeNotes();
+  const links = activeLinks();
+  mark();
+  const cx = doc.x + doc.w / 2;
+  const cy = doc.y + doc.h / 2;
+  const rx = doc.w / 2 + 200;
+  const ry = doc.h / 2 + 140;
+  let made = 0;
+  marks.forEach((sec, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / marks.length;
+    let card = notes.find((n) => n.excerpt && (n.excerpt.docId || n.excerpt.cardId) === doc.id && n.excerpt.sectionId === sec.id);
+    if (!card) {
+      card = excerptCardFor(doc, sec);
+      notes.push(card);
+    }
+    made += 1;
+    card.x = Math.round(cx + Math.cos(angle) * rx - card.w / 2);
+    card.y = Math.round(cy + Math.sin(angle) * ry - card.h / 2);
+    card.parentId = doc.parentId || null;
+    tieExcerpt(doc, card, sec, links);
+  });
+  persist();
+  renderAll();
+  toast(`Wheel ready: ${made} card${made === 1 ? '' : 's'} around the document.`);
 }
 
 function pinDocSection(docId, secId) {
@@ -3895,32 +3397,14 @@ function pinDocSection(docId, secId) {
     toast('Line taken off the board.');
     return;
   }
-  const count = notes.filter((n) => n.excerpt && (n.excerpt.docId || n.excerpt.cardId) === docId).length;
   const lines = doc.doc.sections || [];
-  const at = lines.findIndex((sec) => sec.id === secId);
-  const sec = lines[at];
-  const headings = [];
-  for (let i = at; i >= 0 && headings.length < 2; i -= 1) {
-    if (lines[i].kind === 'h1' || lines[i].kind === 'h2') headings.unshift(lines[i].text);
-  }
-  const quote = String((sec && sec.text) || '');
-  const note = makeNote('', doc.x + doc.w + 30, doc.y + 20 + (count % 4) * 120, 250, 130, 'pink', {
-    excerpt: {
-      pinId: 'p-' + uid().replace(/[^a-z0-9]/gi, '').slice(0, 6),
-      docId: docId,
-      sectionId: secId,
-      quoteText: quote.slice(0, 600),
-      index: at,
-      headingPath: headings,
-      charStart: 0,
-      charEnd: quote.length,
-      prefix: (lines[at - 1] ? String(lines[at - 1].text || '') : '').slice(-40),
-      suffix: (lines[at + 1] ? String(lines[at + 1].text || '') : '').slice(0, 40),
-    },
-    parentId: doc.parentId || null,
-  });
-  note.title = truncateTitle(quote || 'Excerpt');
+  const sec = lines.find((item) => item.id === secId);
+  if (!sec) return;
+  const count = notes.filter((n) => n.excerpt && (n.excerpt.docId || n.excerpt.cardId) === docId).length;
+  const note = excerptCardFor(doc, sec);
+  note.y = doc.y + 20 + (count % 4) * 120;
   notes.push(note);
+  tieExcerpt(doc, note, sec, activeLinks());
   persist();
   renderBoard();
   renderChrome();
@@ -3940,151 +3424,6 @@ function openExcerptSource(note) {
   renderBoard();
   renderChrome();
   flashDocLine(doc.id, note.excerpt.sectionId);
-}
-
-// A chart card: a small set of values drawn as one of nine chart types.
-function chartSeries(note) {
-  const data = (note.chart && note.chart.data) || [];
-  return data.length ? data : [{ label: 'A', value: 3 }, { label: 'B', value: 5 }, { label: 'C', value: 2 }];
-}
-
-function shadeColor(hex, percent) {
-  const n = parseInt(String(hex).slice(1), 16);
-  const amt = Math.round(2.55 * percent);
-  const r = Math.min(255, Math.max(0, (n >> 16) + amt));
-  const g = Math.min(255, Math.max(0, ((n >> 8) & 0xff) + amt));
-  const b = Math.min(255, Math.max(0, (n & 0xff) + amt));
-  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
-}
-
-function chartSvg(note, width, height) {
-  const type = (note.chart && note.chart.type) || 'bar';
-  const data = chartSeries(note);
-  const W = Math.max(140, width - 14);
-  const H = Math.max(90, height - 46);
-  const pad = { l: 12, r: 12, t: 14, b: 22 };
-  const innerW = Math.max(20, W - pad.l - pad.r);
-  const innerH = Math.max(20, H - pad.t - pad.b);
-  const max = Math.max(1, ...data.map((item) => Math.max(0, Number(item.value) || 0)));
-  const parts = [];
-  const colour = (i) => CHART_COLORS[i % CHART_COLORS.length];
-  const label = (text, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="8" fill="#6b6b6b">${esc(String(text).slice(0, 7))}</text>`;
-  if (type === 'pie' || type === 'donut' || type === 'pie3d') {
-    const cx = W / 2;
-    const cy = H / 2 + 4;
-    const r = Math.min(innerW, innerH) / 2;
-    const inner = type === 'donut' ? r * 0.52 : 0;
-    const tilt = type === 'pie3d' ? 0.62 : 1;
-    const total = data.reduce((sum, item) => sum + Math.max(0, Number(item.value) || 0), 0) || 1;
-    parts.push(`<g transform="translate(${cx} ${cy}) scale(1 ${tilt})">`);
-    let a0 = -Math.PI / 2;
-    data.forEach((item, i) => {
-      const frac = Math.max(0, Number(item.value) || 0) / total;
-      const a1 = a0 + frac * Math.PI * 2;
-      if (frac <= 0) { a0 = a1; return; }
-      const at = (rad, ang) => [Math.cos(ang) * rad, Math.sin(ang) * rad];
-      const [x0, y0] = at(r, a0);
-      const [x1, y1] = at(r, a1);
-      const large = frac > 0.5 ? 1 : 0;
-      let d;
-      if (inner) {
-        const [ix1, iy1] = at(inner, a1);
-        const [ix0, iy0] = at(inner, a0);
-        d = `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} L ${ix1} ${iy1} A ${inner} ${inner} 0 ${large} 0 ${ix0} ${iy0} Z`;
-      } else {
-        d = `M 0 0 L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
-      }
-      parts.push(`<path d="${d}" fill="${colour(i)}" stroke="#fffdf7" stroke-width="1"/>`);
-      a0 = a1;
-    });
-    parts.push('</g>');
-  } else if (type === 'bar' || type === 'bar3d') {
-    const gap = innerW / data.length;
-    const bw = Math.max(5, gap * 0.55);
-    const depth = type === 'bar3d' ? Math.min(9, bw * 0.32) : 0;
-    data.forEach((item, i) => {
-      const value = Math.max(0, Number(item.value) || 0);
-      const bh = (value / max) * innerH;
-      const x = pad.l + i * gap + (gap - bw) / 2;
-      const y = pad.t + innerH - bh;
-      parts.push(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
-      if (depth) {
-        parts.push(`<path d="M ${x} ${y} l ${depth} ${-depth} h ${bw} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -12)}"/>`);
-        parts.push(`<path d="M ${x + bw} ${y} l ${depth} ${-depth} v ${bh} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -28)}"/>`);
-      }
-      parts.push(label(item.label, x + bw / 2, pad.t + innerH + 12));
-    });
-    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
-  } else if (type === 'hbar') {
-    const gap = innerH / data.length;
-    const bh = Math.max(5, gap * 0.55);
-    data.forEach((item, i) => {
-      const value = Math.max(0, Number(item.value) || 0);
-      const bw = (value / max) * innerW;
-      const y = pad.t + i * gap + (gap - bh) / 2;
-      parts.push(`<rect x="${pad.l}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
-      parts.push(`<text x="${pad.l + 2}" y="${y + bh + 8}" font-size="7" fill="#6b6b6b">${esc(String(item.label).slice(0, 10))}</text>`);
-    });
-  } else if (type === 'line' || type === 'area') {
-    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
-    const pts = data.map((item, i) => [pad.l + i * step, pad.t + innerH - (Math.max(0, Number(item.value) || 0) / max) * innerH]);
-    if (type === 'area') {
-      parts.push(`<path d="M ${pts[0][0]} ${pad.t + innerH} L ${pts.map((p) => p.join(' ')).join(' L ')} L ${pts[pts.length - 1][0]} ${pad.t + innerH} Z" fill="${colour(0)}" opacity="0.22"/>`);
-    }
-    parts.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${colour(0)}" stroke-width="2"/>`);
-    pts.forEach((p, i) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${colour(0)}"/>`));
-    data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
-    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
-  } else {
-    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
-    data.forEach((item, i) => {
-      const value = Math.max(0, Number(item.value) || 0);
-      const x = pad.l + i * step;
-      const y = pad.t + innerH - (value / max) * innerH;
-      parts.push(`<circle cx="${x}" cy="${y}" r="${Math.max(2.5, 2.5 + (value / max) * 4)}" fill="${colour(i)}" opacity="0.85"/>`);
-    });
-    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
-  }
-  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(type)} chart">${parts.join('')}</svg>`;
-}
-
-function chartEl(note) {
-  const el = document.createElement('article');
-  el.className = 'note chart' + (selected.has(note.id) ? ' sel' : '');
-  el.dataset.id = note.id;
-  el.dataset.class = note.class;
-  el.style.left = note.x + 'px';
-  el.style.top = note.y + 'px';
-  el.style.width = note.w + 'px';
-  el.style.height = note.h + 'px';
-  el.style.setProperty('--tilt', '0deg');
-
-  const body = document.createElement('div');
-  body.className = 'chart-body';
-  body.innerHTML = chartSvg(note, note.w, note.h);
-
-  const bar = document.createElement('div');
-  bar.className = 'chart-bar';
-  const pick = document.createElement('select');
-  pick.className = 'chart-pick';
-  pick.dataset.chartType = '1';
-  pick.title = 'The chart type';
-  CHART_TYPES.forEach((item) => {
-    const option = document.createElement('option');
-    option.value = item.v;
-    option.textContent = item.label;
-    if (item.v === note.chart.type) option.selected = true;
-    pick.append(option);
-  });
-  const dataBtn = document.createElement('button');
-  dataBtn.type = 'button';
-  dataBtn.dataset.chartData = '1';
-  dataBtn.textContent = 'Data';
-  dataBtn.title = 'Change the values of this chart';
-  bar.append(pick, dataBtn);
-
-  el.append(body, bar, ...resizeHandles());
-  return el;
 }
 
 // A chart from the Insert menu: a bar chart with example values.
@@ -4124,184 +3463,6 @@ async function editChartData(note) {
   toast('Chart data saved.');
 }
 
-function noteEl(note) {
-  if (note.chart) return chartEl(note);
-  if (note.excerpt) return excerptEl(note);
-  const isIndex = note.class === 'index';
-  const isLoose = Boolean(note.loose);
-  const capture = note.capture || null;
-  const el = document.createElement('article');
-  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (note.restedAt ? ' rested' : '') + (selected.has(note.id) ? ' sel' : '');
-  el.dataset.id = note.id;
-  el.dataset.class = note.class;
-  el.dataset.color = note.color;
-  el.style.setProperty('--note', colorHex(note.color));
-  el.style.left = note.x + 'px';
-  el.style.top = note.y + 'px';
-  el.style.width = note.w + 'px';
-  el.style.height = note.h + 'px';
-  el.style.setProperty('--tilt', tiltFor(note.id) + 'deg');
-  if (isLoose) {
-    el.classList.add('loose', 'loose-' + note.loose);
-    el.style.setProperty('--tilt', '0deg');
-    const body = document.createElement('span');
-    body.className = 'loose-body';
-    body.textContent = note.text || (note.loose === 'text' ? 'Loose note' : '');
-    const acts = document.createElement('span');
-    acts.className = 'loose-acts';
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.dataset.looseEdit = '1';
-    edit.textContent = 'Text';
-    edit.title = 'Change the text of this loose item';
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.dataset.looseCard = '1';
-    card.textContent = 'Card';
-    card.title = 'Make this loose item a card';
-    acts.append(edit, card);
-    el.append(body, acts, ...resizeHandles());
-    return el;
-  }
-
-  const tape = document.createElement('span');
-  tape.className = 'note-tape';
-  tape.setAttribute('aria-hidden', 'true');
-
-  const badge = document.createElement('span');
-  badge.className = 'class-badge';
-  badge.textContent = cardLabel(note);
-  const badgeNo = document.createElement('b');
-  badgeNo.className = 'card-no';
-  badgeNo.textContent = '#' + cardNumber(note);
-  badgeNo.title = 'Card number ' + cardNumber(note);
-  badge.append(' ', badgeNo);
-
-  if (isIndex) {
-    const held = activeNotes().filter((n) => n.parentId === note.id).length;
-    const title = document.createElement('div');
-    title.className = 'index-title';
-    title.textContent = displayTitle(note);
-
-    const count = document.createElement('span');
-    count.className = 'index-count';
-    count.textContent = held === 1 ? '1 idea inside' : held + ' ideas inside';
-
-    const actions = document.createElement('span');
-    actions.className = 'index-actions';
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.dataset.editGroup = '1';
-    edit.textContent = 'Edit group';
-    edit.title = 'Edit this group';
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.dataset.openGroup = '1';
-    open.textContent = 'Go to group';
-    open.title = 'Open this group';
-    actions.append(edit, open);
-
-    el.append(tape, badge);
-    if (note.restedAt) el.append(restMark());
-    el.append(title, noteSubLine(note));
-    const groupInfo = noteInfoLine(note);
-    if (groupInfo) el.append(groupInfo);
-    el.append(count, actions, ...resizeHandles());
-    return el;
-  }
-
-  const text = document.createElement('div');
-  text.className = 'note-text';
-  const rich = note.html ? sanitizeRich(note.html) : '';
-  if (rich) {
-    text.classList.add('rich');
-    text.innerHTML = rich;
-  } else {
-    text.textContent = note.text;
-  }
-  text.spellcheck = false;
-
-  el.append(tape, badge);
-  if (note.restedAt) el.append(restMark());
-  if (capture && capture.image) {
-    const media = document.createElement('div');
-    media.className = 'capture-media';
-    const img = document.createElement('img');
-    img.src = capture.image;
-    img.alt = capture.fileName || 'Captured image';
-    media.append(img);
-    el.append(media);
-  }
-  const title = document.createElement('div');
-  title.className = 'note-title';
-  title.textContent = displayTitle(note);
-  el.append(title, noteSubLine(note));
-  const info = noteInfoLine(note);
-  if (info) el.append(info);
-  const tags = noteTags(note);
-  if (tags) el.append(tags);
-  const todos = noteTodos(note);
-  if (todos) el.append(todos);
-  if (note.kind === 'list' && note.list) el.append(listBody(note));
-  if (note.kind === 'doc' && note.doc) el.append(docBody(note));
-  el.append(text);
-  if (capture) {
-    const meta = document.createElement('div');
-    meta.className = 'capture-meta';
-    const line = document.createElement('span');
-    line.className = 'capture-meta-line';
-    line.textContent = [`Form: ${capture.form}`, capture.linkLabel ? `Linked to ${capture.linkLabel}` : ''].filter(Boolean).join(' · ');
-    meta.append(line);
-    const actions = document.createElement('span');
-    actions.className = 'capture-actions';
-    const webUrl = String(note.text || '').match(/https?:\/\/\S+/i)?.[0];
-    if (webUrl) {
-      const openUrl = document.createElement('button');
-      openUrl.type = 'button';
-      openUrl.dataset.openUrl = webUrl;
-      openUrl.textContent = 'Open link';
-      openUrl.title = webUrl;
-      actions.append(openUrl);
-    }
-    if (capture.linkId) {
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.dataset.openLink = '1';
-      open.textContent = 'Open linked item';
-      open.title = `Open ${capture.linkLabel || 'the linked item'}`;
-      actions.append(open);
-    }
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.dataset.editCapture = '1';
-    edit.textContent = 'Edit details';
-    actions.append(edit);
-    meta.append(actions);
-    el.append(meta);
-  }
-  const pin = document.createElement('button');
-  pin.type = 'button';
-  pin.className = 'flow-pin';
-  pin.dataset.flowPin = '1';
-  pin.title = 'Drag a string from here to the card above';
-  pin.setAttribute('aria-label', 'Flow pin');
-  el.append(pin, ...resizeHandles());
-  return el;
-}
-
-function restMark() {
-  const mark = document.createElement('span');
-  mark.className = 'rest-mark';
-  mark.textContent = 'Rest';
-  return mark;
-}
-
-function tiltFor(id) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  return ((hash % 260) / 100 - 1.3).toFixed(2);
-}
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function activeBoard() {
@@ -4310,22 +3471,10 @@ function activeBoard() {
   return hit ? hit.page : null;
 }
 
-function inkPath(points) {
-  return points.map((point, i) => (i ? 'L' : 'M') + point[0] + ' ' + point[1]).join('');
-}
-
 function renderInk() {
   const board = activeBoard();
-  const strokes = !sectionView && board && Array.isArray(board.ink) ? board.ink : [];
-  inkLayer.replaceChildren(...strokes.map((stroke) => {
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', inkPath(stroke.points));
-    path.setAttribute('stroke', stroke.color);
-    path.setAttribute('stroke-width', String(stroke.width));
-    return path;
-  }));
+  drawInk(inkLayer, !sectionView && board && Array.isArray(board.ink) ? board.ink : [], penOn);
   inkLayer.style.display = sectionView ? 'none' : '';
-  inkLayer.classList.toggle('pen', penOn);
 }
 
 function setPen(on) {
@@ -4348,7 +3497,7 @@ function removeLastStroke() {
     return;
   }
   mark();
-  board.ink.pop();
+  popStroke(board);
   persist();
   renderInk();
   toast('Stroke removed.');
@@ -4361,112 +3510,10 @@ function clearInk() {
     return;
   }
   mark();
-  board.ink = [];
+  clearStrokes(board);
   persist();
   renderInk();
   toast('Ink cleared. Undo brings it back.');
-}
-
-// The flow map numbers the work like an outline: 1, 2 at the top, 1a and 1b
-// under the first, 1a1 under that. The order follows the place on the board.
-function letterLabel(index) {
-  let n = index;
-  let label = '';
-  do {
-    label = String.fromCharCode(97 + (n % 26)) + label;
-    n = Math.floor(n / 26) - 1;
-  } while (n >= 0);
-  return label;
-}
-
-function flowMap(notes, links) {
-  const byId = new Map(notes.map((note) => [note.id, note]));
-  const ups = new Map();
-  for (const link of links) {
-    if (!byId.has(link.from) || !byId.has(link.to)) continue;
-    if (!ups.has(link.from)) ups.set(link.from, []);
-    ups.get(link.from).push(link.to);
-  }
-  const children = new Map();
-  const roots = [];
-  for (const note of notes) {
-    const parents = ups.get(note.id) || [];
-    if (parents.length === 1) {
-      if (!children.has(parents[0])) children.set(parents[0], []);
-      children.get(parents[0]).push(note);
-    } else if (!parents.length) {
-      roots.push(note);
-    }
-  }
-  // Only the tied work is numbered, so a loose card does not take a number.
-  const tied = new Set();
-  for (const [parentId, kids] of children) if (kids.length) tied.add(parentId);
-  for (const note of notes) if ((children.get(note.id) || []).length) tied.add(note.id);
-  const place = (a, b) => (a.y - b.y) || (a.x - b.x);
-  const numbers = new Map();
-  const order = [];
-  const seen = new Set();
-  const walk = (list, prefix, depth) => {
-    list.sort(place);
-    list.forEach((note, index) => {
-      if (seen.has(note.id)) return;
-      seen.add(note.id);
-      const label = depth % 2 === 1 ? String(index + 1) : letterLabel(index);
-      const number = prefix + label;
-      numbers.set(note.id, number);
-      order.push({ id: note.id, number, depth });
-      walk(children.get(note.id) || [], number, depth + 1);
-    });
-  };
-  walk(roots.filter((note) => tied.has(note.id)), '', 1);
-  return { numbers, children, order };
-}
-
-// Read the card rect from the card itself, so a string follows a card while
-// the card moves.
-function cardRect(note) {
-  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
-  const x = el ? parseFloat(el.style.left) : note.x;
-  const y = el ? parseFloat(el.style.top) : note.y;
-  const w = el ? parseFloat(el.style.width) || el.offsetWidth : note.w;
-  const h = el ? parseFloat(el.style.height) || el.offsetHeight : note.h;
-  return {
-    x: Number.isFinite(x) ? x : note.x,
-    y: Number.isFinite(y) ? y : note.y,
-    w: w || note.w || 230,
-    h: h || note.h || 150,
-  };
-}
-
-function spotPoint(note, spot) {
-  const rect = cardRect(note);
-  const at = LINK_SPOTS[spot] || LINK_SPOTS[0];
-  return [rect.x + at.fx * rect.w, rect.y + at.fy * rect.h];
-}
-
-// Pick the spot on one card that looks at the middle of the other card.
-function nearestSpot(note, other) {
-  const a = cardRect(note);
-  const b = cardRect(other);
-  const cx = b.x + b.w / 2;
-  const cy = b.y + b.h / 2;
-  let best = 0;
-  let bestDistance = Infinity;
-  LINK_SPOTS.forEach((spot, index) => {
-    const dx = a.x + spot.fx * a.w - cx;
-    const dy = a.y + spot.fy * a.h - cy;
-    const distance = dx * dx + dy * dy;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = index;
-    }
-  });
-  return best;
-}
-
-function cleanSpot(value, fallback) {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 0 && n < LINK_SPOTS.length ? n : fallback;
 }
 
 function listRowEl(note, itemId) {
@@ -4523,14 +3570,19 @@ function linkPoint(note, anchor) {
 
 function endPoint(note, link, side) {
   const anchor = side === 'from' ? link.fromAnchor : link.toAnchor;
-  return linkPoint(note, anchor) || spotPoint(note, side === 'from' ? link.fromSpot : link.toSpot);
+  return linkPoint(note, anchor) || spotPoint(cardRect(note), side === 'from' ? link.fromSpot : link.toSpot);
 }
 
 // The visible name of one end of a string: '#7 L2' for item 2 of card 7.
 function anchorLabel(noteId, anchor) {
   const note = findActiveNote(noteId);
-  let text = numberLabel(noteId);
-  if (!note || !note.list || !anchor) return text;
+  const text = numberLabel(noteId);
+  if (!note || !anchor) return text;
+  if (note.doc && anchor.startsWith('sec:')) {
+    const at = note.doc.sections.findIndex((sec) => sec.id === anchor.split(':')[1]);
+    return at >= 0 ? text + ' line ' + (at + 1) : text;
+  }
+  if (!note.list) return text;
   if (anchor === 'group') return text + ' list';
   if (!anchor.startsWith('item:')) return text;
   const [, itemId] = anchor.split(':');
@@ -4538,20 +3590,52 @@ function anchorLabel(noteId, anchor) {
   return index >= 0 ? text + ' L' + (index + 1) : text;
 }
 
+// Pins sit on their own layer above every card, so a pin is never hidden.
+const pinDefs = document.createElementNS(SVG_NS, 'defs');
+pinDefs.innerHTML =
+  '<radialGradient id="pin-shade" cx="35%" cy="30%" r="75%">' +
+  '<stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />' +
+  '<stop offset="45%" stop-color="#ffffff" stop-opacity="0.12" />' +
+  '<stop offset="100%" stop-color="#000000" stop-opacity="0.4" />' +
+  '</radialGradient>' +
+  '<filter id="pin-shadow" x="-80%" y="-80%" width="260%" height="260%">' +
+  '<feDropShadow dx="0" dy="1.4" stdDeviation="1.3" flood-color="#000000" flood-opacity="0.38" />' +
+  '</filter>';
+
+// A small, steady offset for a pin. The same pin keeps the same offset each
+// time the board is drawn.
+function pinSeed(text) {
+  let n = 7;
+  for (let i = 0; i < text.length; i += 1) n = (n * 31 + text.charCodeAt(i)) % 9973;
+  const ax = (n % 11) / 10;
+  const ay = (Math.floor(n / 11) % 11) / 10;
+  return {
+    dx: -0.3 + ax * 0.6,
+    dy: -0.3 + ay * 0.6,
+    radius: 0.26 + ((n % 5) / 5) * 0.1,
+  };
+}
+
 function drawFlowLines() {
   if (sectionView) {
     flowLayer.replaceChildren();
     flowInside.replaceChildren();
+    pinLayer.replaceChildren();
     flowLayer.style.display = 'none';
     flowInside.style.display = 'none';
+    pinLayer.style.display = 'none';
     return;
   }
   const notes = shownNotes();
   const byId = new Map(notes.map((note) => [note.id, note]));
   const parts = [];
+  const pins = [];
   // A string that holds a list item runs over the card for a short way, so it
   // is drawn on a layer above the cards.
   const stubs = [];
+  // One pin for each point. Two strings can end on the same spot, and one
+  // pin there is enough.
+  const pinPoints = new Set();
   for (const link of activeLinks()) {
     const from = byId.get(link.from);
     const to = byId.get(link.to);
@@ -4569,13 +3653,57 @@ function drawFlowLines() {
     line.style.strokeWidth = (weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0)) + 'px';
     line.style.strokeDasharray = weight.dash || '';
     line.setAttribute('class', 'flow-line' + (link.id === selLink ? ' sel' : ''));
-    const knot = document.createElementNS(SVG_NS, 'circle');
-    knot.setAttribute('cx', x2);
-    knot.setAttribute('cy', y2);
-    knot.setAttribute('r', String(link.id === selLink ? pin.size + 1.5 : pin.size));
-    knot.style.fill = pin.color;
-    knot.setAttribute('class', 'flow-knot');
-    parts.push(line, knot);
+    // A push pin sits on the card edge. The needle points away from the
+    // card, so the pin reads as a real pin.
+    const head = pin.size + (link.id === selLink ? 1.5 : 0);
+    const pinColor = link.pinColor || link.color;
+    const addPinAt = (x, y, note) => {
+      const key = Math.round(x * 2) / 2 + ',' + Math.round(y * 2) / 2;
+      if (pinPoints.has(key)) return;
+      pinPoints.add(key);
+      const rect = cardRect(note);
+      const tx = rect.x + rect.w / 2;
+      const ty = rect.y + rect.h / 2;
+      const reach = Math.hypot(tx - x, ty - y) || 1;
+      const ux = (x - tx) / reach;
+      const uy = (y - ty) / reach;
+      // The metal point sits exactly on the card edge, under the head. It goes
+      // into the card, so no metal sticks out into the air.
+      const needle = document.createElementNS(SVG_NS, 'line');
+      needle.setAttribute('x1', String(x));
+      needle.setAttribute('y1', String(y));
+      needle.setAttribute('x2', String(x - ux * head * 0.9));
+      needle.setAttribute('y2', String(y - uy * head * 0.9));
+      needle.setAttribute('class', 'flow-needle');
+      const knot = document.createElementNS(SVG_NS, 'circle');
+      knot.setAttribute('cx', String(x));
+      knot.setAttribute('cy', String(y));
+      knot.setAttribute('r', String(head));
+      knot.style.fill = pinColor;
+      knot.setAttribute('class', 'flow-knot');
+      // A real pin is never set the same way twice. The white spot drifts a
+      // little up, down, sideways or on a slant. The seed keeps it still
+      // between two draws.
+      const seed = pinSeed(link.id + key);
+      const shine = document.createElementNS(SVG_NS, 'circle');
+      shine.setAttribute('cx', String(x + head * seed.dx));
+      shine.setAttribute('cy', String(y + head * seed.dy));
+      shine.setAttribute('r', String(head * seed.radius));
+      shine.setAttribute('class', 'flow-shine');
+      const shade = document.createElementNS(SVG_NS, 'circle');
+      shade.setAttribute('cx', String(x));
+      shade.setAttribute('cy', String(y));
+      shade.setAttribute('r', String(head));
+      shade.setAttribute('fill', 'url(#pin-shade)');
+      const group = document.createElementNS(SVG_NS, 'g');
+      group.setAttribute('class', 'flow-pin-head');
+      group.setAttribute('filter', 'url(#pin-shadow)');
+      group.append(needle, knot, shade, shine);
+      pins.push(group);
+    };
+    addPinAt(x1, y1, from);
+    addPinAt(x2, y2, to);
+    parts.push(line);
     const width = weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0) + 'px';
     for (const [note, anchor] of [[from, link.fromAnchor], [to, link.toAnchor]]) {
       if (!anchor || !anchor.includes(':')) continue;
@@ -4598,6 +3726,8 @@ function drawFlowLines() {
   flowLayer.style.display = '';
   flowInside.replaceChildren(...stubs);
   flowInside.style.display = '';
+  pinLayer.replaceChildren(pinDefs, ...pins);
+  pinLayer.style.display = '';
 }
 
 let flowFrame = 0;
@@ -4772,7 +3902,7 @@ function startFlowDrag(event, id, anchor = '') {
   const note = findActiveNote(id);
   if (!note) return;
   const spot = spotAtPoint(note, toBoard(event.clientX, event.clientY));
-  const [sx, sy] = (anchor && linkPoint(note, anchor)) || spotPoint(note, spot);
+  const [sx, sy] = (anchor && linkPoint(note, anchor)) || spotPoint(cardRect(note), spot);
   const line = document.createElementNS(SVG_NS, 'line');
   line.setAttribute('class', 'flow-line live');
   line.setAttribute('x1', sx);
@@ -4867,7 +3997,7 @@ function flowMove(event) {
     }
     if (note) {
       spot = spotAtPoint(note, point);
-      end = (anchor && linkPoint(note, anchor)) || spotPoint(note, spot);
+      end = (anchor && linkPoint(note, anchor)) || spotPoint(cardRect(note), spot);
     }
   }
   drag.line.setAttribute('x2', end[0]);
@@ -4946,13 +4076,14 @@ function tieString(from, to, fromSpot, toSpot, fromAnchor = '', toAnchor = '') {
     from,
     to,
     two: false,
-    fromSpot: cleanSpot(fromSpot, nearestSpot(fromNote, toNote)),
-    toSpot: cleanSpot(toSpot, nearestSpot(toNote, fromNote)),
+    fromSpot: cleanSpot(fromSpot, nearestSpot(cardRect(fromNote), cardRect(toNote))),
+    toSpot: cleanSpot(toSpot, nearestSpot(cardRect(toNote), cardRect(fromNote))),
     fromAnchor: fromAnchorOk,
     toAnchor: toAnchorOk,
     color: linkStyle.color,
     weight: linkStyle.weight,
     pin: linkStyle.pin,
+    pinColor: linkStyle.pinColor || '',
   });
   selLink = links[links.length - 1].id;
   persist();
@@ -5069,7 +4200,7 @@ function selectLink(id) {
   sel = null;
   selected.clear();
   const link = activeLinks().find((item) => item.id === id);
-  if (link) linkStyle = { color: link.color, weight: link.weight, pin: link.pin };
+  if (link) linkStyle = { color: link.color, weight: link.weight, pin: link.pin, pinColor: link.pinColor || '' };
   paintSelection();
   renderChrome();
   renderFlow();
@@ -5081,7 +4212,7 @@ function applyLinkStyle(patch) {
   if (!link) return;
   mark();
   Object.assign(link, patch);
-  linkStyle = { color: link.color, weight: link.weight, pin: link.pin };
+  linkStyle = { color: link.color, weight: link.weight, pin: link.pin, pinColor: link.pinColor || '' };
   persist();
   renderAll();
 }
@@ -5113,6 +4244,7 @@ function renderLinkPanel() {
     linkColorEl.value = link.color;
     linkWeightEl.value = link.weight;
     linkPinEl.value = link.pin;
+    linkPinColorEl.value = link.pinColor || '';
     linkDirEl.value = link.two ? 'two' : 'one';
     return;
   }
@@ -5256,11 +4388,17 @@ function toggleTodo(noteId, index) {
   renderAll();
 }
 
+// When the bar sits at the top, the board moves down by its height. So no
+// card hides under the bar.
+function dockInset() {
+  return dockTop && toolDock ? toolDock.offsetHeight + 8 : 0;
+}
+
 function boardPoint(event) {
   const rect = stage.getBoundingClientRect();
   return [
     Math.round(((event.clientX - rect.left - view.x) / view.z) * 10) / 10,
-    Math.round(((event.clientY - rect.top - view.y) / view.z) * 10) / 10,
+    Math.round(((event.clientY - rect.top - view.y - dockInset()) / view.z) * 10) / 10,
   ];
 }
 
@@ -5273,10 +4411,7 @@ function inkStart(event) {
   try { inkLayer.setPointerCapture(event.pointerId); } catch { /* a made-up event has no pointer */ }
   const point = boardPoint(event);
   const stroke = { color: penColor, width: 3, points: [point] };
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('stroke', stroke.color);
-  path.setAttribute('stroke-width', String(stroke.width));
-  path.setAttribute('d', inkPath([point]));
+  const path = strokeEl(stroke);
   inkLayer.append(path);
   inkDraw = { pointerId: event.pointerId, board, stroke, path };
 }
@@ -5288,7 +4423,7 @@ function inkMove(event) {
   const last = inkDraw.stroke.points[inkDraw.stroke.points.length - 1];
   if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 1.5) return;
   inkDraw.stroke.points.push(point);
-  inkDraw.path.setAttribute('d', inkPath(inkDraw.stroke.points));
+  inkDraw.path.setAttribute('d', pathOf(inkDraw.stroke.points));
 }
 
 function inkEnd(event) {
@@ -5300,17 +4435,17 @@ function inkEnd(event) {
     path.remove();
     return;
   }
-  if (!Array.isArray(board.ink)) board.ink = [];
   mark();
-  board.ink.push(stroke);
+  addStroke(board, stroke);
   persist();
 }
 
 function applyView() {
-  canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+  canvas.style.transform = `translate(${view.x}px, ${view.y + dockInset()}px) scale(${view.z})`;
   inkLayer.style.transform = canvas.style.transform;
   flowLayer.style.transform = canvas.style.transform;
   flowInside.style.transform = canvas.style.transform;
+  pinLayer.style.transform = canvas.style.transform;
   $('zoom-label').textContent = Math.round(view.z * 100) + '%';
 }
 
@@ -5617,7 +4752,7 @@ function handleAct(act, id) {
   else if (act === 'del-binder') deleteBinder(id);
   else if (act === 'del-notebook') deleteNotebook(id);
   else if (act === 'del-section') deleteSection(id);
-  else if (act === 'del-page') deletePage(id);
+  else if (act === 'del-page') deleteBoards([id]);
 }
 
 function findSection(id) {
@@ -5753,7 +4888,7 @@ function deleteNotebook(id) {
   if (!confirm(`Delete the binder “${notebook.name}” and every page in it?`)) return;
   mark();
   data.notebooks = data.notebooks.filter((n) => n.id !== id);
-  fixBoardParents();
+  fixBoardParents(data);
   if (active.kind === 'page' && notebook.sections.some((s) => s.pages.some((p) => p.id === active.pageId))) {
     active = { kind: 'inbox' };
     sel = null;
@@ -5772,7 +4907,7 @@ function deleteSection(id) {
   if (!confirm(`Delete the folder “${section.name}” and its pages?`)) return;
   mark();
   notebook.sections = notebook.sections.filter((s) => s.id !== id);
-  fixBoardParents();
+  fixBoardParents(data);
   if (active.kind === 'page' && section.pages.some((p) => p.id === active.pageId)) {
     active = { kind: 'inbox' };
     sel = null;
@@ -5784,63 +4919,64 @@ function deleteSection(id) {
   renderAll();
 }
 
-function subBoardsOf(id) {
-  const out = [];
-  for (const notebook of data.notebooks) {
-    for (const section of notebook.sections) {
-      for (const page of section.pages) {
-        if (page.id !== id && page.parentId === id) out.push(page);
-      }
+// Delete one board, or many. A board with sub-boards asks one question: keep
+// the sub-boards or delete them too. A kept sub-board moves up one level.
+async function deleteBoards(ids) {
+  const list = [...new Set(ids)].filter((id) => findPage(id));
+  if (!list.length) return;
+  const picked = new Set(list);
+  // A board under another picked board goes with it, so nothing is asked twice.
+  const roots = list.filter((id) => {
+    let parent = findPage(id).page.parentId || null;
+    for (let guard = 0; parent && guard < 60; guard += 1) {
+      if (picked.has(parent)) return false;
+      parent = findPage(parent)?.page.parentId || null;
     }
+    return true;
+  });
+  let subs = 0;
+  for (const id of roots) {
+    for (const under of boardDescendants(id)) if (under !== id && !picked.has(under)) subs += 1;
   }
-  return out;
-}
-
-async function deletePage(id) {
-  const hit = findPage(id);
-  if (!hit) return;
-  const subs = subBoardsOf(id);
   let mode = 'lift';
-  if (subs.length) {
-    // The user picks: keep the sub-boards or delete the whole branch.
-    mode = await askBoardDelete(hit.page, subs.length);
+  if (subs) {
+    mode = await askBoardDelete(list.length, subs);
     if (!mode) return;
-  } else if (!confirm(`Delete the page “${hit.page.name}”?`)) {
+  } else if (!confirm(list.length === 1 ? `Delete the board “${findPage(list[0]).page.name}”?` : `Delete ${list.length} boards?`)) {
     return;
   }
   mark();
-  if (mode === 'cascade') {
-    const doomed = boardDescendants(id);
-    for (const notebook of data.notebooks) {
-      for (const section of notebook.sections) {
-        section.pages = section.pages.filter((page) => !doomed.has(page.id));
+  const doomed = new Set();
+  for (const id of roots) {
+    if (mode === 'cascade') {
+      for (const under of boardDescendants(id)) doomed.add(under);
+    } else {
+      const hit = findPage(id);
+      const lift = hit.page.parentId && !picked.has(hit.page.parentId) ? hit.page.parentId : null;
+      for (const sub of boardChildren(allPages(), id)) {
+        if (!doomed.has(sub.page.id)) sub.page.parentId = lift;
       }
-    }
-    for (const pageId of doomed) boardClosed.delete(pageId);
-    if (active.kind === 'page' && doomed.has(active.pageId)) {
-      active = { kind: 'inbox' };
-      sel = null;
-      selected.clear();
-      viewParent = null;
-      indexStack = [];
-    }
-  } else {
-    // A sub-board never dies with its parent board. It moves up one level.
-    const lift = hit.page.parentId && hit.page.parentId !== id ? hit.page.parentId : null;
-    for (const sub of subs) sub.parentId = lift;
-    hit.section.pages = hit.section.pages.filter((p) => p.id !== id);
-    boardClosed.delete(id);
-    if (active.kind === 'page' && active.pageId === id) {
-      active = { kind: 'inbox' };
-      sel = null;
-      selected.clear();
-      viewParent = null;
-      indexStack = [];
+      doomed.add(id);
     }
   }
-  fixBoardParents();
+  for (const notebook of data.notebooks) {
+    for (const section of notebook.sections) section.pages = section.pages.filter((page) => !doomed.has(page.id));
+  }
+  for (const id of doomed) {
+    boardClosed.delete(id);
+    boardSel.delete(id);
+  }
+  if (active.kind === 'page' && doomed.has(active.pageId)) {
+    active = { kind: 'inbox' };
+    sel = null;
+    selected.clear();
+    viewParent = null;
+    indexStack = [];
+  }
+  fixBoardParents(data);
   persist();
   renderAll();
+  toast(doomed.size === 1 ? 'Board deleted. Undo brings it back.' : doomed.size + ' boards deleted. Undo brings them back.');
 }
 
 /* ------------------------------------------------------------------ board */
@@ -5849,7 +4985,7 @@ function boardCenter() {
   const rect = stage.getBoundingClientRect();
   return {
     x: (rect.width / 2 - view.x) / view.z,
-    y: (rect.height / 2 - view.y) / view.z,
+    y: (rect.height / 2 - view.y - dockInset()) / view.z,
   };
 }
 
@@ -5857,7 +4993,7 @@ function centerViewOnNote(note) {
   if (!note) return;
   const rect = stage.getBoundingClientRect();
   view.x = rect.width / 2 - (note.x + note.w / 2) * view.z;
-  view.y = rect.height / 2 - (note.y + note.h / 2) * view.z;
+  view.y = rect.height / 2 - dockInset() - (note.y + note.h / 2) * view.z;
   applyView();
 }
 
@@ -5865,42 +5001,68 @@ function toBoard(clientX, clientY) {
   const rect = stage.getBoundingClientRect();
   return {
     x: (clientX - rect.left - view.x) / view.z,
-    y: (clientY - rect.top - view.y) / view.z,
+    y: (clientY - rect.top - view.y - dockInset()) / view.z,
   };
 }
 
 // A loose item is text or a shape that sits on the board by itself. It has no
 // card body. Tie a string to it, or make it a card when it has context.
+// Scrap paper is the smallest one. It holds one short thought on one line, so
+// a few scraps can sit together before they become a loose note.
+const LOOSE_BOX = {
+  scrap: { w: 230, h: 52 },
+  text: { w: 170, h: 44 },
+  box: { w: 190, h: 110 },
+  circle: { w: 130, h: 130 },
+};
+
+const LOOSE_NAME = { scrap: 'Scrap paper', text: 'Loose note', box: 'Loose box', circle: 'Loose circle' };
+
+function looseName(type) {
+  return LOOSE_NAME[type] || LOOSE_NAME.text;
+}
+
 function makeLoose(type, x, y) {
-  const size = type === 'circle' ? { w: 130, h: 130 } : type === 'box' ? { w: 190, h: 110 } : { w: 170, h: 44 };
-  const label = type === 'text' ? 'Loose note' : type === 'box' ? 'Loose box' : 'Loose circle';
+  const size = LOOSE_BOX[type] || LOOSE_BOX.text;
   const note = makeNote('', x - size.w / 2, y - size.h / 2, size.w, size.h, newColor, { parentId: viewParent || null });
   note.loose = type;
   note.title = '';
-  note.text = label;
+  note.text = looseName(type);
   return note;
 }
 
-function addLoose(type) {
-  const p = boardCenter();
-  const placed = activeNotes().filter((n) => n.loose).length % 6;
+function addLoose(type, at) {
+  const p = at ? { x: at[0], y: at[1] } : boardCenter();
+  const placed = at ? 0 : activeNotes().filter((n) => n.loose).length % 6;
+  // Scrap paper is short, so it steps down a little more to stay readable.
+  const step = type === 'scrap' ? { x: 18, y: 32 } : { x: 36, y: 26 };
   mark();
-  const note = makeLoose(type, p.x + placed * 36, p.y + placed * 26);
+  const note = makeLoose(type, p.x + placed * step.x, p.y + placed * step.y);
   activeNotes().push(note);
   sel = note.id;
   selected = new Set([note.id]);
   persist();
   renderBoard();
   renderChrome();
-  toast('Loose ' + (type === 'text' ? 'note' : type) + ' added. Drag it, or tie a string to it.');
+  const name = looseName(type).toLowerCase();
+  toast(name.charAt(0).toUpperCase() + name.slice(1) + ' added. Drag it, or tie a string to it.');
+}
+
+// Scrap paper keeps to one line, so a long paste becomes one short thought.
+function oneLine(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 }
 
 async function editLoose(note) {
   if (!note || !note.loose) return;
-  const next = await askName('Loose ' + (note.loose === 'text' ? 'note' : note.loose), note.text, 'Short text. Leave it empty for a bare shape.');
+  const scrap = note.loose === 'scrap';
+  const hint = scrap
+    ? 'One thought, three or four words. It stays on one small line.'
+    : 'Short text. Leave it empty for a bare shape.';
+  const next = await askName(looseName(note.loose), note.text, hint);
   if (next == null) return;
   mark();
-  note.text = next.trim();
+  note.text = scrap ? oneLine(next) || 'Scrap paper' : next.trim();
   persist();
   renderBoard();
 }
@@ -5908,7 +5070,7 @@ async function editLoose(note) {
 function makeLooseCard(note) {
   if (!note || !note.loose) return;
   mark();
-  const title = String(note.text || '').trim() || (note.loose === 'text' ? 'New card' : 'New card from shape');
+  const title = String(note.text || '').trim() || (note.loose === 'box' || note.loose === 'circle' ? 'New card from shape' : 'New card');
   delete note.loose;
   note.title = truncateTitle(title);
   note.text = '';
@@ -5919,6 +5081,39 @@ function makeLooseCard(note) {
   renderChrome();
   openEditor(note.id);
   toast('It is a card now. Add the body text.');
+}
+
+// The object bar offers three card sizes. The middle one is the usual card.
+const CARD_PRESETS = {
+  small: { w: 170, h: 120 },
+  card: { w: 230, h: 150 },
+  large: { w: 360, h: 240 },
+};
+
+function addCardAt(preset, at) {
+  const size = CARD_PRESETS[preset] || CARD_PRESETS.card;
+  const p = at ? { x: at[0], y: at[1] } : boardCenter();
+  mark();
+  const note = makeNote('', p.x - size.w / 2, p.y - size.h / 2, size.w, size.h, newColor, { parentId: viewParent || null });
+  activeNotes().push(note);
+  sel = note.id;
+  selected = new Set([note.id]);
+  persist();
+  renderBoard();
+  renderChrome();
+  openEditor(note.id);
+}
+
+function addGroupAt(at) {
+  const p = at ? { x: at[0], y: at[1] } : boardCenter();
+  mark();
+  const note = makeIndex('New group', p.x - 130, p.y - 85, viewParent || null, newColor);
+  activeNotes().push(note);
+  sel = note.id;
+  selected = new Set([note.id]);
+  persist();
+  renderAll();
+  toast('Group added. Rename it, then drop ideas on it.');
 }
 
 function addNoteAt(x, y) {
@@ -6017,6 +5212,10 @@ function saveEditor() {
     .replace(/\u00a0/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trimEnd();
+  if (text.length > NOTE_TEXT_MAX) {
+    toast(`This note is too long. A note holds ${NOTE_TEXT_MAX} characters.`);
+    return false;
+  }
   const rawHtml = String(editorApi.html() || '');
   if (rawHtml.length > 700000) {
     toast('This note is too large to save. Remove a picture or some text.');
@@ -7097,12 +6296,110 @@ function commitCapture() {
   return true;
 }
 
+// Attach a document: md, txt, csv, json, html or Word. Its text becomes lines
+// on one card, so the user can highlight sections and make the wheel.
+function pickDocFile() {
+  const input = $('attach-document-input');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+// A .docx file is a zip. Read word/document.xml and keep its text.
+async function docxText(file) {
+  if (typeof DecompressionStream !== 'function') return '';
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(buf.buffer);
+  let end = -1;
+  for (let i = buf.length - 22; i >= 0 && i >= buf.length - 66000; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return '';
+  const total = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  for (let n = 0; n < total && at + 46 <= buf.length; n += 1) {
+    if (view.getUint32(at, true) !== 0x02014b50) break;
+    const method = view.getUint16(at + 10, true);
+    const big = view.getUint32(at + 20, true);
+    const small = view.getUint32(at + 24, true);
+    const size = big === 0xffffffff ? small : big;
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const localAt = view.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(buf.subarray(at + 46, at + 46 + nameLen));
+    if (name === 'word/document.xml') {
+      const localName = view.getUint16(localAt + 26, true);
+      const localExtra = view.getUint16(localAt + 28, true);
+      const start = localAt + 30 + localName + localExtra;
+      const data = buf.subarray(start, start + size);
+      if (method === 0) return wordText(new TextDecoder().decode(data));
+      if (method === 8) {
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return wordText(await new Response(stream).text());
+      }
+      return '';
+    }
+    at += 46 + nameLen + extraLen + commentLen;
+  }
+  return '';
+}
+
+async function readDocFile(file) {
+  if (/\.docx$/i.test(file.name)) return docxText(file);
+  if (String(file.type).startsWith('text/') || /\.(md|markdown|txt|text|csv|tsv|json|html?|xml|log|ya?ml)$/i.test(file.name)) {
+    return file.text();
+  }
+  return '';
+}
+
+async function addDocFromFile(file) {
+  if (!file) return;
+  const text = await readDocFile(file);
+  if (!String(text || '').trim()) {
+    toast('That file has no text to read. For Word, save it as .docx or .txt.');
+    return;
+  }
+  const sections = sectionsFromText(text);
+  if (!sections.length) {
+    toast('That document has no lines to read.');
+    return;
+  }
+  mark();
+  const at = boardCenter();
+  const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'Document';
+  const note = makeNote('', at.x - 170, at.y - 150, 340, 300, 'yellow', { parentId: viewParent || null, title });
+  note.kind = 'doc';
+  note.doc = { sections };
+  activeNotes().push(note);
+  sel = note.id;
+  selected = new Set([note.id]);
+  persist();
+  renderAll();
+  centerViewOnNote(note);
+  toast(`Attached ${file.name}. ${sections.length} lines. Highlight lines, then press Wheel.`);
+}
+
+$('attach-document-input').addEventListener('change', (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (file) addDocFromFile(file).catch(() => toast('That file could not be read.'));
+});
+
 async function wrapSelected() {
   const notes = [...selected]
     .map(findActiveNote)
     .filter((n) => n && n.class === 'note' && (n.parentId || null) === (viewParent || null));
   if (notes.length < 2) {
     toast('Select two or more notes with Shift or Ctrl, then wrap them.');
+    return;
+  }
+  // Two or more scraps make one card with a list, not a group.
+  if (notes.every((note) => note.loose === 'scrap')) {
+    combineScraps(notes);
     return;
   }
   const title = await askName('Name this group', '', 'The ideas stay. The group holds them.');
@@ -7133,6 +6430,198 @@ async function wrapSelected() {
   renderAll();
   flyInto(index.id, flights);
   toast(`Wrapped ${notes.length} ideas into a group. Double-click it to open.`);
+}
+
+// One short line of a scrap, ready to become a list item.
+function scrapText(note) {
+  const text = String((note && note.text) || '').replace(/\s+/g, ' ').trim();
+  return text && text !== 'Scrap paper' ? text.slice(0, 60) : 'Scrap';
+}
+
+// Combine scraps into one card with a list. Each scrap becomes one item.
+function combineScraps(scraps) {
+  const notes = [...scraps].sort((a, b) => a.y - b.y || a.x - b.x);
+  if (notes.length > LIST_ITEMS_MAX) {
+    toast(`That is ${notes.length} scraps. A list holds ${LIST_ITEMS_MAX}. Select fewer scraps.`);
+    return;
+  }
+  mark();
+  const minX = Math.min(...notes.map((n) => n.x));
+  const minY = Math.min(...notes.map((n) => n.y));
+  const maxX = Math.max(...notes.map((n) => n.x + n.w));
+  const maxY = Math.max(...notes.map((n) => n.y + n.h));
+  const card = makeNote(
+    '',
+    Math.round(minX + (maxX - minX) / 2) - 120,
+    Math.round(minY + (maxY - minY) / 2) - 100,
+    240,
+    200,
+    'yellow',
+    { parentId: viewParent || null }
+  );
+  card.kind = 'list';
+  card.title = 'Scrap list';
+  card.list = { title: 'Scrap list', items: notes.map((note) => ({ id: uid(), text: scrapText(note) })) };
+  const list = activeNotes();
+  const gone = new Set(notes.map((note) => note.id));
+  for (const note of notes) {
+    const at = list.indexOf(note);
+    if (at >= 0) list.splice(at, 1);
+  }
+  const links = activeLinks();
+  const kept = links.filter((link) => !gone.has(link.from) && !gone.has(link.to));
+  if (kept.length !== links.length) {
+    links.length = 0;
+    links.push(...kept);
+  }
+  list.push(card);
+  sel = card.id;
+  selected = new Set([card.id]);
+  persist();
+  renderAll();
+  toast(`Made one list from ${notes.length} scraps. Double-click an item to rename it.`);
+}
+
+// Combine any two or more boxes into one large note. A card gives its text, a
+// list gives its title and items, and a group is skipped.
+function mergeNotes(notes) {
+  const ordered = [...notes].sort((a, b) => a.y - b.y || a.x - b.x);
+  // A list stays a list: its title becomes a heading row, then its items.
+  // Items keep their own ids, so a string on an item still finds it.
+  const itemIds = new Set();
+  const items = ordered
+    .filter((note) => note.list)
+    .flatMap((note) => {
+      const name = String(note.title || '').trim();
+      const rows = note.list.items.map((item) => {
+        const id = item.id && !itemIds.has(item.id) ? item.id : uid();
+        itemIds.add(id);
+        return { id, text: String(item.text || 'Item').slice(0, 300), ...(item.heading ? { heading: true } : {}) };
+      });
+      if (!name) return rows;
+      const id = uid();
+      itemIds.add(id);
+      return [{ id, text: name, heading: true }, ...rows];
+    });
+  const parts = [];
+  for (const note of ordered) {
+    if (note.list) continue;
+    const name = String(note.title || '').trim() || displayTitle(note);
+    const body = note.html ? sanitizeRich(note.html) : textToHtml(note.text || '');
+    if (String(body || '').trim()) parts.push(`<h3>${esc(name)}</h3>${body}`);
+  }
+  if (!parts.length && !items.length) {
+    toast('Nothing to combine. Add some text to the boxes first.');
+    return;
+  }
+  if (items.length > LIST_ITEMS_MAX) {
+    toast(`These boxes hold ${items.length} list rows. A list holds ${LIST_ITEMS_MAX}. Select fewer boxes.`);
+    return;
+  }
+  const hasList = items.length > 0;
+  const width = hasList ? 300 : 400;
+  mark();
+  const minX = Math.min(...ordered.map((n) => n.x));
+  const minY = Math.min(...ordered.map((n) => n.y));
+  const maxX = Math.max(...ordered.map((n) => n.x + n.w));
+  const maxY = Math.max(...ordered.map((n) => n.y + n.h));
+  const card = makeNote(
+    '',
+    Math.round(minX + (maxX - minX) / 2) - width / 2,
+    Math.round(minY + (maxY - minY) / 2) - 130,
+    width,
+    260,
+    'yellow',
+    { parentId: viewParent || null }
+  );
+  card.title = hasList ? 'Combined list' : 'Combined note';
+  if (hasList) {
+    card.kind = 'list';
+    card.list = { title: 'Combined list', items };
+  }
+  if (parts.length) card.html = parts.join('');
+  const list = activeNotes();
+  const gone = new Set(ordered.map((note) => note.id));
+  for (const note of ordered) {
+    const at = list.indexOf(note);
+    if (at >= 0) list.splice(at, 1);
+  }
+  const links = activeLinks();
+  const kept = links.filter((link) => !gone.has(link.from) && !gone.has(link.to));
+  if (kept.length !== links.length) {
+    links.length = 0;
+    links.push(...kept);
+  }
+  list.push(card);
+  sel = card.id;
+  selected = new Set([card.id]);
+  persist();
+  renderAll();
+  // Grow the card until every line shows.
+  const el = canvas.querySelector(`.note[data-id="${CSS.escape(card.id)}"]`);
+  if (el) {
+    const fitted = fitElementSize(el, card.w, card.h);
+    card.w = fitted.w;
+    card.h = fitted.h;
+    persist();
+    renderBoard();
+  }
+  toast(`Combined ${ordered.length} boxes into one ${hasList ? 'list' : 'note'}.`);
+}
+
+function combineSelected() {
+  const notes = [...selected]
+    .map(findActiveNote)
+    .filter((note) => note && note.class === 'note' && (note.parentId || null) === (viewParent || null));
+  if (notes.length < 2) {
+    toast('Select two or more boxes with Shift or Ctrl, then combine them.');
+    return;
+  }
+  if (notes.every((note) => note.loose === 'scrap')) combineScraps(notes);
+  else mergeNotes(notes);
+}
+
+// The list card under the pointer, if there is one. The dragged boxes are skipped.
+function listCardAt(clientX, clientY, skip) {
+  const hit = document
+    .elementsFromPoint(clientX, clientY)
+    .map((el) => (el.closest ? el.closest('.note') : null))
+    .find((el) => el && !skip.has(el.dataset.id));
+  if (!hit) return null;
+  const note = findActiveNote(hit.dataset.id);
+  return note && note.list ? note : null;
+}
+
+// Drop scraps on a list card and they join its list. Any other box moves as usual.
+function addScrapsToList(card, notes) {
+  if (!card || !card.list) return false;
+  const scraps = notes.filter((note) => note && note.loose === 'scrap' && note.id !== card.id);
+  if (!scraps.length || scraps.length !== notes.length) return false;
+  const room = LIST_ITEMS_MAX - card.list.items.length;
+  if (scraps.length > room) {
+    toast(`This list has room for ${room} more ${room === 1 ? 'row' : 'rows'}. A list holds ${LIST_ITEMS_MAX}.`);
+    return true;
+  }
+  mark();
+  for (const scrap of scraps) card.list.items.push({ id: uid(), text: scrapText(scrap) });
+  const list = activeNotes();
+  const gone = new Set(scraps.map((note) => note.id));
+  for (const scrap of scraps) {
+    const at = list.indexOf(scrap);
+    if (at >= 0) list.splice(at, 1);
+  }
+  const links = activeLinks();
+  const kept = links.filter((link) => !gone.has(link.from) && !gone.has(link.to));
+  if (kept.length !== links.length) {
+    links.length = 0;
+    links.push(...kept);
+  }
+  sel = card.id;
+  selected = new Set([card.id]);
+  persist();
+  renderAll();
+  toast(`Added ${scraps.length} scrap${scraps.length === 1 ? '' : 's'} to the list.`);
+  return true;
 }
 
 function flyInto(indexId, flights) {
@@ -7257,39 +6746,50 @@ let boardMenuId = null;
 
 // A board and every board under it. A move may not land in this set.
 function boardDescendants(id) {
-  const out = new Set([id]);
-  const tree = boardTree();
-  const walk = (parentId) => {
-    for (const child of tree.children.get(parentId) || []) {
-      if (out.has(child.page.id)) continue;
-      out.add(child.page.id);
-      walk(child.page.id);
-    }
-  };
-  walk(id);
-  return out;
+  return boardBranch(allPages(), id);
 }
 
-// One owner of the board parent link. A board cannot sit under itself or under
-// one of its own sub-boards.
-function moveBoard(id, parentId) {
-  const hit = findPage(id);
-  if (!hit) return false;
+// One owner of a board move, for one board or for many. A board cannot sit
+// under itself or under one of its own sub-boards.
+function moveBoards(ids, parentId) {
+  const list = [...new Set(ids)].filter((id) => findPage(id));
+  if (!list.length) return false;
   const target = parentId ? findPage(parentId) : null;
-  if (parentId && (!target || boardDescendants(id).has(parentId))) {
+  if (parentId && !target) return false;
+  const banned = new Set();
+  for (const id of list) for (const under of boardDescendants(id)) banned.add(under);
+  if (parentId && banned.has(parentId)) {
     toast('A board cannot sit under itself or its own sub-board.');
     return false;
   }
-  if ((hit.page.parentId || null) === (parentId || null)) return false;
+  const changed = list.filter((id) => (findPage(id).page.parentId || null) !== (parentId || null));
+  if (!changed.length) return false;
   mark();
-  hit.page.parentId = parentId || null;
+  for (const id of changed) findPage(id).page.parentId = parentId || null;
   if (parentId) boardClosed.delete(parentId);
   persist();
   renderSection();
-  toast(parentId ? 'Moved under “' + target.page.name + '”.' : 'Moved to the top level.');
+  toast(parentId
+    ? 'Moved ' + plural(changed.length, 'board') + ' under “' + target.page.name + '”.'
+    : 'Moved ' + plural(changed.length, 'board') + ' to the top level.');
   return true;
 }
 
+function moveBoard(id, parentId) {
+  return moveBoards([id], parentId);
+}
+
+function placeBoardMenu(x, y) {
+  // The menu must be on the screen before it can be measured.
+  boardMenuEl.hidden = false;
+  const left = Math.max(8, Math.min(x, window.innerWidth - boardMenuEl.offsetWidth - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - boardMenuEl.offsetHeight - 8));
+  boardMenuEl.style.left = left + 'px';
+  boardMenuEl.style.top = top + 'px';
+}
+
+// One menu holds every board action: a new sub-board, a new name, a move and a
+// delete. Move under… lists the boards that may hold this one.
 function openBoardMenu(x, y, id) {
   const hit = findPage(id);
   if (!hit) return;
@@ -7300,19 +6800,233 @@ function openBoardMenu(x, y, id) {
   const others = allPages().filter((entry) => !banned.has(entry.page.id));
   const buttons = others.map((entry) => `<button type="button" role="menuitem" data-board-move="${esc(id)}" data-board-target="${esc(entry.page.id)}">${esc(truncateTitle(entry.page.name))}<span class="menu-why">${esc(truncateTitle(entry.notebook.name))}</span></button>`);
   const top = hit.page.parentId
-    ? `<hr><button type="button" role="menuitem" data-board-move="${esc(id)}" data-board-target="">Make top board</button>`
+    ? `<button type="button" role="menuitem" data-board-move="${esc(id)}" data-board-target="">Make top board</button>`
     : '';
-  boardMenuEl.innerHTML = `<p class="menu-head">Move under…</p>${buttons.join('') || '<p class="menu-empty">No other board.</p>'}${top}`;
-  boardMenuEl.hidden = false;
-  const left = Math.max(8, Math.min(x, window.innerWidth - boardMenuEl.offsetWidth - 8));
-  const topY = Math.max(8, Math.min(y, window.innerHeight - boardMenuEl.offsetHeight - 8));
-  boardMenuEl.style.left = left + 'px';
-  boardMenuEl.style.top = topY + 'px';
+  boardMenuEl.innerHTML = `<p class="menu-head">${esc(truncateTitle(hit.page.name))}</p>
+    <button type="button" role="menuitem" data-board-new-sub="${esc(id)}">New sub-board</button>
+    <button type="button" role="menuitem" data-board-rename="${esc(id)}">Rename…</button>
+    <hr>
+    <p class="menu-head">Move under…</p>
+    ${buttons.join('') || '<p class="menu-empty">No other board.</p>'}${top}
+    <hr>
+    <button type="button" role="menuitem" class="menu-danger" data-board-del="${esc(id)}">Delete board…</button>`;
+  placeBoardMenu(x, y);
+}
+
+// The same menu, for every picked board. A picked board and its sub-boards are
+// not targets, because a board cannot sit under itself.
+function openBoardBulkMenu(x, y) {
+  const ids = [...boardSel].filter((id) => findPage(id));
+  if (!ids.length) return;
+  if (!groupMenuEl.hidden) closeGroupMenu();
+  if (!treeMenuEl.hidden) closeTreeMenu();
+  const banned = new Set();
+  for (const id of ids) for (const under of boardDescendants(id)) banned.add(under);
+  const others = allPages().filter((entry) => !banned.has(entry.page.id));
+  const buttons = others.map((entry) => `<button type="button" role="menuitem" data-board-move-all="1" data-board-target="${esc(entry.page.id)}">${esc(truncateTitle(entry.page.name))}<span class="menu-why">${esc(truncateTitle(entry.notebook.name))}</span></button>`);
+  boardMenuId = null;
+  boardMenuEl.innerHTML = `<p class="menu-head">Move ${plural(ids.length, 'board')} under…</p>
+    ${buttons.join('') || '<p class="menu-empty">No other board.</p>'}
+    <hr>
+    <button type="button" role="menuitem" data-board-move-all="1" data-board-target="">Make top boards</button>`;
+  placeBoardMenu(x, y);
 }
 
 function closeBoardMenu() {
   boardMenuEl.hidden = true;
   boardMenuId = null;
+}
+
+// One shelf, binder or folder, found by kind. The same menu serves all three.
+function orgEntity(kind, id) {
+  if (kind === 'shelf') return data.binders.find((b) => b.id === id) || null;
+  if (kind === 'binder') return data.notebooks.find((nb) => nb.id === id) || null;
+  if (kind === 'folder') {
+    for (const nb of data.notebooks) {
+      const section = (nb.sections || []).find((s) => s.id === id);
+      if (section) return section;
+    }
+  }
+  return null;
+}
+
+// The higher rungs organize the same way: a new name, a folder to another
+// binder, a binder to another shelf, and a shelf up or down the list.
+function openOrgMenu(x, y, kind, id) {
+  const item = orgEntity(kind, id);
+  if (!item) return;
+  if (!groupMenuEl.hidden) closeGroupMenu();
+  if (!treeMenuEl.hidden) closeTreeMenu();
+  boardMenuId = null;
+  const rows = [`<p class="menu-head">${esc(truncateTitle(item.name))}</p>`];
+  rows.push(`<button type="button" role="menuitem" data-org-rename="${esc(id)}" data-org-kind="${kind}">Rename…</button>`);
+  if (kind === 'folder') {
+    const owner = data.notebooks.find((nb) => (nb.sections || []).some((s) => s.id === id));
+    const others = data.notebooks.filter((nb) => nb !== owner);
+    rows.push('<hr><p class="menu-head">Move to binder…</p>');
+    rows.push(others.length
+      ? others.map((nb) => {
+        const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+        return `<button type="button" role="menuitem" data-org-to="${esc(nb.id)}" data-org-kind="folder" data-org-id="${esc(id)}">${esc(truncateTitle(nb.name))}<span class="menu-why">${esc(shelf ? truncateTitle(shelf.name) : 'No shelf')}</span></button>`;
+      }).join('')
+      : '<p class="menu-empty">No other binder.</p>');
+  }
+  if (kind === 'binder') {
+    rows.push('<hr><p class="menu-head">Move to shelf…</p>');
+    rows.push(`<button type="button" role="menuitem" data-org-to="" data-org-kind="binder" data-org-id="${esc(id)}">No shelf</button>`);
+    rows.push(data.binders.filter((b) => b.id !== item.binderId)
+      .map((b) => `<button type="button" role="menuitem" data-org-to="${esc(b.id)}" data-org-kind="binder" data-org-id="${esc(id)}">${esc(truncateTitle(b.name))}</button>`)
+      .join(''));
+  }
+  if (kind === 'shelf') {
+    const now = item.color || '#ffd166';
+    rows.push('<hr><p class="menu-head">Colour</p>');
+    rows.push(`<div class="menu-swatches">${COLORS.map((name) => {
+      const hex = NOTE_HEX[name] || '#ffd166';
+      return `<button type="button" role="menuitem" class="menu-swatch${hex === now ? ' on' : ''}" data-shelf-color="${hex}" data-org-id="${esc(id)}" title="${name}" aria-label="${name}" style="--c:${hex}"></button>`;
+    }).join('')}</div>`);
+    rows.push(`<button type="button" role="menuitem" data-org-note="${esc(id)}">Note…</button>`);
+    rows.push(`<button type="button" role="menuitem" data-org-act="up" data-org-kind="shelf" data-org-id="${esc(id)}">Move up</button>`);
+    rows.push(`<button type="button" role="menuitem" data-org-act="down" data-org-kind="shelf" data-org-id="${esc(id)}">Move down</button>`);
+  }
+  boardMenuEl.innerHTML = rows.join('');
+  placeBoardMenu(x, y);
+}
+
+async function renameOrg(kind, id) {
+  const item = orgEntity(kind, id);
+  if (!item) return;
+  const next = await askName('Rename', item.name, 'The new name. The work inside stays.');
+  if (next == null || !next.trim()) return;
+  mark();
+  item.name = truncateTitle(next.trim());
+  persist();
+  renderAll();
+  renderSection();
+  toast('Renamed to "' + item.name + '".');
+}
+
+// Make a mark first. If the move changes nothing, put the mark back.
+function startOrgChange() {
+  const before = undoStack.length;
+  mark();
+  return () => {
+    if (undoStack.length > before) undoStack.pop();
+    renderHistoryButtons();
+  };
+}
+
+function moveFolderTo(sectionId, notebookId) {
+  // A move that changes nothing keeps the undo history as it is.
+  const owner = data.notebooks.find((nb) => (nb.sections || []).some((s) => s.id === sectionId));
+  if (!owner || owner.id === notebookId) return;
+  const drop = startOrgChange();
+  if (!moveFolder(data, sectionId, notebookId)) {
+    drop();
+    return;
+  }
+  const to = data.notebooks.find((nb) => nb.id === notebookId);
+  expanded.add('nb:' + notebookId);
+  persist();
+  renderAll();
+  renderSection();
+  toast('Folder moved to ' + to.name + '.');
+}
+
+function moveBinderTo(notebookId, shelfId) {
+  const held = data.notebooks.find((nb) => nb.id === notebookId);
+  if (!held || (held.binderId || null) === (shelfId || null)) return;
+  const drop = startOrgChange();
+  if (!moveBinder(data, notebookId, shelfId)) {
+    drop();
+    return;
+  }
+  const shelf = shelfId ? data.binders.find((b) => b.id === shelfId) : null;
+  if (shelf) {
+    expanded.add('binder:' + shelf.id);
+    expanded.add('nb:' + notebookId);
+  }
+  persist();
+  renderAll();
+  renderSection();
+  toast(shelf ? 'Binder moved to ' + shelf.name + '.' : 'Binder lifted off its shelf.');
+}
+
+function setShelfColour(shelfId, color) {
+  const shelf = orgEntity('shelf', shelfId);
+  if (!shelf || shelf.color === color) return;
+  const drop = startOrgChange();
+  if (!setShelfColor(data, shelfId, color)) {
+    drop();
+    return;
+  }
+  persist();
+  renderAll();
+  renderSection();
+  toast('Shelf colour set.');
+}
+
+async function noteShelf(shelfId) {
+  const shelf = orgEntity('shelf', shelfId);
+  if (!shelf) return;
+  const next = await askName('Shelf note', shelf.note || '', 'One short line. It shows on the shelf card and on the bookshelf.');
+  if (next == null) return;
+  const drop = startOrgChange();
+  if (!setShelfNote(data, shelfId, next)) {
+    drop();
+    return;
+  }
+  persist();
+  renderAll();
+  renderSection();
+  toast(next.trim() ? 'Shelf note saved.' : 'Shelf note cleared.');
+}
+
+// The wall of the library: one row for each shelf, with its binders on it.
+function bookshelfHtml() {
+  const rows = shelfRows(data);
+  const total = rows.reduce((sum, row) => sum + row.binders.length, 0);
+  if (!total && !data.binders.length) return `<p class="section-empty">${esc(sectionEmpty('shelves'))}</p>`;
+  return `<div class="bookshelf">${rows.map(({ shelf, binders }) => {
+    const color = (shelf && shelf.color) || '#ffd166';
+    const name = shelf ? shelf.name : 'No shelf';
+    const note = shelf && shelf.note ? `<span class="bookshelf-note">${esc(shelf.note)}</span>` : '';
+    const menu = shelf ? orgMenuButton({ kind: 'shelf', id: shelf.id }) : '';
+    const spines = binders.length
+      ? binders.map((nb) => {
+        const pages = nb.sections.reduce((sum, sec) => sum + sec.pages.length, 0);
+        return `<button type="button" class="spine" draggable="true" data-card-kind="binder" data-card-id="${esc(nb.id)}" style="--c:${nb.color || '#6fb3ff'}" title="${esc(nb.name)}">
+          <b>${esc(truncateTitle(nb.name))}</b>
+          <span>${plural(nb.sections.length, 'folder')} · ${plural(pages, 'board')}</span>
+        </button>`;
+      }).join('')
+      : '<span class="bookshelf-empty">No binder here yet.</span>';
+    return `<section class="bookshelf-row${shelf ? '' : ' no-shelf'}" style="--c:${color}"${shelf ? ` data-shelf-row="${esc(shelf.id)}"` : ''}>
+      <div class="bookshelf-head">
+        <span class="bookshelf-name">${esc(truncateTitle(name))}</span>
+        ${note}
+        <span class="bookshelf-count">${plural(binders.length, 'binder')}</span>
+        ${menu}
+      </div>
+      <div class="bookshelf-spines">${spines}</div>
+    </section>`;
+  }).join('')}</div>`;
+}
+
+function moveShelfBy(shelfId, dir) {
+  const at = data.binders.findIndex((b) => b.id === shelfId);
+  const to = at + (dir < 0 ? -1 : 1);
+  if (at < 0 || to < 0 || to >= data.binders.length) return;
+  const drop = startOrgChange();
+  if (!shiftShelf(data, shelfId, dir)) {
+    drop();
+    return;
+  }
+  const shelf = data.binders.find((b) => b.id === shelfId);
+  persist();
+  renderAll();
+  renderSection();
+  toast('Shelf “' + shelf.name + '” moved ' + (dir < 0 ? 'up' : 'down') + '.');
 }
 
 /* --------------------------------------------------------------- string menu */
@@ -7478,6 +7192,10 @@ function openDocFile(noteId, secId) {
 function addDocSection(noteId) {
   const note = findActiveNote(noteId);
   if (!note || !note.doc) return;
+  if (note.doc.sections.length >= DOC_SECTIONS_MAX) {
+    toast(`This document is full. A document holds ${DOC_SECTIONS_MAX} lines.`);
+    return;
+  }
   mark();
   note.doc.sections.push({ id: uid(), kind: 'bullet', text: 'New line', checked: false });
   persist();
@@ -7488,11 +7206,16 @@ function addDocSection(noteId) {
 function addListItem(noteId) {
   const note = findActiveNote(noteId);
   if (!note || !note.list) return;
+  if (note.list.items.length >= LIST_ITEMS_MAX) {
+    toast(`This list is full. A list holds ${LIST_ITEMS_MAX} rows.`);
+    return;
+  }
   mark();
   note.list.items.push({ id: uid(), text: 'New item' });
   persist();
   renderAll();
-  toast('Item added. It is L' + note.list.items.length + ' on card ' + numberLabel(noteId) + '.');
+  const count = note.list.items.filter((row) => !row.heading).length;
+  toast('Item added. It is L' + count + ' on card ' + numberLabel(noteId) + '.');
 }
 
 // Rename one item in place.
@@ -7508,7 +7231,11 @@ function editListItem(noteId, span) {
   const pick = window.getSelection();
   pick.removeAllRanges();
   pick.addRange(range);
+  let finished = false;
   const done = (save) => {
+    // The render takes the span away, and that fires blur again. Save once.
+    if (finished) return;
+    finished = true;
     span.contentEditable = 'false';
     span.classList.remove('editing');
     span.removeEventListener('blur', onBlur);
@@ -7517,8 +7244,8 @@ function editListItem(noteId, span) {
       span.textContent = item.text || 'Item';
       return;
     }
-    item.text = span.textContent.trim().slice(0, 300);
     mark();
+    item.text = span.textContent.trim().slice(0, 300);
     persist();
     renderBoard();
     renderFlow();
@@ -7559,6 +7286,9 @@ function editDocSection(noteId, span) {
   const row = span.closest('.doc-sec');
   const sec = note && note.doc && row ? note.doc.sections.find((item) => item.id === row.dataset.sec) : null;
   if (!sec) return;
+  // Edit the words and their marks as they are stored, so a saved line keeps
+  // its bold, italic, link and colour marks.
+  span.textContent = sec.text || '';
   span.contentEditable = 'true';
   span.classList.add('editing');
   span.focus();
@@ -7567,7 +7297,11 @@ function editDocSection(noteId, span) {
   const pick = window.getSelection();
   pick.removeAllRanges();
   pick.addRange(range);
-  const done = (save) => {
+  let finished = false;
+  const done = (save, moveDepth = 0) => {
+    // The render takes the span away, and that fires blur again. Save once.
+    if (finished) return;
+    finished = true;
     span.contentEditable = 'false';
     span.classList.remove('editing');
     span.removeEventListener('blur', onBlur);
@@ -7577,20 +7311,28 @@ function editDocSection(noteId, span) {
       renderFlow();
       return;
     }
+    // Take the snapshot before the new text lands, so Undo goes back.
+    mark();
     sec.text = span.textContent.trim().slice(0, 400);
+    if (moveDepth) sec.depth = nextBranchDepth(sec, moveDepth);
     // A pinned line reads from here, so its card title follows this edit.
     activeNotes().forEach((item) => {
       if (item.excerpt && (item.excerpt.docId || item.excerpt.cardId) === noteId && item.excerpt.sectionId === sec.id) {
         item.title = truncateTitle(sec.text || 'Excerpt');
       }
     });
-    mark();
     persist();
     renderAll();
   };
   const onBlur = () => done(true);
   const onKey = (event) => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Tab') {
+      // Tab saves the text and moves the line one branch right. Shift+Tab moves
+      // it left. A line that has no branch level only saves.
+      event.preventDefault();
+      const branch = ['h1', 'h2', 'bullet', 'num'].includes(sec.kind);
+      done(true, branch ? (event.shiftKey ? -1 : 1) : 0);
+    } else if (event.key === 'Enter') {
       event.preventDefault();
       done(true);
     } else if (event.key === 'Escape') {
@@ -7854,6 +7596,19 @@ function startDrag(event, el) {
     const node = canvas.querySelector(`.note[data-id="${CSS.escape(id)}"]`);
     return item && node ? { note: item, el: node, ox: item.x, oy: item.y } : null;
   }).filter(Boolean);
+  // A document carries its wheel: the cards around it move with it.
+  const seen = new Set(items.map((item) => item.note.id));
+  for (const item of [...items]) {
+    if (!item.note.doc) continue;
+    for (const spoke of activeNotes()) {
+      if (!spoke.excerpt || (spoke.excerpt.docId || spoke.excerpt.cardId) !== item.note.id) continue;
+      if (seen.has(spoke.id)) continue;
+      const node = canvas.querySelector(`.note[data-id="${CSS.escape(spoke.id)}"]`);
+      if (!node) continue;
+      seen.add(spoke.id);
+      items.push({ note: spoke, el: node, ox: spoke.x, oy: spoke.y });
+    }
+  }
   drag = {
     mode: 'move',
     el,
@@ -7947,7 +7702,7 @@ canvas.addEventListener('pointerdown', (event) => {
     cancelTie();
     const fromNote = findActiveNote(fromId);
     const toNote = findActiveNote(tieEl.dataset.id);
-    if (fromNote && toNote) tieString(fromId, tieEl.dataset.id, nearestSpot(fromNote, toNote), nearestSpot(toNote, fromNote));
+    if (fromNote && toNote) tieString(fromId, tieEl.dataset.id, nearestSpot(cardRect(fromNote), cardRect(toNote)), nearestSpot(cardRect(toNote), cardRect(fromNote)));
     return;
   }
   const idxPin = event.target.closest('[data-link-id]');
@@ -7984,7 +7739,7 @@ canvas.addEventListener('pointerdown', (event) => {
   const el = event.target.closest('.note');
   if (!el) {
     if (spaceDown || sectionView) return;
-    if (event.target.closest('.zoom, .empty, .size-panel, .link-panel, .todo-panel, #ink-bar')) return;
+    if (event.target.closest('.zoom, .object-bar, .empty, .size-panel, .link-panel, .todo-panel, #tool-dock')) return;
     const hitLink = linkAt(event.clientX, event.clientY);
     if (hitLink) {
       event.preventDefault();
@@ -7995,7 +7750,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-file], [data-doc-kind], [data-excerpt-open], [data-excerpt-unpin]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -8026,7 +7781,7 @@ canvas.addEventListener('dblclick', (event) => {
 });
 
 canvas.addEventListener('click', (event) => {
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-file], [data-excerpt-open], [data-excerpt-unpin]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -8039,6 +7794,12 @@ canvas.addEventListener('click', (event) => {
   if (!note) return;
   if (action.dataset.docPin) pinDocSection(note.id, action.dataset.docPin);
   else if (action.dataset.docAdd) addDocSection(note.id);
+  else if (action.dataset.docHl) toggleDocHighlight(note.id, action.dataset.docHl);
+  else if (action.dataset.docFold) toggleDocFold(note.id, action.dataset.docFold);
+  else if (action.dataset.docIndent) shiftDocDepth(note.id, action.dataset.docIndent, 1);
+  else if (action.dataset.docOutdent) shiftDocDepth(note.id, action.dataset.docOutdent, -1);
+  else if (action.dataset.listFold) toggleListFold(note.id);
+  else if (action.dataset.docWheel) docWheel(note);
   else if (action.dataset.docFile) openDocFile(note.id, action.dataset.docFile);
   else if (action.dataset.excerptOpen) openExcerptSource(note);
   else if (action.dataset.excerptUnpin) pinDocSection(note.excerpt.docId || note.excerpt.cardId, note.excerpt.sectionId);
@@ -8085,7 +7846,7 @@ canvas.addEventListener('contextmenu', (event) => {
 
 // A right-click on a string outside the canvas area still gets the string menu.
 stage.addEventListener('contextmenu', (event) => {
-  if (event.target.closest('.note, .zoom, .empty, .size-panel, #ink-bar, .link-panel, .todo-panel, .context-menu')) return;
+  if (event.target.closest('.note, .zoom, .object-bar, .empty, .size-panel, #tool-dock, .link-panel, .todo-panel, .context-menu')) return;
   const line = linkAt(event.clientX, event.clientY);
   if (!line) return;
   event.preventDefault();
@@ -8095,7 +7856,7 @@ stage.addEventListener('contextmenu', (event) => {
 
 stage.addEventListener('pointerdown', (event) => {
   if (!linkMenu.hidden) closeLinkMenu();
-  if (event.target.closest('.note, .zoom, .empty, .size-panel, #ink-bar, .link-panel, .todo-panel')) return;
+  if (event.target.closest('.note, .zoom, .object-bar, .empty, .size-panel, #tool-dock, .link-panel, .todo-panel')) return;
   if (event.button === 1 || spaceDown) {
     pan = { sx: event.clientX, sy: event.clientY, ox: view.x, oy: view.y };
     stage.classList.add('panning');
@@ -8144,6 +7905,7 @@ window.addEventListener('pointermove', (event) => {
     highlightDrop(event);
   } else {
     const dir = drag.dir || 'se';
+    const min = minBox(drag.el);
     let w = drag.ow;
     let h = drag.oh;
     let x = drag.ox;
@@ -8152,9 +7914,9 @@ window.addEventListener('pointermove', (event) => {
     if (dir.includes('s')) h = drag.oh + dy;
     if (dir.includes('w')) { w = drag.ow - dx; x = drag.ox + dx; }
     if (dir.includes('n')) { h = drag.oh - dy; y = drag.oy + dy; }
-    if (w < NOTE_MIN_W) { if (dir.includes('w')) x -= NOTE_MIN_W - w; w = NOTE_MIN_W; }
+    if (w < min.w) { if (dir.includes('w')) x -= min.w - w; w = min.w; }
     if (w > NOTE_MAX_W) { if (dir.includes('w')) x += w - NOTE_MAX_W; w = NOTE_MAX_W; }
-    if (h < NOTE_MIN_H) { if (dir.includes('n')) y -= NOTE_MIN_H - h; h = NOTE_MIN_H; }
+    if (h < min.h) { if (dir.includes('n')) y -= min.h - h; h = min.h; }
     if (h > NOTE_MAX_H) { if (dir.includes('n')) y += h - NOTE_MAX_H; h = NOTE_MAX_H; }
     const fitted = fitElementSize(drag.el, w, h);
     if (fitted.w !== w) {
@@ -8204,6 +7966,8 @@ window.addEventListener('pointerup', (event) => {
         return;
       }
     }
+    const card = listCardAt(event.clientX, event.clientY, new Set(finished.items.map((item) => item.note.id)));
+    if (card && addScrapsToList(card, finished.items.map((item) => item.note))) return;
     for (const item of finished.items) {
       item.note.x = Math.round(parseFloat(item.el.style.left));
       item.note.y = Math.round(parseFloat(item.el.style.top));
@@ -8311,12 +8075,14 @@ function zoomAt(clientX, clientY, factor) {
   const rect = stage.getBoundingClientRect();
   const px = clientX - rect.left;
   const py = clientY - rect.top;
+  const inset = dockInset();
   const wx = (px - view.x) / view.z;
-  const wy = (py - view.y) / view.z;
+  const wy = (py - view.y - inset) / view.z;
   view.z = Math.min(2.4, Math.max(0.3, view.z * factor));
   view.x = px - wx * view.z;
-  view.y = py - wy * view.z;
+  view.y = py - inset - wy * view.z;
   applyView();
+  persistZoomSoon();
 }
 
 function zoomStep(factor) {
@@ -8349,11 +8115,13 @@ function frameBoard(scale) {
     return;
   }
   const b = boardBounds(notes);
-  const z = scale || Math.max(0.1, Math.min(1.1, Math.min((rect.width - 130) / b.w, (rect.height - 130) / b.h)));
+  const inset = dockInset();
+  const z = scale || Math.max(0.1, Math.min(1.1, Math.min((rect.width - 130) / b.w, (rect.height - inset - 130) / b.h)));
   view.z = z;
   view.x = (rect.width - b.w * z) / 2 - b.x * z;
-  view.y = (rect.height - b.h * z) / 2 - b.y * z;
+  view.y = inset + (rect.height - inset - b.h * z) / 2 - b.y * z;
   applyView();
+  persistZoomSoon();
 }
 
 function fit() {
@@ -8430,6 +8198,7 @@ const APP_MENUS = {
     { label: 'New idea', hint: 'N', action: centerNote },
     { label: 'Add from clipboard…', action: captureFromClipboard },
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
+    { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
@@ -8445,6 +8214,7 @@ const APP_MENUS = {
     { label: 'Copy selected boxes', hint: 'Ctrl+C', action: copySelected },
     { label: 'Paste copied boxes', hint: 'Ctrl+V', action: pasteCopied },
     { label: 'Duplicate selected', hint: 'Ctrl+D', action: duplicateSelected },
+    { label: 'Combine selected boxes', action: combineSelected },
     { label: 'Delete selected', hint: 'Delete', action: deleteSelected },
     { sep: true },
     { label: 'Select all boxes on this board', hint: 'Ctrl+A', action: selectAllNotes },
@@ -8466,8 +8236,10 @@ const APP_MENUS = {
     { label: 'New idea', hint: 'N', action: centerNote },
     { label: 'Add from clipboard…', action: captureFromClipboard },
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
+    { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
     { sep: true },
     { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
+    { label: 'Combine selected boxes', action: combineSelected },
     { label: 'Link analyser rules…', action: openLinkRules },
     { label: 'Input plugins…', action: openInputPlugins },
   ],
@@ -8566,6 +8338,7 @@ menuEl.addEventListener('click', (event) => {
   if (action === 'capture') captureFromClipboard();
   else if (action === 'capture-file') $('capture-file-input').click();
   else if (action === 'chart') addChart();
+  else if (action === 'loose-scrap') addLoose('scrap');
   else if (action === 'loose-text') addLoose('text');
   else if (action === 'loose-box') addLoose('box');
   else if (action === 'loose-circle') addLoose('circle');
@@ -8591,6 +8364,146 @@ function closeMenu() {
   menuEl.hidden = true;
   menuBtn.setAttribute('aria-expanded', 'false');
 }
+
+/* ------------------------------------------------------------- object bar */
+
+// The object bar shows what you can put on a page. Click one to add it to the
+// middle of the board, or drag it to the place you want.
+const objectBar = $('object-bar');
+const OBJECT_LABEL = {
+  scrap: 'Scrap paper',
+  note: 'Loose note',
+  box: 'Loose box',
+  circle: 'Loose circle',
+  small: 'Small card',
+  card: 'Card',
+  large: 'Large card',
+  group: 'Group',
+  copy: 'Copy',
+  paste: 'Paste',
+  combine: 'Combine',
+};
+
+// A hint above the bar says what each bubble makes and how big it starts.
+const OBJECT_SIZE = {
+  scrap: LOOSE_BOX.scrap,
+  note: LOOSE_BOX.text,
+  box: LOOSE_BOX.box,
+  circle: LOOSE_BOX.circle,
+  small: CARD_PRESETS.small,
+  card: CARD_PRESETS.card,
+  large: CARD_PRESETS.large,
+};
+const objectHint = document.createElement('div');
+objectHint.className = 'ob-hint';
+objectHint.hidden = true;
+document.body.append(objectHint);
+
+function showObjectHint(btn) {
+  const type = btn.dataset.object;
+  const name = OBJECT_LABEL[type] || type;
+  const size = OBJECT_SIZE[type];
+  objectHint.textContent = size ? name + ' · ' + size.w + ' × ' + size.h : name;
+  objectHint.hidden = false;
+  const r = btn.getBoundingClientRect();
+  objectHint.style.left = (r.x + r.width / 2) + 'px';
+  objectHint.style.top = (r.y - 8) + 'px';
+}
+
+function hideObjectHint() {
+  objectHint.hidden = true;
+}
+
+let objectDrag = null;
+
+function runObject(type, at) {
+  if (type === 'copy') {
+    copySelected();
+    return;
+  }
+  if (type === 'paste') {
+    pasteCopied();
+    return;
+  }
+  if (type === 'combine') {
+    combineSelected();
+    return;
+  }
+  if (type === 'group') {
+    addGroupAt(at);
+    return;
+  }
+  if (CARD_PRESETS[type]) {
+    addCardAt(type, at);
+    return;
+  }
+  if (type === 'note' || type === 'box' || type === 'circle' || type === 'scrap') addLoose(type === 'note' ? 'text' : type, at);
+}
+
+if (objectBar) {
+  objectBar.addEventListener('pointerdown', (event) => {
+    const btn = event.target.closest('[data-object]');
+    if (!btn || event.button !== 0) return;
+    event.preventDefault();
+    hideObjectHint();
+    objectDrag = { type: btn.dataset.object, sx: event.clientX, sy: event.clientY, moved: false, ghost: null };
+  });
+
+  objectBar.addEventListener('pointerover', (event) => {
+    const btn = event.target.closest('[data-object]');
+    if (btn) showObjectHint(btn);
+  });
+  objectBar.addEventListener('pointerout', (event) => {
+    const to = event.relatedTarget;
+    if (!to || !to.closest || !to.closest('[data-object]')) hideObjectHint();
+  });
+  objectBar.addEventListener('focusin', (event) => {
+    const btn = event.target.closest('[data-object]');
+    if (btn) showObjectHint(btn);
+  });
+  objectBar.addEventListener('focusout', hideObjectHint);
+
+  // A keyboard press on a bubble has no pointer, so a plain click adds the item.
+  objectBar.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-object]');
+    if (!btn || event.detail !== 0) return;
+    runObject(btn.dataset.object, null);
+  });
+}
+
+window.addEventListener('pointermove', (event) => {
+  if (!objectDrag) return;
+  const dx = event.clientX - objectDrag.sx;
+  const dy = event.clientY - objectDrag.sy;
+  if (!objectDrag.moved && Math.hypot(dx, dy) < 6) return;
+  if (!objectDrag.moved) {
+    objectDrag.moved = true;
+    const ghost = document.createElement('span');
+    ghost.className = 'object-ghost';
+    ghost.textContent = OBJECT_LABEL[objectDrag.type] || 'Object';
+    document.body.append(ghost);
+    objectDrag.ghost = ghost;
+  }
+  objectDrag.ghost.style.transform = `translate(${event.clientX}px, ${event.clientY}px) translate(-50%, -50%)`;
+});
+
+window.addEventListener('pointerup', (event) => {
+  if (!objectDrag) return;
+  const dropped = objectDrag;
+  objectDrag = null;
+  if (dropped.ghost) dropped.ghost.remove();
+  if (!dropped.moved) {
+    runObject(dropped.type, null);
+    return;
+  }
+  const rect = stage.getBoundingClientRect();
+  const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+  if (!inside) {
+    toast('Drop it on the board to add it.');
+    return;
+  }
+  runObject(dropped.type, boardPoint(event));
+});
 
 captureStageEl.innerHTML = FORM_NAMES.map((name) => `<option>${name}</option>`).join('');
 
@@ -8878,7 +8791,7 @@ fileInput.addEventListener('change', async () => {
     }
     if (!confirm('Open this copy? It replaces what is in this browser now.')) return;
     mark();
-    data = normalize(incoming);
+    data = normalize(incoming, { sample, cleanLinks });
     expanded = new Set();
     outlineCollapsed = new Set();
     for (const nb of data.notebooks) {
@@ -8918,13 +8831,12 @@ function askName(title, value, hint) {
   });
 }
 
-// A board with sub-boards asks one question: lift them or delete them too.
-function askBoardDelete(page, count) {
+// A board with sub-boards asks one question: keep them or delete them too.
+function askBoardDelete(boardCount, subCount) {
   return new Promise((resolve) => {
-    boardDeleteTitle.textContent = 'Delete “' + page.name + '”?';
-    boardDeleteHint.textContent = count === 1
-      ? 'This board has 1 sub-board. What do you want to do with it?'
-      : 'This board has ' + count + ' sub-boards. What do you want to do with them?';
+    boardDeleteTitle.textContent = boardCount === 1 ? 'Delete this board?' : 'Delete ' + boardCount + ' boards?';
+    boardDeleteHint.textContent = (boardCount === 1 ? 'This board has ' : 'These boards have ') +
+      plural(subCount, 'sub-board') + '. What do you want to do with ' + (subCount === 1 ? 'it' : 'them') + '?';
     const lift = boardDeleteDialog.querySelector('input[value="lift"]');
     if (lift) lift.checked = true;
     boardDeleteDialog.returnValue = '';
@@ -9165,6 +9077,14 @@ document.addEventListener('keyup', (event) => {
   }
 });
 
+// Stay on the open group after undo or redo, if that group is still there.
+function keepOpenView() {
+  const ids = new Set(activeNotes().map((note) => note.id));
+  if (viewParent && !ids.has(viewParent)) viewParent = null;
+  indexStack = indexStack.filter((id) => ids.has(id));
+  if (!viewParent && indexStack.length) viewParent = indexStack[indexStack.length - 1];
+}
+
 function undo() {
   if (!undoStack.length) {
     toast('Nothing to undo.');
@@ -9172,13 +9092,13 @@ function undo() {
   }
   redoStack.push(JSON.stringify({ data, active }));
   const prev = JSON.parse(undoStack.pop());
-  data = normalize(prev.data);
+  data = normalize(prev.data, { sample, cleanLinks });
   active = prev.active;
   ensureActive();
+  keepOpenView();
   sel = null;
   selected.clear();
-  viewParent = null;
-  indexStack = [];
+  boardSel.clear();
   persist();
   renderAll();
 }
@@ -9190,13 +9110,13 @@ function redo() {
   }
   undoStack.push(JSON.stringify({ data, active }));
   const next = JSON.parse(redoStack.pop());
-  data = normalize(next.data);
+  data = normalize(next.data, { sample, cleanLinks });
   active = next.active;
   ensureActive();
+  keepOpenView();
   sel = null;
   selected.clear();
-  viewParent = null;
-  indexStack = [];
+  boardSel.clear();
   persist();
   renderAll();
 }
@@ -9216,14 +9136,23 @@ inkColorEl.addEventListener('change', () => { penColor = String(inkColorEl.value
 inkUndo.addEventListener('click', removeLastStroke);
 inkClear.addEventListener('click', clearInk);
 flowToggle.addEventListener('click', () => setFlow(!flowOn));
+stringDepthSelect.addEventListener('change', () => setStringDepth(stringDepthSelect.value));
+pinToggle.addEventListener('click', () => setPins(!pinsOn));
+dockToggle.addEventListener('click', () => setDock(!dockTop));
+trackDockHeight();
 flowUnlink.addEventListener('click', unlinkFlow);
 
 linkColorEl.innerHTML = LINK_COLORS.map((color) => `<option value="${color}">${LINK_COLOR_NAMES[color] || color}</option>`).join('');
 linkWeightEl.innerHTML = LINK_WEIGHTS.map((weight) => `<option value="${weight.key}">${weight.name}</option>`).join('');
 linkPinEl.innerHTML = LINK_PINS.map((pin) => `<option value="${pin.key}">${pin.name}</option>`).join('');
+linkPinColorEl.innerHTML = '<option value="">Same as string</option>' +
+  `<option value="${PIN_WHITE}">White</option>` +
+  `<option value="${PIN_BLACK}">Black</option>` +
+  LINK_COLORS.map((color) => `<option value="${color}">${LINK_COLOR_NAMES[color] || color}</option>`).join('');
 linkColorEl.addEventListener('change', () => applyLinkStyle({ color: linkColorEl.value }));
 linkWeightEl.addEventListener('change', () => applyLinkStyle({ weight: linkWeightEl.value }));
 linkPinEl.addEventListener('change', () => applyLinkStyle({ pin: linkPinEl.value }));
+linkPinColorEl.addEventListener('change', () => applyLinkStyle({ pinColor: linkPinColorEl.value }));
 linkDirEl.addEventListener('change', () => {
   const link = activeLinks().find((item) => item.id === selLink);
   if (!link) return;
@@ -9313,6 +9242,10 @@ canvas.addEventListener('change', (event) => {
   }
   mark();
   sec.kind = next;
+  // A heading or a bullet keeps a branch level. Other kinds sit flat.
+  if (next === 'h1') sec.depth = 0;
+  else if (next === 'h2' && !sec.depth) sec.depth = 1;
+  else if (!['h2', 'bullet', 'num'].includes(next)) sec.depth = 0;
   if (next === 'date' && !/^\d{4}-\d{2}-\d{2}/.test(String(sec.text || ''))) sec.text = new Date().toISOString().slice(0, 10);
   if (next === 'table' && !String(sec.text || '').includes('|')) sec.text = 'Item | Owner; Plan | Me; Build | Me';
   persist();
@@ -9510,6 +9443,76 @@ treeMenuEl.addEventListener('click', (event) => {
 });
 
 boardMenuEl.addEventListener('click', (event) => {
+  const orgRename = event.target.closest('[data-org-rename]');
+  if (orgRename) {
+    const kind = orgRename.dataset.orgKind;
+    const id = orgRename.dataset.orgRename;
+    closeBoardMenu();
+    renameOrg(kind, id);
+    return;
+  }
+  const orgTo = event.target.closest('[data-org-to]');
+  if (orgTo) {
+    const kind = orgTo.dataset.orgKind;
+    const id = orgTo.dataset.orgId;
+    const to = orgTo.dataset.orgTo || null;
+    closeBoardMenu();
+    if (kind === 'folder' && to) moveFolderTo(id, to);
+    else if (kind === 'binder') moveBinderTo(id, to);
+    return;
+  }
+  const shelfColor = event.target.closest('[data-shelf-color]');
+  if (shelfColor) {
+    const id = shelfColor.dataset.orgId;
+    const color = shelfColor.dataset.shelfColor;
+    closeBoardMenu();
+    setShelfColour(id, color);
+    return;
+  }
+  const shelfNote = event.target.closest('[data-org-note]');
+  if (shelfNote) {
+    const id = shelfNote.dataset.orgNote;
+    closeBoardMenu();
+    noteShelf(id);
+    return;
+  }
+  const orgAct = event.target.closest('[data-org-act]');
+  if (orgAct) {
+    const id = orgAct.dataset.orgId;
+    const dir = orgAct.dataset.orgAct === 'up' ? -1 : 1;
+    closeBoardMenu();
+    moveShelfBy(id, dir);
+    return;
+  }
+  const sub = event.target.closest('[data-board-new-sub]');
+  if (sub) {
+    const id = sub.dataset.boardNewSub;
+    closeBoardMenu();
+    addSubBoard(id);
+    return;
+  }
+  const rename = event.target.closest('[data-board-rename]');
+  if (rename) {
+    const id = rename.dataset.boardRename;
+    closeBoardMenu();
+    renameInTree('page', id);
+    return;
+  }
+  const del = event.target.closest('[data-board-del]');
+  if (del) {
+    const id = del.dataset.boardDel;
+    closeBoardMenu();
+    deleteBoards([id]);
+    return;
+  }
+  const bulk = event.target.closest('[data-board-move-all]');
+  if (bulk) {
+    const ids = [...boardSel];
+    const target = bulk.dataset.boardTarget || null;
+    closeBoardMenu();
+    moveBoards(ids, target);
+    return;
+  }
   const item = event.target.closest('[data-board-move]');
   if (!item) return;
   const id = item.dataset.boardMove;
@@ -9522,12 +9525,12 @@ boardMenuEl.addEventListener('click', (event) => {
 document.addEventListener('click', (event) => {
   if (!groupMenuEl.hidden && !event.target.closest('#group-menu')) closeGroupMenu();
   if (!treeMenuEl.hidden && !event.target.closest('#tree-menu')) closeTreeMenu();
-  if (!boardMenuEl.hidden && !event.target.closest('#board-menu') && !event.target.closest('[data-board-menu]')) closeBoardMenu();
+  if (!boardMenuEl.hidden && !event.target.closest('#board-menu') && !event.target.closest('[data-board-menu]') && !event.target.closest('[data-org-menu]') && !event.target.closest('[data-board-pick-move]')) closeBoardMenu();
 });
 
 // A press outside the menu closes it before a drag or a click starts.
 document.addEventListener('pointerdown', (event) => {
-  if (!boardMenuEl.hidden && !event.target.closest('#board-menu') && !event.target.closest('[data-board-menu]')) closeBoardMenu();
+  if (!boardMenuEl.hidden && !event.target.closest('#board-menu') && !event.target.closest('[data-board-menu]') && !event.target.closest('[data-org-menu]') && !event.target.closest('[data-board-pick-move]')) closeBoardMenu();
 });
 
 window.addEventListener('resize', closeGroupMenu);
@@ -9535,6 +9538,43 @@ window.addEventListener('resize', closeTreeMenu);
 window.addEventListener('resize', closeBoardMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const pickModeBtn = event.target.closest('[data-board-pick-mode]');
+  if (pickModeBtn) {
+    boardPick = !boardPick;
+    if (!boardPick) boardSel.clear();
+    renderSection();
+    return;
+  }
+  if (event.target.closest('[data-board-pick-end]')) {
+    boardPick = false;
+    boardSel.clear();
+    renderSection();
+    return;
+  }
+  const pickMoveBtn = event.target.closest('[data-board-pick-move]');
+  if (pickMoveBtn) {
+    const box = pickMoveBtn.getBoundingClientRect();
+    openBoardBulkMenu(box.left, box.bottom + 4);
+    return;
+  }
+  if (event.target.closest('[data-board-pick-del]')) {
+    deleteBoards([...boardSel]);
+    return;
+  }
+  const pickBox = event.target.closest('[data-board-pick]');
+  if (pickBox) {
+    event.preventDefault();
+    event.stopPropagation();
+    toggleBoardPick(pickBox.dataset.boardPick);
+    return;
+  }
+  const orgMenuBtn = event.target.closest('[data-org-menu]');
+  if (orgMenuBtn) {
+    event.stopPropagation();
+    const box = orgMenuBtn.getBoundingClientRect();
+    openOrgMenu(box.left, box.bottom + 4, orgMenuBtn.dataset.orgKind, orgMenuBtn.dataset.orgMenu);
+    return;
+  }
   const boardMenuBtn = event.target.closest('[data-board-menu]');
   if (boardMenuBtn) {
     event.stopPropagation();
@@ -9606,6 +9646,8 @@ sectionViewEl.addEventListener('click', (event) => {
     if (key.startsWith('page:')) {
       if (treeOpen.has(key)) treeOpen.delete(key); else treeOpen.add(key);
     } else if (treeClosed.has(key)) treeClosed.delete(key); else treeClosed.add(key);
+    // The fold lives in the saved work, so a reload keeps it.
+    persist();
     renderSection();
     return;
   }
@@ -9651,69 +9693,114 @@ sectionViewEl.addEventListener('click', (event) => {
   }
   const card = event.target.closest('[data-card-kind]');
   if (!card) return;
+  // While picking, a click on a board picks it instead of opening it.
+  if (boardPick && card.dataset.cardKind === 'board') {
+    toggleBoardPick(card.dataset.cardId);
+    return;
+  }
   openCard(card.dataset.cardKind, card.dataset.cardId);
 });
 
-// Drag one board card onto another card in the Board view to make it a
-// sub-board. The dragged board and its own sub-boards are not targets.
-let dragBoardId = null;
+// Drag one card onto another to organize in one step: a board under a board,
+// a folder into a binder, a binder onto a shelf. A shelf is a target only.
+let dragCard = null;
 let dragRefusedId = null;
 
-function clearBoardDrag() {
-  dragBoardId = null;
+function draggedCard(event) {
+  const card = event.target.closest('.section-card, .spine');
+  if (!card) return null;
+  const kind = card.dataset.cardKind;
+  if (kind !== 'board' && kind !== 'folder' && kind !== 'binder') return null;
+  return { kind, id: card.dataset.cardId };
+}
+
+// What a drop on this element would do. 'loop' is the one refusal.
+function dragTarget(el, source) {
+  if (!el || !source) return null;
+  if (el.dataset.shelfRow) return source.kind === 'binder' ? 'move' : null;
+  const kind = el.dataset.cardKind;
+  const id = el.dataset.cardId;
+  if (!id || id === source.id) return null;
+  if (source.kind === 'board' && kind === 'board') return boardDescendants(source.id).has(id) ? 'loop' : 'nest';
+  if (source.kind === 'folder' && kind === 'binder') return 'move';
+  if (source.kind === 'binder' && kind === 'shelf') return 'move';
+  return null;
+}
+
+function readDragCard(event) {
+  const raw = event.dataTransfer && event.dataTransfer.getData('text/plain');
+  if (!raw || !raw.includes(':')) return null;
+  const [kind, id] = raw.split(':');
+  return id ? { kind, id } : null;
+}
+
+function clearCardDrag() {
+  dragCard = null;
   dragRefusedId = null;
-  for (const card of sectionViewEl.querySelectorAll('.section-card')) card.classList.remove('dragging', 'drop-target');
+  for (const el of sectionViewEl.querySelectorAll('.dragging, .drop-target')) el.classList.remove('dragging', 'drop-target');
 }
 
 sectionViewEl.addEventListener('dragstart', (event) => {
-  const card = event.target.closest('.section-card[draggable="true"]');
-  const id = card && card.dataset.cardId;
-  if (!id) return;
+  const card = draggedCard(event);
+  if (!card) return;
   if (!boardMenuEl.hidden) closeBoardMenu();
-  dragBoardId = id;
+  dragCard = card;
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', id);
+    event.dataTransfer.setData('text/plain', card.kind + ':' + card.id);
   }
-  card.classList.add('dragging');
+  event.target.closest('.section-card, .spine')?.classList.add('dragging');
 });
 
 sectionViewEl.addEventListener('dragover', (event) => {
-  if (!dragBoardId) return;
-  const card = event.target.closest('.section-card[draggable="true"]');
-  const target = card && card.dataset.cardId;
-  if (!target || target === dragBoardId || boardDescendants(dragBoardId).has(target)) {
-    if (target && target !== dragBoardId && dragRefusedId !== target) {
-      dragRefusedId = target;
+  if (!dragCard) return;
+  const el = event.target.closest('[data-card-kind], [data-shelf-row]');
+  const verdict = dragTarget(el, dragCard);
+  if (verdict === 'loop') {
+    const id = el && el.dataset.cardId;
+    if (id && dragRefusedId !== id) {
+      dragRefusedId = id;
       toast('A board cannot sit under itself or its own sub-board.');
     }
     return;
   }
+  if (!verdict) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-  card.classList.add('drop-target');
+  el.classList.add('drop-target');
 });
 
 sectionViewEl.addEventListener('dragleave', (event) => {
-  const card = event.target.closest('.section-card[draggable="true"]');
-  if (card && !card.contains(event.relatedTarget)) card.classList.remove('drop-target');
+  const el = event.target.closest('[data-card-kind], [data-shelf-row]');
+  if (el && !el.contains(event.relatedTarget)) el.classList.remove('drop-target');
 });
 
 sectionViewEl.addEventListener('drop', (event) => {
-  const card = event.target.closest('.section-card[draggable="true"]');
-  const source = dragBoardId || (event.dataTransfer && event.dataTransfer.getData('text/plain'));
-  clearBoardDrag();
-  if (!card || !source) return;
+  const el = event.target.closest('[data-card-kind], [data-shelf-row]');
+  const source = dragCard || readDragCard(event);
+  clearCardDrag();
+  if (!el || !source) return;
   event.preventDefault();
-  const target = card.dataset.cardId;
-  if (!target || target === source || boardDescendants(source).has(target)) {
-    toast('A board cannot sit under itself or its own sub-board.');
+  if (el.dataset.shelfRow) {
+    moveBinderTo(source.id, el.dataset.shelfRow);
     return;
   }
-  moveBoard(source, target);
+  const target = el.dataset.cardId;
+  if (!target || target === source.id) return;
+  if (source.kind === 'board' && el.dataset.cardKind === 'board') {
+    if (boardDescendants(source.id).has(target)) {
+      toast('A board cannot sit under itself or its own sub-board.');
+      return;
+    }
+    moveBoard(source.id, target);
+  } else if (source.kind === 'folder' && el.dataset.cardKind === 'binder') {
+    moveFolderTo(source.id, target);
+  } else if (source.kind === 'binder' && el.dataset.cardKind === 'shelf') {
+    moveBinderTo(source.id, target);
+  }
 });
 
-sectionViewEl.addEventListener('dragend', clearBoardDrag);
+sectionViewEl.addEventListener('dragend', clearCardDrag);
 
 // A card opens with Enter or Space. The fold, + sub and ⋯ buttons keep their
 // own keys, so a keyboard can reach every board control.
@@ -9747,8 +9834,28 @@ function toast(message) {
 
 window.addEventListener('resize', applyView);
 
+// The top bar names the build, and the link downloads that zip. The download
+// page keeps the list of every version, so this text stays right after a build.
+// Served inside the workspace, the page sits two folders up. In a zip alone
+// there is no page, so the plain version text and the link stay as they are.
+fetch('../../downloads/builds.json', { cache: 'no-store' })
+  .then((res) => (res.ok ? res.json() : null))
+  .then((builds) => {
+    const link = document.getElementById('build-link');
+    const build = builds && Array.isArray(builds.apps)
+      ? builds.apps.find((item) => item.app === 'syncraft')
+      : null;
+    if (!link || !build) return;
+    document.getElementById('build-name').textContent = `v${build.version}`;
+    document.getElementById('build-rev').textContent = ` · ${build.revision}`;
+    link.href = `../../downloads/${build.file}`;
+    link.title = `Download Syncraft v${build.version}, revision ${build.revision}`;
+  })
+  .catch(() => {});
+
 renderAll();
-fitSoon();
+// The board comes back at the saved zoom, not at a new fit.
+requestAnimationFrame(() => { frameBoard(savedZoom || 0); clearFromDock(); });
 
 // localStorage can be cleared or full. Keep the newer of the two copies.
 startSync();
@@ -9760,7 +9867,27 @@ loadFromIDB()
     if (saved.savedAt <= localAt) return;
     applySaved(saved.doc);
     renderAll();
-    fitSoon();
+    requestAnimationFrame(() => { frameBoard(savedZoom || 0); clearFromDock(); });
     toast('Restored your work from the browser database.');
   })
   .catch(() => {});
+
+// The card rectangle comes from the card on screen, so a string follows the
+// card while it moves. The drawing itself lives in cards.js.
+function cardRect(note) {
+  return rectOf(note, canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`));
+}
+
+function noteEl(note) {
+  return renderNote(note, {
+    selected,
+    notes: activeNotes(),
+    cardNumber,
+    sanitizeRich,
+    excerptSource,
+    displayTitle,
+    inlineNode,
+    formatDate,
+    colorHex,
+  });
+}

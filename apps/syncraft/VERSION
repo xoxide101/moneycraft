@@ -1,9 +1,16 @@
 Syncraft v1
 
-Built 2026-12-11.
+Built 2026-12-12.
 
   index.html            app.js (a module, no version)
   js/app.js             v1 (core/storage.js v1)
+  js/boards.js          v1 (the board tree and its helpers)
+  js/model.js           v1 (the saved document, checked on load)
+  js/library.js         v1 (the ladder and the higher-level moves)
+  js/cards.js           v1 (the text and the parts of every card)
+  js/strings.js         v1 (the spots of a string and the flow numbers)
+  js/ink.js             v1 (the strokes of a board)
+  test/library.test.js  small checks for the ladder and the moves
   js/core/storage.js    v1 (the syncraft-db copy)
   js/vendor/            the shared Craft editor, colour tool and colours
   img/                  three test pictures for the picture cards
@@ -12,7 +19,18 @@ Built 2026-12-11.
 A card holds a to-do list of up to 20 tasks. A click marks a task done, and the
 ☑ button lists every open task on the board.
 
-A string takes a colour, a thickness (thread, string, yarn, rope) and a pin. One
+A string takes a colour, a thickness (thread, string, yarn, rope) and a pin:
+little, normal or large. A new string starts with a little white pin. The pin
+has its own colour: White, Black, the string colour or another colour. A pin has
+a soft shade and a shadow, and it sits above every card, so it is never hidden.
+A pin head sits on the point where the string meets the card edge. The metal
+point goes into the card, so nothing sticks out into the air. The white spot on
+the head sits a little off centre; every pin has its own spot.
+A pin belongs to a string. Every string joins two cards, so it has two ends, and
+each end shows a pin. Two ends can meet on one point; the app draws one pin
+there, not two. The app drops a string with one end, and it never saves a pin
+alone. A pin with no string needs a new tool, and that tool does not exist yet.
+One
 card can tie strings to more than one card above it, and the link panel lists
 the cards it ties up and down. A string meets a card at one of eight spots, and
 a small number at each spot names the string. While you drag, the string snaps
@@ -38,7 +56,22 @@ board card onto another to nest it. A closed branch hides all of its boards,
 and the count stays the same. When you delete a board with sub-boards, the app
 asks you to move them up one level or delete the whole branch. The fold box,
 + sub and the menu are buttons for the keyboard. The Workbench tree also nests
-a sub-board under its parent, and Sheet and Pie show the sub-board count.
+a sub-board under its parent, and Sheet and Pie show the sub-board count. The
+menu on a board also makes a sub-board, renames the board and deletes it, and
+the menu is on the List row and the Sheet row too. Select in the Boards header
+picks several boards, and then Move under… or Delete acts on all of them. The
+Sheet Parent column shows the parent board. The Workbench keeps each fold in
+the saved work. Undo brings a deleted branch back. The bottom bar is a ladder
+from small to big: Workbench, 1 Loose, 2 Groups, 3 Boards, 4 Folders,
+5 Binders, 6 Shelves, Resting. Each step shows its rung. A folder, binder or
+shelf has the same menu, so it can be renamed and moved to its parent step.
+Drag a folder card onto a binder card, or a binder card onto a shelf card, to
+move it in one step. A shelf takes a colour and a note. The Bookshelf view of
+the Shelves step draws each shelf as a row of binders, like a wall in a library.
+Board logic is in js/boards.js, the ladder in js/library.js, and the saved
+document in js/model.js. The card text and parts are in js/cards.js, the ink in
+js/ink.js and the string spots and flow numbers in js/strings.js. Run
+`node --test` in this folder for the small checks.
 
 Insert adds a chart card with nine types: bar, bar 3D, bar flat, pie, pie 3D,
 donut, line, area and scatter. Data writes one pair for each item. The drawing
@@ -61,9 +94,88 @@ Pin a line of a document, and a small card with that text sits next to the
 document on the board. It reads the document, so an edit shows on the card at
 once. Open moves to the document; Unpin takes the card away.
 
-Insert adds loose items: a loose note, a loose box and a loose circle. They sit
-on the board with no card body and no number. Tie a string to one, or click
-Card to make it a real card with that text as the title.
+The object bar above the pen bar adds objects: scrap paper, a loose note, a
+loose box, a loose circle, a small card, a card, a large card and a group. Each
+bubble shows a small picture of the object. Hover a bubble to see its name and
+the size it starts at, such as Loose box · 190 × 110. Click a bubble, or drag it
+onto the board. Copy and Paste sit at the end of the bar.
+
+Every box has a flow pin, loose items and scraps too, so a string can start on
+any box.
+
+Insert adds loose items: scrap paper, a loose note, a loose box and a loose
+circle. Scrap paper is the smallest: one short thought on one line, with a torn
+edge and a dark rim. It takes the box colour. Use it to hold a word until it
+grows into a note.
+
+Select two or more scraps and press Wrap. They become one card with a list, and
+each scrap is one item. Drop another scrap on that card and it joins the list.
+
+A group card shows a small stack of the cards inside it, up to five, then a
+count. Hover the stack, or focus it with Tab, to read the titles of the cards
+inside.
+
+Attach a document with Insert, then Attach a document. The app reads Markdown,
+text, CSV, JSON, HTML and Word (.docx) files. Each line becomes a line on one
+document card. A Markdown heading and a nested bullet keep their depth, so the
+card shows the branches, and bold, italic, code, a strike and a link show as
+marks. A mark can sit inside another mark, so **bold *and italic*** works. The
+‹ and › arrows on a heading or a bullet move it one branch left or right. A
+quote, a check, a table and a code fence become their own kind of line. A Word heading, a Word list, a bold or italic run and a table come
+through, and an indented Word paragraph becomes a branch level. A long
+document scrolls inside its paper. Tab and Shift+Tab in the line editor move
+the line one branch right or left. The small arrow on a heading closes its
+branch, and the closed state is saved. A closed branch shows how many lines it
+holds: 5 lines. A list with more than 9 rows folds to its first 6 rows, and the
+fold is saved. The star at the right of a line
+highlights it. Highlight the sections you want, then press Wheel. Each
+highlighted line becomes a card in a ring around the document, tied to it with
+a string. The string starts at the highlighted line, not at the card edge. Pin
+on one line makes its card at once, also tied to that line. The document stays
+in the middle, and its ring cards move with it. A wheel holds up to 12 cards.
+The tree always stays: a card may hold many strings, a string may go back
+towards another branch, and only a string that would close a loop is refused.
+Strings sit behind the cards by default. The Strings tool sets Behind,
+See-through or In front, and its pin button shows or hides the pins at the
+string ends. Both choices are saved.
+
+The objects, the pen, the ink, flow, cut, Strings, the pins, the to-do list
+and the zoom sit in one tool bar. A small double arrow moves it between the top
+and the bottom of the board, and the choice is saved. The bar hides in the
+List, Explorer, Sheet, Tree, Pie and Calendar views. The Size, string and to-do
+panels stack in one column above the bar, so they never cover each other.
+
+A pin head is now 18 px wide for a little pin, 26 px for a push pin and 36 px
+for a large push pin. A pin stays small next to a card, but it is easy to see.
+
+When the bar moves to the top, the board moves down by the bar height. No card
+hides under the bar. The zoom level comes back after a reload. On a narrow
+screen the bar stays one row and scrolls sideways, and the page never scrolls
+sideways.
+
+The example work now holds a second board, **Brainstorm room**. It is one
+winter market meeting: a brief and a run sheet, two excerpts tied to their
+lines, three lists (one long list folded, one list with headings), two charts,
+a sketch, a picture board, two groups with cards inside, 20 idea cards, 3 loose
+notes and a guide card — 37 tiles in all — with 17 strings that have a pin at
+each end, ink on the board, tags and to-dos. It is the
+fastest way to see every feature on one screen. Open **⋯ → Load example
+work…** to load it.
+
+Combine works on any boxes. Select two or more, then click Combine in the
+object bar or use Edit, then Combine selected boxes. One large note holds the
+text of every box. A list gives its title and its items. The note grows so all
+the text shows.
+
+A list holds up to 60 rows, a document up to 40 lines and a note up to 20,000
+characters. When a box is full, the app says so and keeps your work. It never
+cuts a row away on save.
+
+A note combined with a list stays a list: each list keeps its title as a heading
+above its items, and the note text follows below. The card keeps the list rules.
+It has a pin, and a scrap dropped on it joins the list. They sit on the board with no card body and no
+number. Tie a string to one, or click Card to make it a real card with that text
+as the title.
 
 The Workbench Tree view shows the whole work: binder, book, section, board,
 card. Close or open a branch, rename any title, move a board into another book,

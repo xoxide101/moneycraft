@@ -36,6 +36,9 @@ Then open `http://localhost:8000/`.
 - **List card**: right-click a card and pick **Add list to this card**. The card
   becomes a list with two items. Right-click it again for **Add item to the
   list**. Double-click an item to rename it, then press Enter.
+- A long list (more than 9 rows) shows its first 6 rows. Press **Show first 6
+  of 12** at the foot to fold it. A folded list shows **Show all 12**. The card
+  keeps every item, folded or not, and the fold is saved.
 - A list item is its own string end. Turn on **⛓** and a small dot shows at the
   left and the right end of each item line, inside the card. Drag a dot to a
   card to tie that item. Drag a card pin onto an item line to tie the card to
@@ -52,14 +55,33 @@ Then open `http://localhost:8000/`.
   line that starts with `[x]` is done. Click a task on the card to mark it done
   or not done. **☑** on the board bar lists every open task on the board. Click
   a task there to finish it, or its card name to go to the card.
-- The pen in the bottom left draws on the open board. The ink stays with the page
-  and does not move with the ideas. **↶** removes the last stroke. **🗑** clears
-  the board, and Undo brings it back. Press Esc to stop drawing.
+- One tool bar holds the whole board: the objects to add, the pen, the ink
+  colour, **↶** and **🗑**, the flow switch **⛓**, **✂**, **Strings**, the pin
+  button, **☑**, Fit and zoom, and **⇅**. **⇅** moves the bar to the top of the
+  board, and back to the bottom. At the top, the board moves down, so no card
+  hides under the bar. The bar hides in the List, Explorer, Sheet, Tree, Pie
+  and Calendar views. On a narrow screen the bar stays in one row and scrolls
+  sideways. The zoom level is saved with the board.
+- The Size, string and to-do panels share one column above the bar. They stack,
+  so one panel never covers another.
+- The pen draws on the open board. The ink stays with the page and does not
+  move with the ideas. **↶** removes the last stroke. **🗑** clears the board,
+  and Undo brings it back. Press Esc to stop drawing.
 - **Flow map**: turn on **⛓** and a pin shows on each card. Drag a pin to a
   card above it to tie a string. A card can hold more than one string, to more
   than one card. Click a string to pick its colour, its thickness (thread,
-  string, yarn, rope) and its pin (round, red for important, blue for
-  reference). The panel also has **Direction**: `One way →` or `Two way ↔`. A
+  string, yarn, rope) and its pin: **Little pin**, **Push pin** or **Large push
+  pin**. A new string starts with a little white pin. **Pin colour** changes the
+  pin alone: White, Black, the string colour, or another colour. A pin has a
+  soft shade and a shadow, and it sits above every card, so it is never hidden.
+  The pin head sits exactly on the point where the string meets the card edge,
+  and no metal sticks out into the air. The white spot on a head sits a little
+  off centre, and each pin has its own spot.
+  A pin is part of a string, and every string joins two cards. So a string has
+  two ends, and each end shows a pin. When two ends meet on the same point, the
+  app draws one pin there, not two on top of each other. A pin with no second
+  end is not saved. A tool for a pin alone does not exist. The app needs a new
+  tool before a pin can sit on its own. The panel also has **Direction**: `One way →` or `Two way ↔`. A
   two-way string is thicker than a one-way string. A string meets a card at one of eight spots: the four corners and
   the four middle edges. A small number at each spot shows which string it is,
   and the panel shows the same number. While you drag a string, every card shows
@@ -68,6 +90,11 @@ Then open `http://localhost:8000/`.
   other way and the two strings become one two-way string: it is drawn thicker,
   the panel shows **↔**, and the two flow numbers take a **<>** mark. **✂** cuts
   the picked string, or every string on the picked card.
+- The strings sit **behind** the cards by default, so the paper stays on top.
+  Above the ink bar, **Strings** has three places: **Behind**, **See-through**
+  (over the cards at low opacity, so the card text still reads under the line)
+  and **In front**. **📌** shows or hides the pin at every string end. A hidden
+  pin keeps its string where it is. Both choices are saved with the board.
 - Select a card or a string to see its **Thread**: the number of cards and
   strings in the whole chain, and the chain as an indented list of flow numbers.
   The thread grows or shrinks as strings are added or cut. Click a row to go to
@@ -81,6 +108,10 @@ Then open `http://localhost:8000/`.
   Select a card to list the cards it ties up and down; click a row to go there.
   A card takes a number under its one string up: 1, then 1a and 1b, then 1a1. A
   loose card, or a card with two strings up, has no number.
+- The tree always stays. A card keeps its place and can hold many strings, to
+  many cards. A string that goes back towards another branch stays. Only a
+  string that would close a loop to its own branch is refused, and nothing else
+  on the board moves.
 - **File › Open a OneNote export…** reads the HTML export and makes one page
   for each file. The headings become notes.
 - The top bar, capture dialog and editor use the same 16-colour selector. The
@@ -135,6 +166,9 @@ Then open `http://localhost:8000/`.
   Double-click the group to open it, and use **Back** to return. The ideas keep
   their text, colour and position. The group looks like a stack with a tab, and
   the ideas fly into it.
+- A group card shows a small stack of the cards inside it, up to five, then a
+  count. Hover the stack, or focus it with Tab, to read the titles of the cards
+  inside.
 - Right-click a group, or use **Edit group**, to change its title, sub category,
   information and colour. **Go to group** opens it.
 - Press **F2**, or use **⋯ → Name**, to name an idea or a group. The name shows on
@@ -175,9 +209,13 @@ Then open `http://localhost:8000/`.
   folder, binder or shelf that the capture points to.
 - **Edit details** on a captured card changes its type, form and link. The text
   stays. Use the rich editor for the text.
-- **⋯ → Load example work** shows a full sample: a reference, a document, a
-  sketch, a link, an outline and a product note. It replaces the copy in this
-  browser, so export first if you want to keep your work.
+- **⋯ → Load example work** shows a full sample. It has two boards. **Welcome**
+  shows a reference, a document, a sketch, a link, an outline and a product
+  note. **Brainstorm room** shows one meeting from end to end: 37 tiles, made
+  of a brief, a run sheet, two excerpts, three lists, two charts, two pictures,
+  two groups, 20 idea cards, 3 loose notes and a guide, joined by 17 strings and
+  two ink strokes. It replaces the copy in
+  this browser, so export first if you want to keep your work.
 - Search the library by shelf, binder, folder or page name.
 - Undo and redo with the **↶** and **↷** buttons in the top bar, or with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. The buttons dim when there is nothing to undo or redo.
 - Autosave in this browser. Export and open a JSON copy from the **⋯** menu.
@@ -208,8 +246,18 @@ Then open `http://localhost:8000/`.
     index.html              app shell and dialogs
     app.css                 one stylesheet, no build
     js/app.js               library, board, notes, filing, save and undo
+    js/cards.js             the text and the parts of every card
+    js/ink.js               the ink of a board
+    js/strings.js           where a string meets a card, and its flow number
+    js/model.js             the saved document, checked on load
+    js/library.js           the ladder and the higher-level moves
+    js/boards.js            the board tree and its helpers
+    test/library.test.js    small checks for the ladder and the moves
     js/core/storage.js      the `syncraft-db` IndexedDB copy
     check-vendor.mjs        fails when the vendor prefix change is missing
+
+Run `npm test` in this folder for the small checks on the ladder and the three
+move helpers.
     js/vendor/craft-editor.js  the shared Craft rich-text editor (MIT)
 
 Notes and pages are stored in `localStorage` under `syncraft.v1`. Link rules and
@@ -309,6 +357,34 @@ card and stops at the line. So a string can start at one section of a document
 and end at a card edge, a list item or a section of another document.
 Double-click a line to change its text. Right-click the card to add a line.
 
+**Attach a document** with **Insert → Attach a document…** or **File → Attach a
+document…**. The app reads Markdown, text, CSV, JSON, HTML and Word (`.docx`)
+files. Each line becomes a line on one document card, and a Markdown heading
+becomes a heading line. The card sits in the middle of the board.
+
+Markdown marks show as marks: **bold** is bold, *italic* is italic, `code` is
+code, ~~strike~~ is struck through, and [a link](https://example.com) opens. A
+mark can sit inside another mark, so **bold *and italic*** works. A heading and
+a nested bullet keep their depth, so the card shows the branches with a short guide line. Hover a heading or a bullet and use the ‹ and › arrows to move it
+one branch left or right. While you edit a line, Tab moves it one branch right and
+Shift+Tab moves it left.
+
+A heading with lines under it has a small ▾ on its left. Click it to close the
+branch, and click again to open it. A closed branch stays closed after a reload. A quote, a check, a table and a code fence become
+their own kind of line. A Word file keeps its headings, its lists, its bold and
+italic runs and its tables. An indented Word paragraph becomes a branch level,
+the same as an indented Markdown line. A long document scrolls inside its paper,
+so the card keeps its size.
+
+The star at the right of a line highlights it. Highlight the sections you want,
+then press **Wheel**. Each highlighted line becomes a card of its own, placed in
+a ring around the document and tied to it with a string. The string starts at
+the highlighted line, not at the edge of the card, so you can see which line it
+holds. The document stays in the middle. When you drag the document, its ring
+cards move with it. Press **Wheel** again after new highlights, and the ring is
+rebuilt in place. A wheel holds up to 12 cards. **Pin** on one line makes its
+card at once, also tied to that line.
+
 A check line is a true/false value. Click its box to flip it, and the card keeps
 the value after a reload. Under the check lines the card shows the count and the
 AND of them: `Checks: 3 of 4 true · AND false`. AND is true only when every
@@ -331,6 +407,31 @@ a proposed parent. Move a card or change a title and the proposal changes; your
 pins stay. The **Tree** view shows the result with the reason on each row, and
 the proposal is dropped when it would make a loop.
 
+The bar at the foot of the window is the **ladder**. It reads from small to
+big, and each step shows its number: **1 Loose**, **2 Groups**, **3 Boards**,
+**4 Folders**, **5 Binders**, **6 Shelves**. **Workbench** sits before the
+ladder and holds the whole library. **Resting** sits after it and is a filter,
+not a size. The header of each step names its rung, such as “Rung 4 of 6 · 3
+folders”, so the size of the work is clear.
+
+The higher steps organize the same way as a board. **⋯** on a folder, a binder
+or a shelf opens its menu. A folder moves to another binder. A binder moves to
+another shelf, or off every shelf. A shelf moves up or down the list. Rename
+works at every step. Each change can be undone.
+
+A drag also organizes the higher steps. Drag a folder card onto a binder card
+to move the folder in one step. Drag a binder card onto a shelf card to put the
+binder on that shelf. In the Bookshelf view, drag a binder onto another shelf
+row. A shelf is a target, not a source.
+
+A shelf takes a colour and a short note. **⋯ → Colour** picks one of the 16
+colours, and **⋯ → Note…** writes one line. The shelf card and its bookshelf
+row show both, so a shelf reads at a glance.
+
+**Bookshelf** in the Shelves step draws the wall: one row for each shelf, in
+shelf order, with its binders on the row. A binder with no shelf sits on the
+last row. Click a binder to open it. **⋯** on a row opens the shelf menu.
+
 **Boards** at the foot of the window is the holder for every board. It shows
 the Inbox first, then each board with its book and folder. A board with
 sub-boards has a small ▸ box; click it to close or open that branch, so a
@@ -342,18 +443,29 @@ when the branch is closed. The Board view nests each sub-board inside the card
 of its parent board, with the same ▸ box. When you delete a board, its
 sub-boards move up one level and stay.
 
-The **⋯** menu on a board card moves it: pick a board under **Move under…**, or
-pick **Make top board** to lift it out. Drag one board card onto another card
-to nest it in one step. A board cannot go under itself or under its own
-sub-boards, so the tree never makes a loop. A closed branch hides every board
-under it, and the board count does not change.
+The **⋯** menu holds every board action: **New sub-board**, **Rename…**,
+**Move under…**, **Make top board** and **Delete board…**. The menu is on the
+board card, on the List row and on the Sheet row. Drag one board card onto
+another card to nest it in one step. A board cannot go under itself or under
+its own sub-boards, so the tree never makes a loop. A closed branch hides every
+board under it, and the board count does not change.
+
+**Select** in the Boards header turns on a pick box on every board. Pick two or
+more boards, then **Move under…** or **Delete** acts on them together. One
+picked board that sits under another picked board goes with its parent, so the
+app asks once.
 
 The fold box, **+ sub** and **⋯** are buttons, so a keyboard can reach them
 with Tab and press Enter or Space. A card opens the same way. The sub-board
-count shows in List, Board, Explorer, Sheet, Pie and the Workbench tree. When
-you delete a board that has sub-boards, the app asks: move them up one level,
-or delete the whole branch. The Workbench tree nests a sub-board under its
-parent board, the same as the holder.
+count shows in List, Board, Explorer, Sheet, Pie and the Workbench tree. The
+Sheet **Parent** column shows the parent board of a board. When you delete a
+board that has sub-boards, the app asks: move them up one level, or delete the
+whole branch. **Undo** brings the board back with its sub-boards. The Workbench
+tree nests a sub-board under its parent board, the same as the holder, and the
+app saves each fold there too.
+
+The board tree lives in `js/boards.js`. The List, Board, Sheet and Workbench
+views read that one tree, so their rows always agree.
 
 The **Workbench** section shows the whole work as a tree: every binder, book,
 section, board and card, in the order it sits. The header counts them. Click a
@@ -372,10 +484,38 @@ with no number counts as 1. Up to 12 items. The drawing is made in the page, so
 it stays sharp at any zoom, and a chart has no card number. Anything the shapes
 do not cover can still come in as a picture card.
 
-The board takes loose items too. **Insert → Add a loose note** puts a small text
-item on the board. **Add a loose box** and **Add a loose circle** put a bare
-shape there. A loose item is not a card: it has no body, no stage and no card
-number. Drag it where you want it, and give it a string like any other box.
+The object bar sits above the pen bar and the zoom. Each bubble shows a small
+picture of one thing you can add: scrap paper, loose note, box, circle, small
+card, card, large card and group. Copy and Paste sit at the end. Hover a bubble
+to see its name and the size it starts at, such as `Loose box · 190 × 110`.
+Click a bubble to add it to the middle of the board, or drag it to the
+place you want. A card opens its editor. Copy and Paste work on the selected
+boxes.
+
+The board takes loose items too. **Insert → Add scrap paper** puts the smallest
+item there: one short thought, three or four words, on one line. A scrap has a
+torn edge and a dark rim, and it takes the box colour, so you can pick any
+colour for it. Use a few scraps to hold a sentence before it becomes a loose
+note. Select two or more scraps and press **Wrap**: they become one card with a
+list, and each scrap is one item. Drop another scrap on that card and it joins
+the list.
+
+**Combine** works on any boxes. Select two or more, then click the Combine
+bubble in the object bar, or use **Edit → Combine selected boxes**. One large
+note holds the text of every box: each box gives a heading and its text, and a
+list gives its title and its items. The note grows so all the text shows.
+
+A list holds up to 60 rows, a document up to 40 lines and a note up to 20,000
+characters. When a box is full, the app says so and keeps your work. It never
+cuts a row away on save.
+
+A note combined with a list stays a list. Each list keeps its title as a heading
+above its items, and the note text follows below. The card keeps the same rules
+as any list: it has a pin, and you can drop more scraps on it to add items. **Add a loose note**
+puts a small text item on the board. **Add a loose box** and **Add a loose
+circle** put a bare shape there. A loose item is not a card: it has no body, no
+stage and no card number. Drag it where you want it, and give it a string like any other box.
+Every box has a flow pin, loose items too, so a string can start on a scrap.
 Hover it and click **Text** to change the words. Click **Card** when the item
 has enough context; it becomes a card with that text as its title, and the
 editor opens so you can add the body. A loose item with no string takes no part

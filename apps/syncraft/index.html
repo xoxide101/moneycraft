@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=56" />
+    <link rel="stylesheet" href="./app.css?v=98" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -33,6 +33,10 @@
         <button id="add-note" class="btn primary" title="Add an idea (N)">+ Idea</button>
         <button id="search-btn" class="btn icon" aria-label="Search all work" title="Search all work (Ctrl+K)">⌕</button>
         <button id="fit" class="btn" title="Fit the board on screen">Fit</button>
+        <a id="build-link" class="btn build-link" href="../../downloads/" title="Download this version as a zip"
+          ><span id="build-name">v1</span><span id="build-rev" class="build-rev"></span>
+          <span aria-hidden="true">⤓</span></a
+        >
         <button id="menu-btn" class="btn icon" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" title="More actions">⋯</button>
       </div>
     </header>
@@ -99,6 +103,7 @@
         <svg id="flow-layer" class="flow-layer" aria-hidden="true"></svg>
         <div id="canvas"></div>
         <svg id="flow-inside" class="flow-layer flow-inside" aria-hidden="true"></svg>
+        <svg id="pin-layer" class="flow-layer pin-layer" aria-hidden="true"></svg>
         <svg id="ink-layer" class="ink-layer" aria-hidden="true"></svg>
         <div id="marquee" class="marquee" hidden></div>
         <section id="section-view" class="section-view" role="region" aria-label="Section" hidden></section>
@@ -112,14 +117,45 @@
           </div>
         </div>
 
-        <div id="size-panel" class="size-panel" hidden>
-          <span>Size</span>
-          <label>W <input id="size-w" type="number" min="130" max="900" step="10" /></label>
-          <label>H <input id="size-h" type="number" min="70" max="700" step="10" /></label>
-          <button id="size-apply" class="btn" type="button">Set</button>
+        <div id="tool-dock" class="tool-dock" role="toolbar" aria-label="Board tools">
+        <div id="object-bar" class="object-bar" role="group" aria-label="Objects to add">
+          <button class="ob" type="button" data-object="scrap" aria-label="Scrap paper">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polygon points="3,7 6,4 9,6 12,4 15,6 18,4 21,7 21,17 18,20 15,18 12,20 9,18 6,20 3,17" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="note" aria-label="Loose note">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="7" width="16" height="10" rx="1.5" /><path d="M7 11h7" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="box" aria-label="Loose box">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.5" y="5.5" width="15" height="13" rx="1" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="circle" aria-label="Loose circle">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7.5" /></svg>
+          </button>
+          <span class="ob-sep" aria-hidden="true"></span>
+          <button class="ob small-icon" type="button" data-object="small" aria-label="Small card">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="9" rx="1" /><path d="M9 10h4M9 13h5" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="card" aria-label="Card">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="5.5" width="14" height="13" rx="1" /><path d="M7.5 9h5M7.5 12h7M7.5 15h4" /></svg>
+          </button>
+          <button class="ob large-icon" type="button" data-object="large" aria-label="Large card">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3.5" y="4.5" width="17" height="15" rx="1" /><path d="M6 8h6M6 11h9M6 14h10M6 17h6" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="group" aria-label="Group">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="3.5" width="10" height="6" rx="1" /><rect x="4.5" y="9.5" width="15" height="6" rx="1" /><rect x="2.5" y="15.5" width="19" height="5" rx="1" /></svg>
+          </button>
+          <span class="ob-sep" aria-hidden="true"></span>
+          <button class="ob" type="button" data-object="combine" aria-label="Combine selected boxes">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="9" height="11" rx="1" /><rect x="12" y="9" width="9" height="11" rx="1" /><path d="M16.5 3.5v5M14 6h5" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="copy" aria-label="Copy">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="10" height="10" rx="1.5" /><path d="M6 15V6.5A1.5 1.5 0 0 1 7.5 5H15" /></svg>
+          </button>
+          <button class="ob" type="button" data-object="paste" aria-label="Paste">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5.5" y="5" width="13" height="15" rx="1.5" /><rect x="9.5" y="3" width="5" height="4" rx="1" /><path d="M8.5 11h7M8.5 15h5" /></svg>
+          </button>
         </div>
-
-        <div id="ink-bar" class="ink-bar" role="group" aria-label="Board tools">
+          <span class="ink-sep" aria-hidden="true"></span>
           <button id="ink-toggle" class="zb" type="button" title="Pen: draw on this board" aria-pressed="false">✎</button>
           <select id="ink-color" title="Ink colour" aria-label="Ink colour">
             <option value="#1f2228">Ink black</option>
@@ -133,7 +169,33 @@
           <button id="flow-toggle" class="zb" type="button" title="Flow: drag a pin to a card above. Click a string to style or cut it." aria-pressed="false">⛓</button>
           <button id="flow-unlink" class="zb" type="button" title="Cut the selected string, or the strings on the selected card">✂</button>
           <span class="ink-sep" aria-hidden="true"></span>
+          <span class="layer-label">Strings</span>
+          <select id="string-depth" title="Where strings sit: behind the cards, see-through, or in front of them" aria-label="Where strings sit">
+            <option value="behind">Behind</option>
+            <option value="see">See-through</option>
+            <option value="front">In front</option>
+          </select>
+          <button id="pin-toggle" class="zb on" type="button" title="Pins: show or hide the pins at the string ends" aria-pressed="true">📌</button>
+          <span class="ink-sep" aria-hidden="true"></span>
           <button id="todo-toggle" class="zb" type="button" title="To-do: list the open tasks on this board" aria-pressed="false">☑</button>
+          <span class="ink-sep" aria-hidden="true"></span>
+          <div class="zoom" role="group" aria-label="Zoom">
+            <button id="zoom-fit" class="zb wide" title="Fit or center the board" aria-haspopup="menu" aria-expanded="false">Fit</button>
+            <button id="zoom-out" class="zb" title="Zoom out">−</button>
+            <span id="zoom-label">100%</span>
+            <button id="zoom-in" class="zb" title="Zoom in">+</button>
+          </div>
+          <span class="ink-sep" aria-hidden="true"></span>
+          <button id="dock-toggle" class="zb" type="button" title="Put the tools at the top of the board" aria-pressed="false">⇅</button>
+        </div>
+
+        <!-- The panels share one column, so they never cover each other. -->
+        <div class="panel-stack">
+        <div id="size-panel" class="size-panel" hidden>
+          <span>Size</span>
+          <label>W <input id="size-w" type="number" min="130" max="900" step="10" /></label>
+          <label>H <input id="size-h" type="number" min="70" max="700" step="10" /></label>
+          <button id="size-apply" class="btn" type="button">Set</button>
         </div>
 
         <div id="link-panel" class="link-panel" hidden>
@@ -145,6 +207,7 @@
             <label>Colour <select id="link-color"></select></label>
             <label>Thickness <select id="link-weight"></select></label>
             <label>Pin <select id="link-pin"></select></label>
+            <label>Pin colour <select id="link-pin-color"></select></label>
             <label>Direction <select id="link-dir">
               <option value="one">One way →</option>
               <option value="two">Two way ↔</option>
@@ -161,12 +224,6 @@
           </div>
           <div id="todo-list" class="todo-list"></div>
         </div>
-
-        <div class="zoom" role="group" aria-label="Zoom">
-          <button id="zoom-fit" class="zb wide" title="Fit or center the board" aria-haspopup="menu" aria-expanded="false">Fit</button>
-          <button id="zoom-out" class="zb" title="Zoom out">−</button>
-          <span id="zoom-label">100%</span>
-          <button id="zoom-in" class="zb" title="Zoom in">+</button>
         </div>
       </main>
     </div>
@@ -182,6 +239,7 @@
       <button data-menu="capture-file" role="menuitem">Add a file…</button>
       <hr />
       <button data-menu="chart" role="menuitem">Add a chart</button>
+      <button data-menu="loose-scrap" role="menuitem">Add scrap paper</button>
       <button data-menu="loose-text" role="menuitem">Add a loose note</button>
       <button data-menu="loose-box" role="menuitem">Add a loose box</button>
       <button data-menu="loose-circle" role="menuitem">Add a loose circle</button>
@@ -203,6 +261,7 @@
 
     <input id="file-input" type="file" accept="application/json,.json" hidden />
     <input id="doc-file-input" type="file" hidden />
+    <input id="attach-document-input" type="file" accept=".md,.markdown,.txt,.text,.csv,.tsv,.json,.html,.htm,.xml,.log,.yml,.yaml,.docx" hidden />
     <input id="onenote-input" type="file" accept=".html,.htm,text/html" multiple hidden />
     <input id="capture-file-input" type="file" hidden />
 
@@ -451,7 +510,14 @@
           <div>
             <h3>The library</h3>
             <p>Shelves hold binders. A binder holds folders. A folder holds pages. The words are temporary.</p>
-            <p>The 11 forms run across the top. Each opens a list for that form. The bottom bar groups the work: shelves, binders, folders, boards, groups, loose ideas and rest.</p>
+            <p>The object bar sits above the pen and zoom tools. Each bubble shows a small picture of the object it adds: scrap paper, loose note, box, circle, small card, card, large card and group. Copy and Paste sit at the end. Click one to add it to the middle of the board, or drag it to the place you want. A card opens its editor.</p>
+            <p>Select two or more scraps and press <b>Wrap</b>. They become one card with a list. Drop another scrap on that card and it joins the list.</p>
+            <p><b>Combine</b> works on any boxes. Select two or more, then click the Combine bubble in the object bar, or use <b>Edit</b> → <b>Combine selected boxes</b>. One large note holds the text of every box. A list gives its title and items. The note grows so all the text shows. A note combined with a list stays a list: each list keeps its title as a heading above its items, the note text follows below, and a scrap dropped on it joins the list.</p>
+            <p>A list holds up to 60 rows, a document up to 40 lines and a note up to 20,000 characters. When a box is full, the app says so and keeps your work.</p>
+            <p><b>Insert → Attach a document</b> reads Markdown, text, CSV, JSON, HTML and Word files. Each line becomes a line of one document card. Markdown headings and nested bullets keep their depth, so the card shows the branches. Bold, italic, code, strike and links show as marks; a quote, check, table and code fence become their own lines. A Word heading becomes a heading and a Word list becomes a bullet row. A long document scrolls in its paper. Press the star on a line to highlight it, then press <b>Wheel</b>. Each highlighted line becomes its own card in a ring around the document, tied by a string. The document stays in the middle, and its ring cards move with it.</p>
+            <p>The <b>Strings</b> bar above the pen sets where strings sit: <b>Behind</b> the cards (the default), <b>See-through</b> over them, or <b>In front</b> of them. The pin button shows or hides the pins at the string ends. Both choices stay saved with the board.</p>
+            <p>The pen, the ink colour, flow, cut, the strings, the pins and the to-do list sit in one tool bar. The <b>⇅</b> button moves it to the top of the board, and back to the bottom. The bar hides in the List, Explorer, Sheet, Tree, Pie and Calendar views.</p>
+          <p>The 11 forms run across the top. Each opens a list for that form. The bottom bar groups the work: shelves, binders, folders, boards, groups, loose ideas and rest.</p>
             <p>The <b>Workbench</b> tab at the far left of the bottom bar shows all 11 forms in one view. Open a form from there.</p>
             <p>The menu bar has <b>Home</b>, <b>File</b>, <b>Edit</b>, <b>View</b>, <b>Insert</b>, <b>Format</b> and <b>Help</b>. File and View hold the usual commands.</p>
             <p>Press <b>Ctrl/Cmd+K</b>, or click the magnifier, to search all work. Results group by section and group.</p>
@@ -492,6 +558,6 @@
     <script src="./js/vendor/craft-colors.js"></script>
     <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=38"></script>
+    <script type="module" src="./js/app.js?v=96"></script>
   </body>
 </html>

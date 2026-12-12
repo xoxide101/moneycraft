@@ -1,0 +1,321 @@
+// Tests for the saved document: a list keeps its heading rows, and a combined
+// list reads the same after a save and a load.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanList, cleanDoc, cleanNotes, cleanLinks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from '../js/model.js';
+
+test('a list keeps the heading flag of every row', () => {
+  const list = cleanList({
+    title: 'Combined list',
+    items: [
+      { id: 'a', text: 'Card 3', heading: true },
+      { id: 'b', text: 'one' },
+    ],
+  });
+  assert.deepEqual(list.items, [
+    { id: 'a', text: 'Card 3', heading: true },
+    { id: 'b', text: 'one' },
+  ]);
+});
+
+test('a combined list reads the same after a round trip', () => {
+  const raw = {
+    binders: [],
+    notebooks: [
+      {
+        id: 'n1',
+        name: 'Book',
+        sections: [
+          {
+            id: 's1',
+            name: 'Part',
+            pages: [
+              {
+                id: 'p1',
+                name: 'Board',
+                notes: [
+                  {
+                    id: 'c1',
+                    class: 'note',
+                    title: 'Combined list',
+                    kind: 'list',
+                    text: '',
+                    list: {
+                      title: 'Combined list',
+                      items: [
+                        { id: 'a', text: 'Card 3', heading: true },
+                        { id: 'b', text: 'one' },
+                        { id: 'c', text: 'two' },
+                      ],
+                    },
+                    x: 0,
+                    y: 0,
+                    w: 300,
+                    h: 260,
+                  },
+                ],
+                links: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    inbox: { notes: [] },
+  };
+  const once = normalize(raw);
+  const note = once.notebooks[0].sections[0].pages[0].notes[0];
+  assert.equal(note.kind, 'list');
+  assert.deepEqual(note.list.items.map((item) => [item.text, item.heading ? 'head' : 'row']), [
+    ['Card 3', 'head'],
+    ['one', 'row'],
+    ['two', 'row'],
+  ]);
+  const twice = normalize(JSON.parse(JSON.stringify(once)));
+  assert.deepEqual(twice.notebooks[0].sections[0].pages[0].notes[0].list, note.list);
+});
+
+test('the caps hold in one place for the app and the load', () => {
+  assert.equal(LIST_ITEMS_MAX, 60);
+  assert.equal(DOC_SECTIONS_MAX, 40);
+  assert.equal(NOTE_TEXT_MAX, 20000);
+  const items = Array.from({ length: 70 }, (_, i) => ({ id: 'i' + i, text: 'row ' + i }));
+  assert.equal(cleanList({ items }).items.length, LIST_ITEMS_MAX);
+  const sections = Array.from({ length: 45 }, (_, i) => ({ id: 's' + i, kind: 'p', text: 'line ' + i }));
+  assert.equal(cleanDoc({ sections }).sections.length, DOC_SECTIONS_MAX);
+  const notes = cleanNotes([{ id: 'n', text: 'a'.repeat(NOTE_TEXT_MAX + 500) }]);
+  assert.equal(notes[0].text.length, NOTE_TEXT_MAX);
+});
+
+test('an attached document becomes lines, and a highlight shows on the card', () => {
+  const lines = sectionsFromText('# Jobs\nA short line.\n- one task\n1) first step\n\n');
+  assert.deepEqual(lines.map((sec) => sec.kind), ['h1', 'p', 'bullet', 'num']);
+  assert.equal(lines[1].text, 'A short line.');
+  assert.equal(lines[2].text, 'one task');
+  const doc = cleanDoc({ sections: lines.map((sec) => ({ ...sec, hl: sec.kind === 'p' })) });
+  assert.equal(doc.sections.filter((sec) => sec.hl).length, 1);
+  assert.equal(doc.sections[0].hl, undefined);
+});
+
+test('an md file keeps its branches, marks, quote, table and code', () => {
+  const text = [
+    '# Plan',
+    '## One',
+    '- **Bold** and *soft* text',
+    '  - [x] Done',
+    '> A quote',
+    '| A | B |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '```',
+    'code();',
+    '```',
+  ].join('\n');
+  const lines = sectionsFromText(text);
+  assert.deepEqual(lines.map((sec) => sec.kind), ['h1', 'h2', 'bullet', 'check', 'quote', 'table', 'code']);
+  assert.equal(lines[0].depth, undefined);
+  assert.equal(lines[1].depth, 1);
+  assert.equal(lines[2].depth, 2);
+  assert.equal(lines[3].depth, 3);
+  assert.equal(lines[3].checked, true);
+  assert.equal(lines[4].text, 'A quote');
+  assert.equal(lines[5].text, 'A|B;1|2');
+  assert.equal(lines[6].text, 'code();');
+  const doc = cleanDoc({ sections: lines });
+  assert.equal(doc.sections[1].depth, 1);
+  assert.equal(doc.sections[0].depth, undefined);
+});
+
+test('inline marks split into their parts', () => {
+  const parts = inlineParts('A **bold** and *soft* with `code`, ~~gone~~, {red}hot{/} and [link](https://a.b).');
+  assert.deepEqual(
+    parts.filter((part) => part.type !== 'text').map((part) => part.type),
+    ['bold', 'italic', 'code', 'strike', 'color', 'link'],
+  );
+  assert.equal(parts.find((part) => part.type === 'bold').text, 'bold');
+  assert.equal(parts.find((part) => part.type === 'italic').text, 'soft');
+  assert.equal(parts.find((part) => part.type === 'code').text, 'code');
+  assert.equal(parts.find((part) => part.type === 'strike').text, 'gone');
+  assert.equal(parts.find((part) => part.type === 'color').color, 'red');
+  assert.equal(parts.find((part) => part.type === 'link').href, 'https://a.b');
+  assert.equal(parts.map((part) => part.text).join(''), 'A bold and soft with code, gone, hot and link.');
+  assert.equal(parts[0].type, 'text');
+});
+
+test('a mark can hold another mark', () => {
+  const parts = inlineParts('**bold *and italic***');
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].type, 'bold');
+  assert.equal(parts[0].text, 'bold and italic');
+  assert.deepEqual(parts[0].parts.map((part) => part.type), ['text', 'italic']);
+  assert.equal(parts[0].parts[1].text, 'and italic');
+});
+
+test('a colour can hold bold, and bold can hold a link', () => {
+  const color = inlineParts('{red}hot **now**{/}')[0];
+  assert.equal(color.type, 'color');
+  assert.equal(color.color, 'red');
+  assert.equal(color.parts[1].type, 'bold');
+  assert.equal(color.parts[1].text, 'now');
+  const link = inlineParts('**[notes](https://a.b)**')[0];
+  assert.equal(link.type, 'bold');
+  assert.equal(link.parts[0].type, 'link');
+  assert.equal(link.parts[0].href, 'https://a.b');
+});
+
+test('a nested title drops every mark', () => {
+  assert.equal(plainMarks('**a *b***'), 'a b');
+  assert.equal(plainMarks('{red}hot **now**{/}'), 'hot now');
+});
+
+test('a word with underscores or a sum stays plain text', () => {
+  const parts = inlineParts('snake_case_name and 2 * 3');
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].text, 'snake_case_name and 2 * 3');
+});
+
+test('a title drops its marks', () => {
+  assert.equal(plainMarks('**Bold** and [link](https://a.b).'), 'Bold and link.');
+  assert.equal(truncateTitle('*soft* thing'), 'soft thing');
+  assert.equal(truncateTitle('`code` and ~~old~~'), 'code and old');
+});
+
+test('a branch keeps its depth after an edit', () => {
+  const lines = sectionsFromText('# Plan\n## One\n  - child\n  - [ ] check');
+  assert.equal(lines[1].depth, 1);
+  assert.equal(lines[2].depth, 3);
+  assert.equal(lines[3].depth, 3);
+  const edited = lines.map((sec) => ({ ...sec, text: sec.text + ' now' }));
+  const doc = cleanDoc({ sections: edited });
+  assert.equal(doc.sections[0].depth, undefined);
+  assert.equal(doc.sections[1].depth, 1);
+  assert.equal(doc.sections[2].depth, 3);
+  assert.equal(doc.sections[3].depth, 3);
+  assert.equal(doc.sections[2].text, 'child now');
+});
+
+test('a code line keeps its indent, and a closed heading drops its hashes', () => {
+  const lines = sectionsFromText('## Plan ##\n```\n  two spaces\n\tone tab\n```');
+  assert.equal(lines[0].kind, 'h2');
+  assert.equal(lines[0].text, 'Plan');
+  assert.equal(lines[1].text, '  two spaces');
+  assert.equal(lines[2].text, '  one tab');
+});
+
+test('a Word file gives its headings, bold, indent and table', () => {
+  const xml = '<w:document><w:body>' +
+    '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Plan</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r><w:r><w:t> and plain</w:t></w:r></w:p>' +
+    '<w:p><w:pPr><w:ind w:left="1440"/></w:pPr><w:r><w:t>Deep</w:t></w:r></w:p>' +
+    '<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/></w:numPr></w:pPr><w:r><w:t>Item</w:t></w:r></w:p>' +
+    '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr>' +
+    '<w:tr><w:tc><w:p><w:r><w:t>1</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+    '</w:body></w:document>';
+  const text = wordText(xml);
+  const lines = sectionsFromText(text);
+  assert.deepEqual(lines.map((sec) => sec.kind), ['h1', 'p', 'p', 'bullet', 'table']);
+  assert.equal(lines[1].text, '**Bold** and plain');
+  assert.equal(lines[2].text, 'Deep');
+  assert.equal(lines[2].depth, 3);
+  assert.equal(lines[3].depth, 2);
+  assert.equal(lines[4].text, 'A|B;1|2');
+});
+
+test('a closed branch is saved, and the lines under it keep their depth', () => {
+  const lines = sectionsFromText('# Plan\n## One\n- child');
+  lines[0].collapsed = true;
+  const doc = cleanDoc({ sections: lines });
+  assert.equal(doc.sections[0].collapsed, true);
+  assert.equal(doc.sections[1].depth, 1);
+  assert.equal(doc.sections[2].depth, 2);
+  const open = cleanDoc({ sections: [{ id: 's', kind: 'h1', text: 'Plan' }] });
+  assert.equal(open.sections[0].collapsed, undefined);
+});
+
+test('a long document stops at the line cap', () => {
+  const text = Array.from({ length: 60 }, (_, i) => 'line ' + i).join('\n');
+  assert.equal(sectionsFromText(text).length, DOC_SECTIONS_MAX);
+});
+
+test('a string and its reverse become one two-way string', () => {
+  const notes = [
+    { id: 'a', x: 0, y: 0, w: 100, h: 100 },
+    { id: 'b', x: 200, y: 0, w: 100, h: 100 },
+  ];
+  const links = cleanLinks(
+    [
+      { id: 'l1', from: 'a', to: 'b', pin: 'round', pinColor: '#f7f4ea' },
+      { id: 'l2', from: 'b', to: 'a' },
+    ],
+    notes,
+  );
+  assert.equal(links.length, 1);
+  assert.equal(links[0].two, true);
+  assert.equal(links[0].no, 1);
+  assert.equal(links[0].pin, 'push');
+});
+
+test('a loop of one-way strings loses the string that closes it', () => {
+  const notes = ['a', 'b', 'c'].map((id, i) => ({ id, x: i * 200, y: 0, w: 100, h: 100 }));
+  const links = cleanLinks(
+    [
+      { from: 'a', to: 'b' },
+      { from: 'b', to: 'c' },
+      { from: 'c', to: 'a' },
+    ],
+    notes,
+  );
+  assert.equal(links.length, 2);
+  assert.deepEqual(links.map((link) => link.no), [1, 2]);
+});
+
+test('a tree keeps many strings, and drops only the one that closes a loop', () => {
+  const notes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, x: i * 200, y: 0, w: 100, h: 100 }));
+  const links = cleanLinks(
+    [
+      { from: 'a', to: 'b' },
+      { from: 'a', to: 'c' },
+      { from: 'b', to: 'c' },
+      { from: 'c', to: 'd' },
+      { from: 'd', to: 'b' },
+    ],
+    notes,
+  );
+  assert.equal(links.length, 4);
+  assert.equal(links.filter((link) => link.from === 'a').length, 2);
+  assert.equal(links.some((link) => link.from === 'd' && link.to === 'b'), false);
+});
+
+test('a folded long list stays folded after a reload', () => {
+  const list = cleanList({
+    title: 'Long list',
+    folded: true,
+    items: [{ id: 'a', text: 'one' }],
+  });
+  assert.equal(list.folded, true);
+  const open = cleanList({ title: 'Short', items: [{ id: 'b', text: 'two' }] });
+  assert.equal(open.folded, undefined);
+});
+
+test('a pin never stands alone: a string needs two sides', () => {
+  const notes = ['a', 'b'].map((id, i) => ({ id, x: i * 200, y: 0, w: 100, h: 100 }));
+  const links = cleanLinks(
+    [
+      { pin: 'push', from: '', to: '' },
+      { pin: 'push', from: 'a', to: '' },
+      { pin: 'large', from: '', to: 'b' },
+      { from: 'a', to: 'b', pin: 'little' },
+    ],
+    notes,
+  );
+  assert.equal(links.length, 1);
+  assert.equal(links[0].from, 'a');
+  assert.equal(links[0].to, 'b');
+  assert.equal(links[0].pin, 'little');
+});
+
+test('a string with an end off the board is dropped', () => {
+  const notes = [{ id: 'a', x: 0, y: 0, w: 100, h: 100 }];
+  const links = cleanLinks([{ from: 'a', to: 'gone' }, { from: 'a', to: 'a' }], notes);
+  assert.deepEqual(links, []);
+});

@@ -135,6 +135,9 @@ button, input, select { font-family: var(--ui); }
 .btn.primary:hover { background: #ffdd8a; }
 .btn.icon { width: 34px; padding: 0; font-size: 17px; }
 .btn.danger { color: #ffb4b2; }
+.btn.build-link { gap: 3px; padding: 0 9px; font-size: 11.5px; color: var(--dim); }
+.btn.build-link:hover { color: var(--ink); }
+.build-rev { color: var(--dim); }
 
 .colors {
   display: grid;
@@ -633,6 +636,22 @@ button, input, select { font-family: var(--ui); }
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: #7f838c;
+}
+
+/* The ladder reads small to big, so each rung shows its number. */
+.cat-rung {
+  display: inline-block;
+  padding: 0 4px;
+  font: 700 9px var(--ui);
+  line-height: 14px;
+  color: #7d7668;
+  background: #f4efe2;
+  border-radius: 3px;
+}
+
+.cat[aria-pressed="true"] .cat-rung {
+  color: #fffdf7;
+  background: rgba(0, 0, 0, 0.26);
 }
 
 .cat {
@@ -1779,6 +1798,35 @@ body.sectioning .stage .zoom { display: none; }
 
 /* --------------------------------------------------------------------- zoom */
 
+/* The size, string and to-do panels share one column above the tool bar.
+   They stack, so no panel covers another. */
+.panel-stack {
+  position: absolute;
+  left: 14px;
+  bottom: 104px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(310px, calc(100% - 28px));
+  max-height: calc(100% - 120px);
+  overflow: auto;
+  /* --dock-h is set by the app, so the panels stay above the bar. */
+  bottom: calc(var(--dock-h, 104px) + 20px);
+}
+
+.panel-stack > [hidden] { display: none; }
+
+.panel-stack > .size-panel,
+.panel-stack > .link-panel,
+.panel-stack > .todo-panel {
+  position: static;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+}
+
 .size-panel {
   position: absolute;
   left: 16px;
@@ -1812,6 +1860,29 @@ body.sectioning .stage .zoom { display: none; }
 
 .flow-inside {
   z-index: 55;
+}
+
+/* Where the strings sit. Behind the cards is the default: the layer comes
+   before the canvas, so the cards cover it.
+   See-through brings the strings over the cards at low opacity, so the card
+   text still reads under the line. In front brings them over the cards. */
+body.strings-see #flow-layer,
+body.strings-front #flow-layer {
+  z-index: 58;
+}
+
+body.strings-see #flow-layer {
+  opacity: 0.42;
+}
+
+/* Pins off hides the pin head at each string end. The string keeps its place. */
+body.no-pins #pin-layer {
+  display: none;
+}
+
+/* Pins stay above every card, so a pin is never hidden. */
+.pin-layer {
+  z-index: 65;
 }
 
 .flow-line {
@@ -2168,9 +2239,33 @@ body.tying .note {
   opacity: 1;
 }
 
+.list-heading {
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #4a4438;
+}
+
+.list-heading:first-child {
+  margin-top: 0;
+}
+
 .flow-knot {
   fill: #c2410c;
-  opacity: 0.85;
+  opacity: 0.95;
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 1.2;
+}
+
+.flow-needle {
+  stroke: #55524c;
+  stroke-width: 2;
+}
+
+.flow-shine {
+  fill: #fff;
+  opacity: 0.55;
 }
 
 .flow-pin {
@@ -2240,22 +2335,55 @@ body.flow .flow-pin { display: block; }
   stroke-linejoin: round;
 }
 
-.ink-bar {
+/* One bar for the board: objects, pen, ink, flow, strings, pins, to-do and
+   zoom. The ⇅ button puts it at the top of the board instead of the bottom. */
+.tool-dock {
   position: absolute;
   left: 14px;
+  right: 14px;
   bottom: 14px;
-  z-index: 10;
+  z-index: 70;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  padding: 3px;
+  padding: 4px;
   background: rgba(26, 28, 33, 0.9);
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 10px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
 }
 
-.ink-bar select {
+/* The parts keep their own ids and handlers, but they no longer float. */
+.tool-dock .object-bar,
+.tool-dock .zoom {
+  position: static;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  width: auto;
+  max-width: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+body.dock-top .tool-dock {
+  top: 10px;
+  bottom: auto;
+}
+
+/* No board bar in the list, sheet, tree or other whole-board views. */
+body.sectioning .stage #tool-dock { display: none; }
+
+/* A select keeps its full width, so a word is never cut in the bar. */
+.tool-dock select { flex: 0 0 auto; }
+
+.tool-dock select {
   height: 26px;
   padding: 0 4px;
   font: 11px var(--ui);
@@ -2265,16 +2393,24 @@ body.flow .flow-pin { display: block; }
   border-radius: 6px;
 }
 
-.ink-bar .zb.on {
+.tool-dock .zb.on {
   color: var(--accent-ink);
   background: var(--accent);
+}
+
+.layer-label {
+  padding: 0 2px 0 4px;
+  font: 600 8px var(--ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
 }
 
 .zoom {
   position: absolute;
   right: 14px;
   bottom: 14px;
-  z-index: 10;
+  z-index: 70;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -2313,6 +2449,112 @@ body.flow .flow-pin { display: block; }
 }
 
 .zb:hover { background: #343840; }
+
+/* ------------------------------------------------------------- object bar */
+
+/* The types of things you can put on a page. It sits above the pen bar and the
+zoom, with bubbles a little larger than theirs. Click or drag one to add it. */
+.object-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  z-index: 70;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: min(760px, calc(100% - 28px));
+  padding: 5px;
+  background: rgba(26, 28, 33, 0.9);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  transform: translateX(-50%);
+}
+
+.ob-hint {
+  position: fixed;
+  z-index: 60;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #1f2228;
+  color: #fff9e8;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, -100%);
+}
+
+.object-bar .ob {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: #fff9e8;
+  background: #383d47;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 50%;
+  cursor: grab;
+}
+
+.object-bar .ob:hover { background: #4a505c; }
+
+.object-bar .ob svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The card bubbles show their size, so the small one looks small. */
+.object-bar .ob.small-icon svg { width: 12px; height: 12px; }
+.object-bar .ob.large-icon svg { width: 20px; height: 20px; }
+
+.object-bar .ob:active { cursor: grabbing; }
+.object-bar .ob:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.object-bar .ob-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+}
+
+/* The bubble that follows the pointer while you drag an object out. */
+.object-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 500;
+  padding: 7px 14px;
+  color: var(--ink);
+  background: rgba(26, 28, 33, 0.92);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font: 600 11px var(--ui);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+body.sectioning .stage .object-bar { display: none; }
+
+@media (max-width: 720px) {
+  .object-bar { bottom: 54px; gap: 4px; padding: 4px; }
+  .object-bar .ob { width: 30px; height: 30px; }
+  .object-bar .ob svg { width: 15px; height: 15px; }
+  .object-bar .ob.small-icon svg { width: 11px; height: 11px; }
+  .object-bar .ob.large-icon svg { width: 18px; height: 18px; }
+}
+
 
 /* --------------------------------------------------------------- empty card */
 
@@ -2798,6 +3040,28 @@ body.flow .flow-pin { display: block; }
 
 /* ---------------------------------------------------------- classes and ideas */
 
+/* The foot of a long list: one button to fold it or open it. */
+.list-fold {
+  display: flex;
+  justify-content: center;
+  padding: 5px 8px 6px;
+  border-top: 1px solid rgba(26, 28, 33, 0.14);
+}
+
+.list-fold-btn {
+  padding: 2px 9px;
+  font: 700 9px/1.4 var(--ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5d5647;
+  background: #f6efdd;
+  border: 1px solid #e2d7bf;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.list-fold-btn:hover { color: #24201a; background: #fff6d6; }
+
 /* List cards: one line for each item. Each line has an anchor at its left and
    right end. The list title has one anchor for the whole list. */
 .list-body {
@@ -2963,7 +3227,7 @@ body.flow .list-anchor {
 .sheet-head,
 .sheet-row {
   display: grid;
-  grid-template-columns: 1.5fr 0.7fr 0.8fr 0.4fr 0.9fr 0.4fr;
+  grid-template-columns: 1.5fr 0.7fr 0.8fr 0.4fr 0.9fr 0.4fr 30px;
   gap: 10px;
   align-items: center;
 }
@@ -2992,6 +3256,7 @@ body.flow .list-anchor {
   margin-top: 5px;
   padding: 10px;
   text-align: left;
+  font: inherit;
   color: #2b2a26;
   background: #fffdf6;
   border: 1px solid #e4dbc7;
@@ -3309,6 +3574,58 @@ body.flow .list-anchor {
   overflow: hidden;
 }
 
+/* Scrap paper: the smallest loose item. One short thought on one line, with
+torn edges and a dark rim like a thought bubble. The paper takes the box
+colour, so any colour works. */
+.note.loose-scrap {
+  --torn: polygon(
+    0% 20%, 3% 4%, 9% 14%, 16% 0%, 24% 12%, 33% 3%, 41% 15%, 50% 2%, 58% 13%, 67% 4%, 75% 14%, 83% 2%, 90% 12%, 96% 5%, 100% 18%,
+    96% 32%, 100% 48%, 95% 63%, 100% 79%, 97% 94%, 91% 84%, 84% 100%, 76% 88%, 68% 99%, 59% 86%, 51% 98%, 42% 87%, 34% 99%, 25% 88%, 17% 100%, 9% 87%, 3% 95%, 0% 80%, 4% 64%, 0% 48%, 5% 32%
+  );
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.note.loose-scrap .loose-body {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 4px 14px;
+  background: color-mix(in srgb, var(--note, #ffd166) 62%, #4a4234);
+  clip-path: var(--torn);
+  filter: drop-shadow(0 2px 3px rgba(64, 51, 22, 0.18));
+  font: 400 16px var(--hand);
+  line-height: 1.2;
+  color: #2a2418;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.note.loose-scrap .loose-body::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: var(--note, #ffd166);
+  clip-path: var(--torn);
+}
+
+.note.loose-scrap .loose-word {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note.loose-scrap.sel .loose-body { background: color-mix(in srgb, var(--note, #ffd166) 48%, #4a4234); }
+
 .note.loose .loose-acts {
   position: absolute;
   top: -11px;
@@ -3445,6 +3762,107 @@ body.flow .list-anchor {
 
 .doc-add:hover { color: #24201a; }
 
+/* The foot of a document: add a line, or make the wheel. */
+.doc-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 2px 0;
+}
+
+.doc-foot .doc-add { margin: 0; }
+
+.doc-wheel {
+  padding: 2px 8px;
+  font: 600 9px var(--ui);
+  letter-spacing: 0.04em;
+  color: #3a3326;
+  background: #f6eedc;
+  border: 1px solid #e2d7bf;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.doc-wheel:hover { color: #1a1c21; background: #fff6e2; }
+
+/* A highlighted line. It becomes one card on the wheel. */
+.doc-sec.hl {
+  background: rgba(255, 214, 90, 0.42);
+  border-radius: 3px;
+}
+
+.doc-hl {
+  flex: 0 0 auto;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 1;
+  color: rgba(60, 46, 20, 0.35);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.doc-sec:hover .doc-hl,
+.doc-hl.on,
+.doc-hl:focus-visible { opacity: 1; }
+
+.doc-hl.on {
+  color: #8a6400;
+  border-color: #e2d7bf;
+  background: #fff6d6;
+}
+
+.doc-hl:hover { color: #6b4d00; }
+
+/* The twisty that closes a heading branch. */
+.doc-fold {
+  flex: 0 0 auto;
+  margin-right: 1px;
+  padding: 0 2px;
+  font: 10px/1 var(--ui);
+  color: #7d7668;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.doc-fold:hover { color: #24201a; }
+
+/* The count of lines inside a closed branch. */
+.doc-fold-count {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  font: 700 8px/1.4 var(--ui);
+  color: #7d7668;
+  background: #f4ecd8;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* The two arrows that move a line one branch left or right. */
+.doc-depth {
+  flex: 0 0 auto;
+  padding: 1px 3px;
+  font: 700 11px/1 var(--ui);
+  color: rgba(60, 46, 20, 0.5);
+  background: rgba(255, 253, 247, 0.9);
+  border: 1px solid #e2d7bf;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.doc-sec:hover .doc-depth,
+.doc-depth:focus-visible { opacity: 1; }
+
+.doc-depth:hover {
+  color: #6b4d00;
+  background: #fff6d6;
+  border-color: #e2d7bf;
+}
+
 .inline-color { font-weight: 600; }
 
 /* Calendar view: the date lines of this board on a month. */
@@ -3545,6 +3963,10 @@ body.flow .list-anchor {
 
 /* A document card: paper on the board, one block per section. */
 .doc-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
   margin: 7px 2px 5px;
   padding: 7px 0 8px;
   background: #fffdf6;
@@ -3559,12 +3981,92 @@ body.flow .list-anchor {
 
 .doc-sec {
   position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 3px;
   padding: 2px 22px;
+  padding-left: calc(22px + var(--indent, 0px));
+}
+
+.doc-sec .doc-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The kind picker floats just above the line, so it does not cover the
+   star, the pin and the two branch arrows. */
+.doc-sec .doc-kind {
+  position: absolute;
+  top: -12px;
+  right: 22px;
+  z-index: 2;
+}
+
+/* A document card writes in the paper, so it hides the note text. */
+.note > .doc-body + .note-text {
+  display: none;
+}
+
+/* A heading or a nested bullet sits under its parent. The line on the left
+   shows the branch. */
+.doc-sec[data-depth="1"],
+.doc-sec[data-depth="2"],
+.doc-sec[data-depth="3"],
+.doc-sec[data-depth="4"],
+.doc-sec[data-depth="5"] {
+  padding-left: calc(22px + var(--indent, 0px));
+}
+
+.doc-sec[data-depth="1"]::before,
+.doc-sec[data-depth="2"]::before,
+.doc-sec[data-depth="3"]::before,
+.doc-sec[data-depth="4"]::before,
+.doc-sec[data-depth="5"]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(18px + var(--indent, 0px) - 11px);
+  width: 7px;
+  border-left: 1px solid rgba(26, 28, 33, 0.14);
+  border-bottom: 1px solid rgba(26, 28, 33, 0.14);
+  border-bottom-left-radius: 3px;
 }
 
 .doc-sec .doc-text {
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.doc-text strong { font-weight: 700; }
+
+.doc-text em { font-style: italic; }
+
+.doc-text del { color: #8a7f6c; }
+
+.doc-text .inline-code,
+.doc-text code {
+  padding: 0 3px;
+  font: 11px ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  background: rgba(26, 28, 33, 0.07);
+  border-radius: 3px;
+}
+
+.doc-text code.doc-code {
+  display: block;
+  margin: 2px 0;
+  padding: 3px 6px;
+  white-space: pre-wrap;
+  background: rgba(26, 28, 33, 0.06);
+  border-left: 2px solid rgba(26, 28, 33, 0.2);
+  border-radius: 0 3px 3px 0;
+}
+
+.doc-text.doc-quote-text {
+  padding-left: 9px;
+  color: #514a3f;
+  font-style: italic;
+  border-left: 3px solid #d8c9a6;
 }
 
 .doc-sec .doc-text.editing {
@@ -3585,6 +4087,21 @@ body.flow .list-anchor {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: #514a3f;
+}
+
+.doc-sec.doc-h2[data-depth="2"] .doc-text {
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.doc-sec.doc-h2[data-depth="3"] .doc-text,
+.doc-sec.doc-h2[data-depth="4"] .doc-text,
+.doc-sec.doc-h2[data-depth="5"] .doc-text {
+  font-size: 11.5px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #6b6253;
 }
 
 .doc-sec.doc-p .doc-text {
@@ -3719,6 +4236,93 @@ body.flow .list-anchor {
   color: rgba(40, 32, 16, 0.6);
 }
 
+/* A group shows one small card for each card inside it, up to five. Hover or
+   focus the stack to read the titles. The group lifts above other cards, but
+   it stays under the pins. */
+.note.index .index-count-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 14px;
+}
+
+.note.index .index-count-row .index-count { margin: 0; }
+
+.note.index:has(.index-stack:hover),
+.note.index:has(.index-stack:focus-visible) { z-index: 62; }
+
+.index-stack {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 2px 0;
+  outline: none;
+  cursor: default;
+}
+
+.index-stack:focus-visible { outline: 1px dashed rgba(40, 32, 16, 0.5); outline-offset: 2px; }
+
+.index-mini {
+  width: 13px;
+  height: 18px;
+  border-radius: 2px;
+  background: var(--mini, #ffd166);
+  border: 1px solid rgba(60, 46, 20, 0.28);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55) inset, 0 1px 2px rgba(64, 51, 22, 0.28);
+  transform: rotate(calc((var(--i, 0) - 2) * -2deg));
+}
+
+.index-mini + .index-mini { margin-left: -4px; }
+
+.index-stack-more {
+  font-family: var(--ui);
+  font-size: 10px;
+  color: rgba(40, 32, 16, 0.6);
+}
+
+.index-titles {
+  display: none;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  min-width: 150px;
+  max-width: 240px;
+  padding: 7px 9px;
+  background: #fffdf7;
+  border: 1px solid #ddd1b8;
+  border-radius: 6px;
+  box-shadow: 0 10px 20px rgba(64, 51, 22, 0.26);
+  font-family: var(--ui);
+  font-size: 11px;
+  line-height: 1.45;
+  color: #2a2418;
+  pointer-events: none;
+  z-index: 90;
+}
+
+.index-stack:hover .index-titles,
+.index-stack:focus-visible .index-titles { display: block; }
+
+.index-titles b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(40, 32, 16, 0.5);
+}
+
+.index-titles span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-titles span.more { color: rgba(40, 32, 16, 0.55); }
+
 .note.index .index-open {
   margin: auto 14px 12px;
   font-family: var(--ui);
@@ -3778,6 +4382,7 @@ body.flow .list-anchor {
 @media (max-width: 720px) {
   #nav-toggle { display: inline-flex; }
   .brand-text p { display: none; }
+  .build-link #build-name, .build-link #build-rev { display: none; }
 
   .tabs-bar { padding: 7px 4px 0; }
   .tab { padding: 6px 9px 7px; font-size: 9px; }
@@ -3820,6 +4425,247 @@ body.flow .list-anchor {
   .help-cols { grid-template-columns: 1fr; }
 }
 
+/* A narrow screen keeps the page inside the window. The bar stays one row and
+   scrolls sideways, so no label splits from its buttons. */
+@media (max-width: 420px) {
+  #build-link,
+  .actions #fit,
+  .brand-text h1 { display: none; }
+  .actions { gap: 4px; }
+  .tool-dock { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+  .tool-dock .object-bar { flex-wrap: nowrap; order: 2; }
+  /* The tools come before the objects, so the pen is in reach at once. */
+  .tool-dock .zoom { order: 3; }
+  .tool-dock #dock-toggle { order: 4; }
+  .tool-dock::-webkit-scrollbar { height: 4px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* The Boards holder: pick boards for one move or one delete. */
+.section-pick {
+  padding: 5px 10px;
+  font: 600 11px var(--ui);
+  color: #3a342b;
+  background: #fffdf7;
+  border: 1px solid #d9cfba;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.section-pick.on {
+  color: #fffdf7;
+  background: #3a342b;
+  border-color: #3a342b;
+}
+
+.board-pick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  background: #f4efe2;
+  border: 1px solid #d9cfba;
+  border-radius: 7px;
+}
+
+.board-pick-bar span {
+  margin-right: auto;
+  font: 600 11px var(--ui);
+  color: #514a3f;
+}
+
+.board-pick-bar button {
+  padding: 4px 10px;
+  font: 600 11px var(--ui);
+  color: #3a342b;
+  background: #fffdf7;
+  border: 1px solid #d8d0bd;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.board-pick-bar button:disabled { opacity: 0.45; cursor: default; }
+
+.board-pick {
+  margin-right: 6px;
+  vertical-align: middle;
+  accent-color: #8ad07a;
+  cursor: pointer;
+}
+
+.section-card.picked,
+.section-row.picked,
+.sheet-row.picked {
+  outline: 2px solid #8ad07a;
+  outline-offset: 1px;
+}
+
+.sheet-act { justify-self: end; }
+
+.sheet-row:focus-visible { outline: 2px solid #1a1c21; outline-offset: 2px; }
+
+.menu-danger { color: #b23b32; }
+
+.menu-swatches {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+  padding: 4px 8px 8px;
+}
+
+.menu-swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 50%;
+  background: var(--c);
+  cursor: pointer;
+}
+
+.menu-swatch.on { outline: 2px solid #fffdf7; outline-offset: 1px; }
+
+/* A shelf card and the bookshelf view show the shelf colour and its note. */
+.shelf-note {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #4c4740;
+}
+
+.bookshelf {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bookshelf-row {
+  padding: 10px 14px 0;
+  background: linear-gradient(#fffdf7, #f7f1e2);
+  border: 1px solid #e4dbc7;
+  border-left: 6px solid var(--c);
+  border-radius: 4px;
+  box-shadow: 4px 5px 0 #e9e0cd;
+}
+
+.bookshelf-row.drop-target {
+  outline: 2px solid #8ad07a;
+  outline-offset: 2px;
+}
+
+.bookshelf-row.no-shelf { border-left-style: dashed; }
+
+.bookshelf-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bookshelf-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.bookshelf-note {
+  font-size: 12px;
+  color: #6b6559;
+}
+
+.bookshelf-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: #8b909a;
+}
+
+.bookshelf-row .card-menu {
+  padding: 0 3px;
+  font-size: 14px;
+  line-height: 1;
+  color: #7d7668;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.bookshelf-row .card-menu:hover { color: #1a1c21; }
+
+.bookshelf-spines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 0 12px;
+  border-bottom: 3px solid #d9cdb3;
+}
+
+.spine {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 150px;
+  padding: 9px 10px 8px;
+  text-align: left;
+  font: inherit;
+  color: #24201a;
+  background: #fffdf7;
+  border: 1px solid #e4dbc7;
+  border-top: 4px solid var(--c, #6fb3ff);
+  border-radius: 3px;
+  cursor: grab;
+}
+
+.spine:hover { background: #fff; }
+.spine:focus-visible { outline: 2px solid #1a1c21; outline-offset: 2px; }
+.spine.dragging { opacity: 0.45; }
+.spine.drop-target { outline: 2px solid #8ad07a; outline-offset: 2px; }
+.spine b { font-size: 13px; line-height: 1.25; }
+.spine span { font-size: 11px; color: #6b6559; }
+
+.bookshelf-empty { font-size: 12px; color: #8b909a; }
+
+/* A binder heads its folders, and a shelf heads its binders, so a drag has a
+   target beside the card. */
+.card-groups {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.card-group {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.card-group > .section-card { min-height: 88px; }
+
+.card-group-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.card-group-note {
+  margin: 8px 0;
+  font-size: 12px;
+  color: #8b909a;
+}
+
+@media (max-width: 720px) {
+  .card-group { grid-template-columns: 1fr; }
+}
+
