@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=98" />
+    <link rel="stylesheet" href="./app.css?v=99" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -251,6 +251,8 @@
       <button data-menu="paste" role="menuitem">Paste copied boxes</button>
       <button data-menu="export" role="menuitem">Export a copy</button>
       <button data-menu="import" role="menuitem">Open a copy…</button>
+      <button data-menu="sync" role="menuitem">Sync with a server…</button>
+      <button data-menu="simple" role="menuitem">Simple view</button>
       <button data-menu="sample" role="menuitem">Load example work…</button>
       <button data-menu="clear" role="menuitem">Clear this board</button>
       <hr />
@@ -553,11 +555,37 @@
       </form>
     </dialog>
 
+    <dialog id="sync-dialog" class="dialog">
+      <form method="dialog" id="sync-form">
+        <h2>Sync with a server</h2>
+        <p class="muted">Off by default. Your work stays in this browser. Add a server address to keep a copy there too. The server contract is in <code>js/core/sync.js</code>.</p>
+        <label class="field">
+          <span>Server address</span>
+          <input id="sync-url" type="url" placeholder="https://example.com/api/syncraft" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Token (optional)</span>
+          <input id="sync-token" type="password" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span>Board id</span>
+          <input id="sync-board" type="text" placeholder="main" autocomplete="off" />
+        </label>
+        <p id="sync-status" class="muted">Sync is off. Your work stays in this browser.</p>
+        <menu>
+          <button class="btn" type="button" id="sync-off">Turn off</button>
+          <button class="btn" type="button" id="sync-pull">Pull now</button>
+          <button class="btn" type="button" id="sync-push">Push now</button>
+          <button class="btn primary" type="button" id="sync-save">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <script src="./js/vendor/craft-colors.js"></script>
     <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=96"></script>
+    <script type="module" src="./js/app.js?v=97"></script>
   </body>
 </html>

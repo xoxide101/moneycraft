@@ -9,7 +9,7 @@ import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfCo
 import { renderNote, chartSeries } from './cards.js?v=15';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=1';
-import { showcasePage } from './showcase.js?v=3';
+import { showcasePage } from './showcase.js?v=4';
 
 const KEY = 'syncraft.v1';
 const LINK_RULES_KEY = 'syncraft.link-rules.v1';
@@ -130,6 +130,7 @@ const STRING_DEPTHS = ['behind', 'see', 'front'];
 let stringDepth = 'behind';
 let pinsOn = true;
 let dockTop = false;
+let simpleView = false;
 let savedZoom = 0;
 let zoomSaveTimer = 0;
 
@@ -543,7 +544,7 @@ function sample() {
                     mime: 'image/svg+xml',
                     image: sketch,
                   }),
-                  example('https://example.com/cork-suppliers', 90, 780, 235, 150, 'green', 'Link', 'Library', board, {
+                  example('https://example.com/cork-suppliers', 90, 850, 235, 150, 'green', 'Link', 'Library', board, {
                     title: 'Cork supplier list',
                     subcategory: 'Sources',
                     info: 'Three suppliers to call.',
@@ -551,7 +552,7 @@ function sample() {
                   example(
                     'Cork board, small run\nStart with one size, one finish and one box.',
                     345,
-                    780,
+                    850,
                     235,
                     185,
                     'yellow',
@@ -568,7 +569,7 @@ function sample() {
                   example(
                     'Launch outline\nPick the grade. Press a sample. Test the box. Show it to three shops.',
                     600,
-                    780,
+                    850,
                     235,
                     190,
                     'green',
@@ -1107,6 +1108,7 @@ function applySaved(saved) {
     if (STRING_DEPTHS.includes(saved.ui.strings)) stringDepth = saved.ui.strings;
     pinsOn = saved.ui.pins !== false;
     dockTop = saved.ui.dock === 'top';
+    simpleView = saved.ui.simple === true;
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
@@ -1127,7 +1129,28 @@ function applySaved(saved) {
   }
 }
 
+// Simple view keeps the board, the library and the tools. The 11 forms, the
+// ladder and the layer column wait until the user asks for them.
+function applySimple() {
+  document.body.classList.toggle('simple', simpleView);
+  const item = document.querySelector('[data-menu="simple"]');
+  if (item) item.textContent = simpleView ? 'Show all tools' : 'Simple view';
+}
+
+function setSimple(on, tell) {
+  simpleView = Boolean(on);
+  applySimple();
+  persist();
+  if (tell) {
+    toast(simpleView
+      ? 'Simple view is on. The tabs, ladder and layer column are hidden.'
+      : 'All tools are back.');
+  }
+}
+
 const boot = load();
+// A first visit starts with the board, the library and the tools only.
+simpleView = boot ? Boolean(boot.ui && boot.ui.simple) : true;
 if (boot) {
   applySaved(boot);
 } else {
@@ -1143,6 +1166,7 @@ if (boot) {
 }
 ensureActive();
 applyLayerClasses();
+applySimple();
 openViewSaved = openViewKey();
 
 function ensureActive() {
@@ -1170,6 +1194,7 @@ function persist() {
       strings: stringDepth,
       pins: pinsOn,
       dock: dockTop ? 'top' : 'bottom',
+      simple: simpleView,
       zoom: Math.round(view.z * 1000) / 1000,
     },
     savedAt: Date.now(),
@@ -1555,7 +1580,7 @@ function fitElementSize(el, width, height) {
   let h = Math.min(NOTE_MAX_H, Math.max(min.h, Math.round(height)));
   if (!el) return { w, h };
 
-  for (let pass = 0; pass < 2; pass += 1) {
+  for (let pass = 0; pass < 3; pass += 1) {
     el.style.width = w + 'px';
     el.style.height = h + 'px';
     let needW = w;
@@ -1568,7 +1593,13 @@ function fitElementSize(el, width, height) {
       needH = Math.max(needH, bottom);
     }
     const text = el.querySelector('.note-text');
-    if (text && text.scrollWidth > text.clientWidth) needW = Math.max(needW, w + text.scrollWidth - text.clientWidth);
+    if (text) {
+      // The text scrolls inside the card. Grow the card by the hidden lines, so
+      // the rows under the text keep their place and no line is cut off.
+      const hidden = text.scrollHeight - text.clientHeight;
+      if (hidden > 0) needH = Math.max(needH, h + hidden + 2);
+      if (text.scrollWidth > text.clientWidth) needW = Math.max(needW, w + text.scrollWidth - text.clientWidth);
+    }
     needW = Math.min(NOTE_MAX_W, Math.max(w, Math.ceil(needW)));
     needH = Math.min(NOTE_MAX_H, Math.max(h, Math.ceil(needH)));
     const stable = needW === w && needH === h;
@@ -3146,12 +3177,30 @@ function renderBoard() {
   applyView();
 }
 
+// The space under a card, down to the next card. A card grows into free space
+// only. On a crowded board the text scrolls instead of covering a neighbour.
+function roomBelow(note, notes) {
+  let limit = NOTE_MAX_H;
+  for (const other of notes) {
+    if (other.id === note.id) continue;
+    const across = other.x < note.x + note.w + 8 && note.x < other.x + other.w + 8;
+    if (!across || other.y < note.y + note.h - 2) continue;
+    limit = Math.min(limit, other.y - note.y - 8);
+  }
+  return Math.max(note.h, limit);
+}
+
 function fitBoardNotes(notes) {
   let changed = false;
   notes.forEach((note, index) => {
     const el = canvas.children[index];
     if (!el) return;
     const fitted = fitElementSize(el, note.w, note.h);
+    const maxH = roomBelow(note, notes);
+    if (fitted.h > maxH) {
+      fitted.h = maxH;
+      el.style.height = maxH + 'px';
+    }
     if (fitted.w !== note.w || fitted.h !== note.h) {
       note.w = fitted.w;
       note.h = fitted.h;
@@ -5032,17 +5081,20 @@ function makeLoose(type, x, y) {
 }
 
 function addLoose(type, at) {
-  const p = at ? { x: at[0], y: at[1] } : boardCenter();
-  const placed = at ? 0 : activeNotes().filter((n) => n.loose).length % 6;
-  // Scrap paper is short, so it steps down a little more to stay readable.
-  const step = type === 'scrap' ? { x: 18, y: 32 } : { x: 36, y: 26 };
+  const size = LOOSE_BOX[type] || LOOSE_BOX.text;
+  const base = at ? { x: at[0], y: at[1] } : boardCenter();
+  const p = at ? base : freeSpot(base.x, base.y, size.w, size.h);
   mark();
-  const note = makeLoose(type, p.x + placed * step.x, p.y + placed * step.y);
+  const note = makeLoose(type, p.x, p.y);
   activeNotes().push(note);
   sel = note.id;
   selected = new Set([note.id]);
   persist();
   renderBoard();
+  if (nudgeIntoPlace(note)) {
+    persist();
+    renderBoard();
+  }
   renderChrome();
   const name = looseName(type).toLowerCase();
   toast(name.charAt(0).toUpperCase() + name.slice(1) + ' added. Drag it, or tie a string to it.');
@@ -5090,9 +5142,54 @@ const CARD_PRESETS = {
   large: { w: 360, h: 240 },
 };
 
+// A new box goes to the nearest free place, so it never covers another box.
+// A drop point is kept as it is: dropping a scrap on a card is a real move.
+const SPOT_GAP = 16;
+
+function spotFree(x, y, w, h, ignoreId) {
+  return !shownNotes().some((note) => note.id !== ignoreId && (
+    x < note.x + note.w + SPOT_GAP && note.x < x + w + SPOT_GAP
+    && y < note.y + note.h + SPOT_GAP && note.y < y + h + SPOT_GAP
+  ));
+}
+
+function freeSpot(x, y, w, h, ignoreId) {
+  const left = x - w / 2;
+  const top = y - h / 2;
+  if (spotFree(left, top, w, h, ignoreId)) return { x, y };
+  const stepX = w + SPOT_GAP + 8;
+  const stepY = h + SPOT_GAP + 8;
+  const offsets = [];
+  for (let dy = -5; dy <= 5; dy += 1) {
+    for (let dx = -5; dx <= 5; dx += 1) offsets.push([dx, dy]);
+  }
+  offsets.sort((a, b) => (a[0] * a[0] + a[1] * a[1]) - (b[0] * b[0] + b[1] * b[1]));
+  for (const [dx, dy] of offsets) {
+    if (!dx && !dy) continue;
+    const nx = left + dx * stepX;
+    const ny = top + dy * stepY;
+    if (spotFree(nx, ny, w, h, ignoreId)) return { x: nx + w / 2, y: ny + h / 2 };
+  }
+  return { x, y };
+}
+
+// A card can grow when its text lands. Move it once more if it now covers
+// another card. The card keeps its place when the spot is still free.
+function nudgeIntoPlace(note) {
+  if (!note) return false;
+  const spot = freeSpot(note.x + note.w / 2, note.y + note.h / 2, note.w, note.h, note.id);
+  const nx = spot.x - note.w / 2;
+  const ny = spot.y - note.h / 2;
+  if (Math.abs(nx - note.x) < 1 && Math.abs(ny - note.y) < 1) return false;
+  note.x = nx;
+  note.y = ny;
+  return true;
+}
+
 function addCardAt(preset, at) {
   const size = CARD_PRESETS[preset] || CARD_PRESETS.card;
-  const p = at ? { x: at[0], y: at[1] } : boardCenter();
+  const base = at ? { x: at[0], y: at[1] } : boardCenter();
+  const p = at ? base : freeSpot(base.x, base.y, size.w, size.h);
   mark();
   const note = makeNote('', p.x - size.w / 2, p.y - size.h / 2, size.w, size.h, newColor, { parentId: viewParent || null });
   activeNotes().push(note);
@@ -5100,12 +5197,17 @@ function addCardAt(preset, at) {
   selected = new Set([note.id]);
   persist();
   renderBoard();
+  if (nudgeIntoPlace(note)) {
+    persist();
+    renderBoard();
+  }
   renderChrome();
   openEditor(note.id);
 }
 
 function addGroupAt(at) {
-  const p = at ? { x: at[0], y: at[1] } : boardCenter();
+  const base = at ? { x: at[0], y: at[1] } : boardCenter();
+  const p = at ? base : freeSpot(base.x, base.y, 260, 170);
   mark();
   const note = makeIndex('New group', p.x - 130, p.y - 85, viewParent || null, newColor);
   activeNotes().push(note);
@@ -5113,17 +5215,26 @@ function addGroupAt(at) {
   selected = new Set([note.id]);
   persist();
   renderAll();
+  if (nudgeIntoPlace(note)) {
+    persist();
+    renderAll();
+  }
   toast('Group added. Rename it, then drop ideas on it.');
 }
 
 function addNoteAt(x, y) {
+  const p = freeSpot(x, y, 230, 150);
   mark();
-  const note = makeNote('', x - 115, y - 75, 230, 150, newColor, { parentId: viewParent || null });
+  const note = makeNote('', p.x - 115, p.y - 75, 230, 150, newColor, { parentId: viewParent || null });
   activeNotes().push(note);
   sel = note.id;
   selected = new Set([note.id]);
   persist();
   renderBoard();
+  if (nudgeIntoPlace(note)) {
+    persist();
+    renderBoard();
+  }
   renderChrome();
   openEditor(note.id);
 }
@@ -5277,6 +5388,11 @@ function saveEditor() {
   }
   editorWasNew = false;
   renderAll();
+  // The new text can make the card taller. Move it off a neighbour if needed.
+  if (nudgeIntoPlace(note)) {
+    persist();
+    renderAll();
+  }
   selectNote(note.id);
   closeEditor();
   toast('Note saved.');
@@ -8202,6 +8318,7 @@ const APP_MENUS = {
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
+    { label: 'Sync with a server…', action: openSyncDialog },
     { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
@@ -8229,6 +8346,7 @@ const APP_MENUS = {
     { label: 'Zoom out', action: () => zoomStep(0.9) },
     { sep: true },
     { label: 'Show or hide the library', action: toggleSidebar },
+    { label: 'Simple view', action: () => setSimple(!simpleView, true) },
     { label: 'Collapse all', action: collapseAll },
     { label: 'Expand all', action: expandAll },
   ],
@@ -8351,6 +8469,8 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'import') fileInput.click();
   else if (action === 'sample') loadExampleWork();
   else if (action === 'clear') clearBoard();
+  else if (action === 'simple') setSimple(!simpleView, true);
+  else if (action === 'sync') openSyncDialog();
   else if (action === 'rules') openLinkRules();
   else if (action === 'input-plugins') openInputPlugins();
   else if (action === 'help') $('help-dialog').showModal();
@@ -8710,6 +8830,101 @@ async function importOneNote(files) {
   renderAll();
   fitSoon();
   toast(made.length === 1 ? '1 OneNote page opened.' : made.length + ' OneNote pages opened.');
+}
+
+/* ------------------------------------------------------------------- sync */
+
+// Sync is off until the user saves a server address. The server contract is
+// in core/sync.js. The app keeps working with no server at all.
+const SYNC_KEY = 'syncraft.sync';
+
+function openSyncDialog() {
+  const cfg = syncConfig();
+  $('sync-url').value = cfg ? cfg.url : '';
+  $('sync-token').value = cfg ? cfg.token : '';
+  $('sync-board').value = cfg ? cfg.boardId : 'main';
+  $('sync-status').textContent = cfg
+    ? 'Sync is on. The app sends a copy after each change.'
+    : 'Sync is off. Your work stays in this browser.';
+  $('sync-dialog').showModal();
+}
+
+function readSyncForm() {
+  const url = $('sync-url').value.trim();
+  if (!/^https?:\/\//.test(url)) {
+    toast('Add a server address that starts with http:// or https://.');
+    return null;
+  }
+  return {
+    url: url.replace(/\/+$/, ''),
+    token: $('sync-token').value.trim(),
+    boardId: $('sync-board').value.trim() || 'main',
+  };
+}
+
+function saveSync() {
+  const cfg = readSyncForm();
+  if (!cfg) return;
+  localStorage.setItem(SYNC_KEY, JSON.stringify(cfg));
+  syncRev = 0;
+  $('sync-status').textContent = 'Sync is on. The app sends a copy after each change.';
+  startSync();
+  toast('Sync is on. The app sends a copy after each change.');
+}
+
+function syncOff() {
+  localStorage.removeItem(SYNC_KEY);
+  $('sync-status').textContent = 'Sync is off. Your work stays in this browser.';
+  toast('Sync is off. Your work stays in this browser.');
+}
+
+async function syncPullNow() {
+  const cfg = syncConfig();
+  if (!cfg) {
+    toast('Save a server address first.');
+    return;
+  }
+  try {
+    const remote = await pullBoard(cfg);
+    syncRev = remote.revision || 0;
+    if (!remote.board) {
+      $('sync-status').textContent = 'The server has no copy yet.';
+      return;
+    }
+    applySaved(remote.board);
+    renderAll();
+    fitSoon();
+    $('sync-status').textContent = 'The server copy is on this screen now.';
+    toast('The server copy is on this screen now.');
+  } catch {
+    toast('The pull failed. Check the address and the token.');
+  }
+}
+
+async function syncPushNow() {
+  const cfg = syncConfig();
+  if (!cfg) {
+    toast('Save a server address first.');
+    return;
+  }
+  const doc = load();
+  if (!doc) {
+    toast('There is no copy to send yet.');
+    return;
+  }
+  try {
+    const out = await pushBoard(cfg, doc, syncRev);
+    if (out.conflict) {
+      $('sync-status').textContent = 'The server copy is newer. Pull it first.';
+      toast('The server copy is newer. Pull it first.');
+      return;
+    }
+    syncRev = out.revision;
+    $('sync-status').textContent = 'The server has the latest copy.';
+    toast('The server has the latest copy.');
+  } catch {
+    toast('The push failed. Check the address and the token.');
+  }
 }
 
 function exportCopy() {
@@ -9838,24 +10053,52 @@ window.addEventListener('resize', applyView);
 // page keeps the list of every version, so this text stays right after a build.
 // Served inside the workspace, the page sits two folders up. In a zip alone
 // there is no page, so the plain version text and the link stay as they are.
-fetch('../../downloads/builds.json', { cache: 'no-store' })
-  .then((res) => (res.ok ? res.json() : null))
-  .then((builds) => {
-    const link = document.getElementById('build-link');
-    const build = builds && Array.isArray(builds.apps)
+// The app folder carries its own build number, so the live site shows it too.
+// Inside the workspace the download page has the full list.
+async function loadBuild() {
+  try {
+    const local = await fetch('./build.json', { cache: 'no-store' });
+    if (local.ok) {
+      const one = await local.json();
+      if (one && one.app === 'syncraft') return one;
+    }
+  } catch {
+    /* the file is optional */
+  }
+  try {
+    const res = await fetch('../../downloads/builds.json', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const builds = await res.json();
+    return builds && Array.isArray(builds.apps)
       ? builds.apps.find((item) => item.app === 'syncraft')
       : null;
-    if (!link || !build) return;
-    document.getElementById('build-name').textContent = `v${build.version}`;
-    document.getElementById('build-rev').textContent = ` · ${build.revision}`;
+  } catch {
+    return null;
+  }
+}
+
+loadBuild().then((build) => {
+  const link = document.getElementById('build-link');
+  if (!link || !build) return;
+  document.getElementById('build-name').textContent = `v${build.version}`;
+  document.getElementById('build-rev').textContent = build.revision ? ` · ${build.revision}` : '';
+  if (build.file) {
     link.href = `../../downloads/${build.file}`;
     link.title = `Download Syncraft v${build.version}, revision ${build.revision}`;
-  })
-  .catch(() => {});
+  }
+});
 
 renderAll();
 // The board comes back at the saved zoom, not at a new fit.
 requestAnimationFrame(() => { frameBoard(savedZoom || 0); clearFromDock(); });
+if (!boot) {
+  setTimeout(() => toast('Simple view is on. View → Simple view shows the tabs, ladder and layer column.'), 1400);
+}
+
+$('sync-save')?.addEventListener('click', saveSync);
+$('sync-off')?.addEventListener('click', syncOff);
+$('sync-pull')?.addEventListener('click', syncPullNow);
+$('sync-push')?.addEventListener('click', syncPushNow);
 
 // localStorage can be cleared or full. Keep the newer of the two copies.
 startSync();

@@ -19,6 +19,12 @@ Built 2026-12-12.
 A card holds a to-do list of up to 20 tasks. A click marks a task done, and the
 ☑ button lists every open task on the board.
 
+A new box goes to the nearest free place. A card grows to fit its title and
+text, and stops above the next card; then the text scrolls. The first visit
+opens in Simple view. The 11 forms, the ladder and the layer column wait until
+the user picks View -> Simple view. The sync dialog keeps an optional copy on a
+server; sync is off by default. build.json holds the build number.
+
 A string takes a colour, a thickness (thread, string, yarn, rope) and a pin:
 little, normal or large. A new string starts with a little white pin. The pin
 has its own colour: White, Black, the string colour or another colour. A pin has

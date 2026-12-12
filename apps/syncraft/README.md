@@ -218,7 +218,19 @@ Then open `http://localhost:8000/`.
   this browser, so export first if you want to keep your work.
 - Search the library by shelf, binder, folder or page name.
 - Undo and redo with the **↶** and **↷** buttons in the top bar, or with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. The buttons dim when there is nothing to undo or redo.
+- A new box goes to the nearest free place, so it never lands on another box.
+  A drop point is kept: dropping a scrap on a card still joins the list.
+- A card grows when its title or text needs more room. It stops above the next
+  card, and then the text scrolls. No line is cut off where there is room.
+- A first visit opens in **Simple view**: the 11 forms, the ladder and the layer
+  column are hidden. **View → Simple view** shows them, and **⋯ → Show all
+tools** does the same. Existing copies keep their old view.
 - Autosave in this browser. Export and open a JSON copy from the **⋯** menu.
+- **File → Sync with a server…** keeps a copy on your own server. It is off by
+  default, and the app stays guest-only until you save an address. The server
+  contract is in `js/core/sync.js`. **Pull now** and **Push now** run one sync
+  by hand; **Turn off** returns to this browser only.
+- The top bar shows the build number from `build.json` in the app folder.
 
 ## Keys
 
