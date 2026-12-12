@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=115" />
+    <link rel="stylesheet" href="./app.css?v=116" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -361,12 +361,34 @@
           <div id="editor-colors" class="colors pick-colors" role="group" aria-label="Note colour"></div>
         </div>
         <div id="editor-mount" class="editor-mount"></div>
+        <section class="editor-attach" aria-label="Attached files">
+          <div class="editor-attach-head">
+            <span>Attached to this note</span>
+            <button class="btn small" type="button" id="editor-attach-add">Add a file…</button>
+            <input id="editor-attach-input" type="file" hidden multiple />
+          </div>
+          <div id="editor-attach-list" class="editor-attach-list"></div>
+        </section>
         <p class="muted editor-hint">Rich text: headings, lists, tables, links, pictures and colours. If the title is empty, the first line becomes the title. Saved text stays in this browser.</p>
         <menu>
           <button class="btn" type="button" id="editor-cancel">Cancel</button>
           <button class="btn primary" type="button" id="editor-save">Save</button>
         </menu>
       </form>
+    </dialog>
+
+    <dialog id="attach-dialog" class="dialog attach-dialog">
+      <div class="attach-head">
+        <div>
+          <span class="editor-kicker">Attached</span>
+          <h2 id="attach-title">File</h2>
+        </div>
+        <menu>
+          <button class="btn" type="button" id="attach-window">Open in a new window</button>
+          <button class="btn primary" type="button" id="attach-close">Close</button>
+        </menu>
+      </div>
+      <div id="attach-body" class="attach-body"></div>
     </dialog>
 
     <dialog id="group-dialog" class="dialog">
@@ -610,6 +632,6 @@
     <script src="./js/vendor/craft-colors.js"></script>
     <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=129"></script>
+    <script type="module" src="./js/app.js?v=130"></script>
   </body>
 </html>

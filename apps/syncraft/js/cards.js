@@ -2,7 +2,7 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=14';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=15';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -812,6 +812,13 @@ export function renderNote(note, ctx) {
   if (info) el.append(info);
   const tags = noteTags(note);
   if (tags) el.append(tags);
+  if (Array.isArray(note.attachments) && note.attachments.length) {
+    const attached = document.createElement('div');
+    attached.className = 'note-attach';
+    attached.textContent = note.attachments.length + (note.attachments.length === 1 ? ' attached file' : ' attached files');
+    attached.title = note.attachments.map((item) => item.name).join(', ');
+    el.append(attached);
+  }
   const todos = noteTodos(note);
   if (todos) el.append(todos);
   if (note.kind === 'list' && note.list) el.append(listBody(note));

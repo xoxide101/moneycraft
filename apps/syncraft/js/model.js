@@ -704,6 +704,21 @@ export function cleanExcerpt(raw) {
   };
 }
 
+// Files that sit with a note: a document, an image, a PDF. They are stored
+// with the note, so the browser keeps them without a server.
+export function cleanAttachments(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((item) => item && typeof item.name === 'string' && typeof item.data === 'string' && item.data.startsWith('data:'))
+    .slice(0, 6)
+    .map((item, i) => ({
+      id: item.id ? String(item.id).slice(0, 64) : 'att-' + i,
+      name: String(item.name).slice(0, 120),
+      type: String(item.type || '').slice(0, 80),
+      size: Number(item.size) > 0 ? Number(item.size) : 0,
+      data: item.data.slice(0, 600 * 1024),
+    }));
+}
+
 export function cleanNotes(list) {
   const notes = (Array.isArray(list) ? list : []).filter((n) => n && n.id)
     .map((n) => ({
@@ -733,6 +748,7 @@ export function cleanNotes(list) {
       h: Math.min(700, Math.max(70, number(n.h, 150))),
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
+      attachments: cleanAttachments(n.attachments),
     }));
   const ids = new Set(notes.map((n) => n.id));
   const byId = new Map(notes.map((n) => [n.id, n]));

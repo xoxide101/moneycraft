@@ -4,9 +4,9 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from './model.js?v=14';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=15';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode } from './cards.js?v=18';
+import { renderNote, chartSeries, shortCode } from './cards.js?v=19';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -5872,6 +5872,8 @@ function openEditor(id) {
   renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; });
   editorCaptureNote.hidden = !note.capture;
   editorCaptureNote.textContent = note.capture ? `Captured ${note.capture.type}` : '';
+  editorAttachments = cleanAttachments(note.attachments);
+  renderEditorAttachments();
   editorApi = window.CraftEditor.mount(editorMount, {
     html: note.html ? sanitizeRich(note.html) : textToHtml(note.text),
     groups: ['style', 'font', 'paragraph', 'insert', 'table', 'history'],
@@ -5895,6 +5897,98 @@ function openEditor(id) {
 
 function closeEditor() {
   if (editorDialog.open) editorDialog.close();
+}
+
+/* -------------------------------------------------------------- attachments */
+
+// A note holds two kinds of object: its own text, and files that sit with it.
+// The files are listed at the foot of the note.
+const ATTACH_MAX = 6;
+const ATTACH_BYTES = 400 * 1024;
+let editorAttachments = [];
+
+function renderEditorAttachments() {
+  const list = $('editor-attach-list');
+  if (!list) return;
+  if (!editorAttachments.length) {
+    list.innerHTML = `<p class="muted attach-empty">No files attached yet. A note can hold up to ${ATTACH_MAX} files, ${bytesWords(ATTACH_BYTES)} each.</p>`;
+    return;
+  }
+  list.innerHTML = editorAttachments
+    .map((item, i) => `<div class="attach-row">
+      <span class="attach-ic" aria-hidden="true">${item.type.startsWith('image/') ? '▣' : '▤'}</span>
+      <span class="attach-name">${esc(item.name)}</span>
+      <span class="attach-size">${bytesWords(item.size)}</span>
+      <span class="attach-acts">
+        <button type="button" class="btn small" data-attach-view="${i}">View</button>
+        <button type="button" class="btn small" data-attach-window="${i}">New window</button>
+        <button type="button" class="btn small" data-attach-remove="${i}">Remove</button>
+      </span>
+    </div>`)
+    .join('');
+}
+
+function attachmentAt(i) {
+  return editorAttachments[Number(i)] || null;
+}
+
+function dataUrlToBlob(dataUrl) {
+  const parts = String(dataUrl).split(',');
+  const mime = (parts[0].match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+  const bin = atob(parts[1] || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function showAttachment(item) {
+  const dialog = $('attach-dialog');
+  if (!dialog || !item) return;
+  $('attach-title').textContent = item.name;
+  const body = $('attach-body');
+  if (String(item.type).startsWith('image/')) {
+    body.innerHTML = `<img src="${item.data}" alt="${esc(item.name)}" />`;
+  } else {
+    body.innerHTML = `<p class="muted">${esc(item.name)} · ${bytesWords(item.size)}. Open it in a new window to read it.</p>`;
+  }
+  dialog.dataset.data = item.data;
+  dialog.dataset.name = item.name;
+  if (!dialog.open) dialog.showModal();
+}
+
+function openAttachmentWindow() {
+  const dialog = $('attach-dialog');
+  const data = dialog && dialog.dataset.data;
+  if (!data) return;
+  const url = URL.createObjectURL(dataUrlToBlob(data));
+  window.open(url, '_blank', 'noopener');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function addAttachmentFiles(files) {
+  for (const file of [...files]) {
+    if (editorAttachments.length >= ATTACH_MAX) {
+      toast('This note already holds ' + ATTACH_MAX + ' files.');
+      break;
+    }
+    if (file.size > ATTACH_BYTES) {
+      toast(file.name + ' is too large. A file can be ' + bytesWords(ATTACH_BYTES) + '.');
+      continue;
+    }
+    const data = await readDataUrl(file);
+    if (!data) {
+      toast('This file could not be read.');
+      continue;
+    }
+    editorAttachments.push({
+      id: 'att-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
+      name: file.name.slice(0, 120),
+      type: file.type || '',
+      size: file.size,
+      data,
+    });
+  }
+  renderEditorAttachments();
 }
 
 function discardNewEditorNote() {
@@ -5932,7 +6026,7 @@ function saveEditor() {
     return false;
   }
   const html = sanitizeRich(rawHtml) || textToHtml(text);
-  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || /<(img|table|hr)\b/i.test(html);
+  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || editorAttachments.length || /<(img|table|hr)\b/i.test(html);
   if (!hasBody && !note.capture) {
     mark();
     const notes = activeNotes();
@@ -5950,7 +6044,7 @@ function saveEditor() {
     toast('Empty note removed.');
     return true;
   }
-  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage };
+  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments };
   const wasDone = new Map(cleanTodos(note.todos).map((task) => [task.text, task.done]));
   mark();
   note.text = text;
@@ -5973,6 +6067,7 @@ function saveEditor() {
   );
   for (const task of note.todos) if (!task.done && wasDone.get(task.text)) task.done = true;
   note.color = isColor(editorColor) ? editorColor : note.color;
+  note.attachments = editorAttachments.map((item) => ({ ...item }));
   if (!persist()) {
     note.text = before.text;
     note.html = before.html;
@@ -5983,6 +6078,7 @@ function saveEditor() {
     note.todos = before.todos;
     note.color = before.color;
     note.stage = before.stage;
+    note.attachments = before.attachments;
     return false;
   }
   editorWasNew = false;
@@ -6004,8 +6100,41 @@ editorDialog.addEventListener('close', () => {
   if (editorApi) editorApi.destroy();
   editorApi = null;
   editorNoteId = null;
+  editorAttachments = [];
   editorMount.replaceChildren();
 });
+// The attached files list: add, view, open in a new window, remove.
+$('editor-attach-add')?.addEventListener('click', () => $('editor-attach-input')?.click());
+$('editor-attach-input')?.addEventListener('change', async (event) => {
+  const files = event.target.files;
+  if (files && files.length) await addAttachmentFiles(files);
+  event.target.value = '';
+});
+$('editor-attach-list')?.addEventListener('click', (event) => {
+  const view = event.target.closest('[data-attach-view]');
+  if (view) {
+    showAttachment(attachmentAt(view.dataset.attachView));
+    return;
+  }
+  const win = event.target.closest('[data-attach-window]');
+  if (win) {
+    const item = attachmentAt(win.dataset.attachWindow);
+    if (item) {
+      $('attach-dialog').dataset.data = item.data;
+      $('attach-dialog').dataset.name = item.name;
+      openAttachmentWindow();
+    }
+    return;
+  }
+  const remove = event.target.closest('[data-attach-remove]');
+  if (remove) {
+    editorAttachments.splice(Number(remove.dataset.attachRemove), 1);
+    renderEditorAttachments();
+  }
+});
+$('attach-close')?.addEventListener('click', () => $('attach-dialog').close());
+$('attach-window')?.addEventListener('click', openAttachmentWindow);
+
 $('editor-save').addEventListener('click', () => { if (saveEditor()) closeEditor(); });
 $('editor-cancel').addEventListener('click', closeEditor);
 $('editor-form').addEventListener('submit', (event) => event.preventDefault());

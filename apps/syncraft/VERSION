@@ -27,6 +27,9 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+A note holds two kinds of object now: its own text, and files that sit with it.
+The note lists its files at the foot: name, size, View, New window and Remove.
+
 Every tile ends with **Located in** (shelf, binder, folder, board) and **Used in** (its
 group, the cards it is strung to, or Loose when it is used nowhere).
 

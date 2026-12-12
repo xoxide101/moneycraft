@@ -1112,6 +1112,95 @@ body.sectioning .stage .zoom { display: none; }
   background: var(--c);
   vertical-align: 1px;
 }
+/* Files that sit with a note, listed at the foot of the note. */
+.editor-attach {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid #e6e2d8;
+  border-radius: 8px;
+  background: #fbf9f4;
+}
+
+.editor-attach-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.editor-attach-head > span {
+  flex: 1;
+  font: 700 9px var(--ui);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #6d737c;
+}
+
+.attach-empty {
+  margin: 6px 0 0;
+  font-size: 11px;
+}
+
+.attach-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid #eceae3;
+}
+
+.attach-name {
+  flex: 1;
+  font-size: 12px;
+  color: #2a2418;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attach-size {
+  font: 11px var(--ui);
+  color: #8b9099;
+}
+
+.attach-acts {
+  display: flex;
+  gap: 6px;
+}
+
+.attach-dialog .attach-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.attach-dialog .attach-body {
+  max-height: 62vh;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  padding-top: 10px;
+}
+
+.attach-dialog .attach-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.btn.small {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.note-attach {
+  margin: 4px 12px 0;
+  font: 600 9px var(--ui);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6d737c;
+}
+
 /* A short steady code: a card and its tile show the same one. */
 .card-code {
   margin-left: 6px;
