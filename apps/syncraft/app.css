@@ -1112,10 +1112,10 @@ body.sectioning .stage .zoom { display: none; }
   background: var(--c);
   vertical-align: 1px;
 }
-/* Files that sit with a note, listed at the foot of the note. */
+/* Files that sit with a note: one compact line that opens on a click. */
 .editor-attach {
-  margin-top: 14px;
-  padding: 10px 12px;
+  flex: 0 0 auto;
+  margin-top: 8px;
   border: 1px solid #e6e2d8;
   border-radius: 8px;
   background: #fbf9f4;
@@ -1124,19 +1124,43 @@ body.sectioning .stage .zoom { display: none; }
 .editor-attach-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 4px 8px;
 }
 
-.editor-attach-head > span {
-  flex: 1;
-  font: 700 9px var(--ui);
-  letter-spacing: 0.12em;
+.attach-toggle {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  font: 700 10px var(--ui);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #6d737c;
+  color: #4a5058;
+  cursor: pointer;
 }
+
+.attach-toggle::before { content: '▸ '; }
+.editor-attach.open .attach-toggle::before { content: '▾ '; }
+
+.attach-hint {
+  flex: 1;
+  font-size: 11px;
+  color: #8b9099;
+}
+
+.editor-attach.open .attach-hint { display: none; }
+
+.editor-attach-list {
+  display: none;
+  max-height: 132px;
+  overflow: auto;
+  padding: 0 8px 4px;
+}
+
+.editor-attach.open .editor-attach-list { display: block; }
 
 .attach-empty {
-  margin: 6px 0 0;
+  margin: 2px 0 4px;
   font-size: 11px;
 }
 
@@ -1144,7 +1168,7 @@ body.sectioning .stage .zoom { display: none; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 0;
+  padding: 5px 0;
   border-top: 1px solid #eceae3;
 }
 
@@ -3389,22 +3413,42 @@ body.sectioning .stage .object-bar { display: none; }
 }
 
 .editor-dialog {
-  width: min(96vw, 900px);
-  height: min(94vh, 860px);
+  width: min(96vw, 940px);
+  height: min(94vh, 900px);
   max-height: 94vh;
   overflow: hidden;
 }
 
-.editor-dialog form { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 16px 18px 14px; overflow: hidden; }
+.editor-dialog form { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 14px 18px 12px; overflow: hidden; }
 .editor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .editor-kicker { font: 600 8px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
 .editor-head h2 { margin-top: 3px; }
-.editor-meta { display: grid; grid-template-columns: minmax(150px, 210px) 1fr; gap: 10px; }
-.editor-meta .field { margin-bottom: 8px; }
-.editor-meta .field-wide { grid-column: 1 / -1; }
-.editor-meta textarea { height: 36px; min-height: 36px; }
-.editor-color-row { display: flex; align-items: center; gap: 10px; margin: -2px 0 8px; }
-.editor-color-row > span { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+
+/* The fields sit in two tight rows, so the text box gets the rest of the height. */
+.editor-fields { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.editor-fields .field { margin: 0; }
+.editor-title-field input { font-size: 15px; font-weight: 600; }
+.editor-grid3 { display: grid; grid-template-columns: 1fr 0.8fr 1.7fr; gap: 10px; }
+.editor-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.editor-grid2 textarea { height: 42px; min-height: 42px; }
+
+/* One bar across the whole width, with every colour on it. */
+.editor-color-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 5px 12px;
+  border: 1px solid #e6e2d8;
+  border-radius: 999px;
+  background: #fbf9f4;
+}
+
+.editor-bar-label { font: 600 9px var(--ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+
+.editor-color-bar .pick-colors { flex: 1; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; }
+.editor-color-bar .swatch { width: 20px; height: 20px; min-width: 20px; }
 .editor-capture-note { padding: 4px 7px; font: 600 8px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent); border-radius: 999px; }
 .editor-mount { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 2px 0 0; overflow: hidden; }
 .editor-mount > div { height: 100%; min-height: 0; grid-template-rows: auto auto minmax(120px, 1fr); }
@@ -3424,8 +3468,9 @@ body.sectioning .stage .object-bar { display: none; }
   .editor-mount .cre-box { min-height: 200px; }
   .editor-mount .cre-bar { max-height: 150px; }
   .editor-mount .cre-box { height: auto; min-height: 0; }
-  .editor-meta { grid-template-columns: 1fr; gap: 0; }
-  .editor-meta textarea { height: 36px; }
+  .editor-grid3, .editor-grid2 { grid-template-columns: 1fr; gap: 6px; }
+  .editor-color-bar { border-radius: 8px; flex-wrap: wrap; }
+  .editor-color-bar .pick-colors { flex-wrap: wrap; }
   .editor-head h2 { font-size: 16px; }
   .editor-hint { display: none; }
 }

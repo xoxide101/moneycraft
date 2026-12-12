@@ -5874,6 +5874,7 @@ function openEditor(id) {
   editorCaptureNote.textContent = note.capture ? `Captured ${note.capture.type}` : '';
   editorAttachments = cleanAttachments(note.attachments);
   renderEditorAttachments();
+  setAttachOpen(false);
   editorApi = window.CraftEditor.mount(editorMount, {
     html: note.html ? sanitizeRich(note.html) : textToHtml(note.text),
     groups: ['style', 'font', 'paragraph', 'insert', 'table', 'history'],
@@ -5907,11 +5908,26 @@ const ATTACH_MAX = 6;
 const ATTACH_BYTES = 400 * 1024;
 let editorAttachments = [];
 
+function setAttachOpen(open) {
+  const wrap = $('editor-attach');
+  if (!wrap) return;
+  wrap.classList.toggle('open', !!open);
+  $('editor-attach-toggle')?.setAttribute('aria-expanded', String(!!open));
+}
+
 function renderEditorAttachments() {
   const list = $('editor-attach-list');
   if (!list) return;
+  const toggle = $('editor-attach-toggle');
+  const hint = $('editor-attach-hint');
+  if (toggle) toggle.textContent = 'Files · ' + editorAttachments.length;
+  if (hint) {
+    hint.textContent = editorAttachments.length
+      ? editorAttachments[0].name + (editorAttachments.length > 1 ? ' and ' + (editorAttachments.length - 1) + ' more' : '')
+      : 'No files attached · up to ' + ATTACH_MAX + ', ' + bytesWords(ATTACH_BYTES) + ' each';
+  }
   if (!editorAttachments.length) {
-    list.innerHTML = `<p class="muted attach-empty">No files attached yet. A note can hold up to ${ATTACH_MAX} files, ${bytesWords(ATTACH_BYTES)} each.</p>`;
+    list.innerHTML = '<p class="muted attach-empty">No files attached yet.</p>';
     return;
   }
   list.innerHTML = editorAttachments
@@ -5989,6 +6005,7 @@ async function addAttachmentFiles(files) {
     });
   }
   renderEditorAttachments();
+  setAttachOpen(true);
 }
 
 function discardNewEditorNote() {
@@ -6104,6 +6121,9 @@ editorDialog.addEventListener('close', () => {
   editorMount.replaceChildren();
 });
 // The attached files list: add, view, open in a new window, remove.
+$('editor-attach-toggle')?.addEventListener('click', () => {
+  setAttachOpen(!$('editor-attach').classList.contains('open'));
+});
 $('editor-attach-add')?.addEventListener('click', () => $('editor-attach-input')?.click());
 $('editor-attach-input')?.addEventListener('change', async (event) => {
   const files = event.target.files;
