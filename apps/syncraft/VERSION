@@ -33,7 +33,10 @@ then each board with its book and folder. A board with sub-boards has a box to
 close or open that branch, and the app saves that fold. + sub makes a sub-board.
 A sub-board has its own cards, strings and ink, apart from the board above it.
 The Board view nests a sub-board inside the card of its parent. Delete a board
-and its sub-boards move up one level and stay.
+and its sub-boards move up one level and stay. The menu on a board card moves
+it under another board or makes it a top board. Drag one board card onto
+another to nest it. A closed branch hides all of its boards, and the count
+stays the same.
 
 Insert adds a chart card with nine types: bar, bar 3D, bar flat, pie, pie 3D,
 donut, line, area and scatter. Data writes one pair for each item. The drawing

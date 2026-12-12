@@ -913,6 +913,63 @@ body.sectioning .stage .zoom { display: none; }
 
 .card-fold:hover { color: #1a1c21; }
 
+.section-card .card-menu {
+  margin-left: auto;
+  padding: 0 3px;
+  font-size: 14px;
+  line-height: 1;
+  color: #7d7668;
+  cursor: pointer;
+}
+
+.section-card .card-menu:hover { color: #1a1c21; }
+
+.section-card[draggable="true"] { cursor: grab; }
+.section-card.dragging { opacity: 0.45; }
+
+.section-card.drop-target {
+  outline: 2px solid #8ad07a;
+  outline-offset: 2px;
+  box-shadow: 6px 8px 0 #cfe6c2;
+}
+
+.board-menu {
+  min-width: 230px;
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
+}
+
+.board-menu .menu-head {
+  margin: 2px 6px 6px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9aa0aa;
+}
+
+.board-menu .menu-empty {
+  margin: 2px 6px 8px;
+  font-size: 12px;
+  color: #9aa0aa;
+}
+
+.board-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.board-menu .menu-why {
+  color: #8b909a;
+  font-size: 11px;
+}
+
+.board-menu hr {
+  margin: 5px 4px;
+  border: 0;
+  border-top: 1px solid #3a3f48;
+}
+
 .section-card {
   display: flex;
   flex-direction: column;

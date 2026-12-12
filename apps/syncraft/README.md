@@ -342,6 +342,12 @@ when the branch is closed. The Board view nests each sub-board inside the card
 of its parent board, with the same ▸ box. When you delete a board, its
 sub-boards move up one level and stay.
 
+The **⋯** menu on a board card moves it: pick a board under **Move under…**, or
+pick **Make top board** to lift it out. Drag one board card onto another card
+to nest it in one step. A board cannot go under itself or under its own
+sub-boards, so the tree never makes a loop. A closed branch hides every board
+under it, and the board count does not change.
+
 The **Workbench** section shows the whole work as a tree: every binder, book,
 section, board and card, in the order it sits. The header counts them. Click a
 box to close or open a branch; boards start closed, so you can read the whole

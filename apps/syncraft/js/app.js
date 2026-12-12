@@ -205,6 +205,7 @@ const groupSubEl = $('group-subcategory');
 const groupInfoEl = $('group-info');
 const groupColorsEl = $('group-colors');
 const groupMenuEl = $('group-menu');
+const boardMenuEl = $('board-menu');
 const treeMenuEl = $('tree-menu');
 const linkRulesDialog = $('link-rules-dialog');
 const linkRuleListEl = $('link-rule-list');
@@ -1434,7 +1435,10 @@ function applySaved(saved) {
   if (saved.ui) {
     expanded = new Set(Array.isArray(saved.ui.expanded) ? saved.ui.expanded : []);
     outlineCollapsed = new Set(Array.isArray(saved.ui.outlineCollapsed) ? saved.ui.outlineCollapsed : []);
-    boardClosed = new Set(Array.isArray(saved.ui.boardClosed) ? saved.ui.boardClosed.filter((id) => typeof id === 'string').slice(0, 400) : []);
+    const boardIds = new Set(allPages().map((entry) => entry.page.id));
+    boardClosed = new Set(Array.isArray(saved.ui.boardClosed)
+      ? saved.ui.boardClosed.filter((id) => typeof id === 'string' && boardIds.has(id)).slice(0, 400)
+      : []);
     const sections = saved.ui.outlineSections;
     if (sections && typeof sections === 'object') {
       outlineSections = {
@@ -2094,11 +2098,14 @@ function renderSection() {
   const form = formFor(sectionView);
   const tab = form ? { label: form.name, color: form.color } : CATS.find((t) => t.key === sectionView) || { label: 'Section', color: '#ffd166' };
   const cards = form ? formCards(form) : sectionCards(sectionView);
+  const boardCount = sectionView === 'boards' ? allPages().length : 0;
   const count = form
     ? `Form ${form.n} of 11 · ${form.status}`
     : sectionView === 'workbench'
       ? '11 forms · whole workbench'
-      : cards.length === 1 ? '1 entry' : `${cards.length} entries`;
+      : sectionView === 'boards'
+        ? plural(boardCount, 'board')
+        : cards.length === 1 ? '1 entry' : `${cards.length} entries`;
   sectionViewEl.hidden = false;
   sectionViewEl.scrollTop = 0;
   const head =
@@ -2456,6 +2463,45 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
+// One tree of boards: each board with its sub-boards. A closed board hides its
+// whole branch, and every hidden board stays accounted for, so nothing jumps
+// back to the top. List, Board and the Workbench read the same tree.
+function boardTree() {
+  const pages = allPages();
+  const ids = new Set(pages.map((entry) => entry.page.id));
+  const children = new Map();
+  for (const entry of pages) {
+    const parent = entry.page.parentId && ids.has(entry.page.parentId) && entry.page.parentId !== entry.page.id ? entry.page.parentId : '';
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(entry);
+  }
+  const rows = [];
+  const seen = new Set();
+  const hidden = new Set();
+  const hide = (id) => {
+    for (const child of children.get(id) || []) {
+      if (seen.has(child.page.id) || hidden.has(child.page.id)) continue;
+      hidden.add(child.page.id);
+      hide(child.page.id);
+    }
+  };
+  const walk = (parentId, depth) => {
+    for (const entry of children.get(parentId) || []) {
+      if (seen.has(entry.page.id) || hidden.has(entry.page.id)) continue;
+      seen.add(entry.page.id);
+      rows.push({ entry, depth });
+      if (boardClosed.has(entry.page.id)) hide(entry.page.id);
+      else walk(entry.page.id, depth + 1);
+    }
+  };
+  walk('', 0);
+  // A board with a broken parent link still keeps its place at the top.
+  for (const entry of pages) {
+    if (!seen.has(entry.page.id) && !hidden.has(entry.page.id)) rows.push({ entry, depth: 0 });
+  }
+  return { pages, rows, children };
+}
+
 function sectionCards(key) {
   if (key === 'workbench') {
     return FORMS.map((form) => {
@@ -2524,28 +2570,14 @@ function sectionCards(key) {
       meta: plural(data.inbox.notes.length, 'idea'),
       color: '#9aa0aa',
     };
-    // Every board, with its sub-boards under it. A board stays closed until
-    // you open it, so a big work reads as a few lines.
-    const pages = allPages();
-    const ids = new Set(pages.map((entry) => entry.page.id));
-    const kids = new Map();
-    for (const entry of pages) {
-      const parent = entry.page.parentId && ids.has(entry.page.parentId) && entry.page.parentId !== entry.page.id ? entry.page.parentId : '';
-      if (!kids.has(parent)) kids.set(parent, []);
-      kids.get(parent).push(entry);
-    }
-    const rows = [];
-    const seen = new Set();
-    // A closed board hides its sub-boards; they are still accounted for, so the
-    // fallback below does not lift them back to the root.
-    const known = new Set();
-    const pushRow = (entry, depth) => {
-      seen.add(entry.page.id);
-      known.add(entry.page.id);
+    // Every board, with its sub-boards under it. A closed board hides its whole
+    // branch, but the fold state and the count stay the same.
+    const tree = boardTree();
+    const rows = tree.rows.map(({ entry, depth }) => {
       const binder = entry.notebook.binderId ? data.binders.find((b) => b.id === entry.notebook.binderId) : null;
       const ideas = entry.page.notes.filter((n) => n.class === 'note').length;
-      const sub = kids.get(entry.page.id) || [];
-      rows.push({
+      const sub = tree.children.get(entry.page.id) || [];
+      return {
         kind: 'board',
         id: entry.page.id,
         title: entry.page.name,
@@ -2556,18 +2588,8 @@ function sectionCards(key) {
         fold: sub.length ? entry.page.id : null,
         closed: boardClosed.has(entry.page.id),
         sub: entry.page.id,
-      });
-    };
-    const walk = (parentId, depth) => {
-      for (const entry of kids.get(parentId) || []) {
-        if (seen.has(entry.page.id)) continue;
-        pushRow(entry, depth);
-        for (const child of kids.get(entry.page.id) || []) known.add(child.page.id);
-        if (!boardClosed.has(entry.page.id)) walk(entry.page.id, depth + 1);
-      }
-    };
-    walk('', 0);
-    for (const entry of pages) if (!known.has(entry.page.id)) pushRow(entry, 0);
+      };
+    });
     return [inbox, ...rows];
   }
   if (key === 'groups') {
@@ -2622,8 +2644,12 @@ function sectionCardHtml(card) {
   const sub = card.sub
     ? `<span class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</span>`
     : '';
-  return `<button class="section-card" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
-    <span class="kicker">${fold}${esc(card.kicker)}${sub}</span>
+  const menu = card.kind === 'board'
+    ? `<span class="card-menu" data-board-menu="${esc(card.id)}" role="button" aria-label="Board menu" title="Board menu">⋯</span>`
+    : '';
+  const drag = card.kind === 'board' ? ' draggable="true"' : '';
+  return `<button class="section-card"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+    <span class="kicker">${fold}${esc(card.kicker)}${sub}${menu}</span>
     <b>${esc(truncateTitle(card.title))}</b>
     <span class="meta">${esc(card.meta)}</span>
   </button>`;
@@ -7171,6 +7197,70 @@ function closeGroupMenu() {
   groupMenuId = null;
 }
 
+/* ------------------------------------------------------------ board menu */
+
+let boardMenuId = null;
+
+// A board and every board under it. A move may not land in this set.
+function boardDescendants(id) {
+  const out = new Set([id]);
+  const tree = boardTree();
+  const walk = (parentId) => {
+    for (const child of tree.children.get(parentId) || []) {
+      if (out.has(child.page.id)) continue;
+      out.add(child.page.id);
+      walk(child.page.id);
+    }
+  };
+  walk(id);
+  return out;
+}
+
+// One owner of the board parent link. A board cannot sit under itself or under
+// one of its own sub-boards.
+function moveBoard(id, parentId) {
+  const hit = findPage(id);
+  if (!hit) return false;
+  const target = parentId ? findPage(parentId) : null;
+  if (parentId && (!target || boardDescendants(id).has(parentId))) {
+    toast('A board cannot sit under itself or its own sub-board.');
+    return false;
+  }
+  if ((hit.page.parentId || null) === (parentId || null)) return false;
+  mark();
+  hit.page.parentId = parentId || null;
+  if (parentId) boardClosed.delete(parentId);
+  persist();
+  renderSection();
+  toast(parentId ? 'Moved under “' + target.page.name + '”.' : 'Moved to the top level.');
+  return true;
+}
+
+function openBoardMenu(x, y, id) {
+  const hit = findPage(id);
+  if (!hit) return;
+  if (!groupMenuEl.hidden) closeGroupMenu();
+  if (!treeMenuEl.hidden) closeTreeMenu();
+  boardMenuId = id;
+  const banned = boardDescendants(id);
+  const others = allPages().filter((entry) => !banned.has(entry.page.id));
+  const buttons = others.map((entry) => `<button type="button" role="menuitem" data-board-move="${esc(id)}" data-board-target="${esc(entry.page.id)}">${esc(truncateTitle(entry.page.name))}<span class="menu-why">${esc(truncateTitle(entry.notebook.name))}</span></button>`);
+  const top = hit.page.parentId
+    ? `<hr><button type="button" role="menuitem" data-board-move="${esc(id)}" data-board-target="">Make top board</button>`
+    : '';
+  boardMenuEl.innerHTML = `<p class="menu-head">Move under…</p>${buttons.join('') || '<p class="menu-empty">No other board.</p>'}${top}`;
+  boardMenuEl.hidden = false;
+  const left = Math.max(8, Math.min(x, window.innerWidth - boardMenuEl.offsetWidth - 8));
+  const topY = Math.max(8, Math.min(y, window.innerHeight - boardMenuEl.offsetHeight - 8));
+  boardMenuEl.style.left = left + 'px';
+  boardMenuEl.style.top = topY + 'px';
+}
+
+function closeBoardMenu() {
+  boardMenuEl.hidden = true;
+  boardMenuId = null;
+}
+
 /* --------------------------------------------------------------- string menu */
 
 function closeLinkMenu() {
@@ -8945,7 +9035,8 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.key === 'Escape') {
-    if (!groupMenuEl.hidden) closeGroupMenu();
+    if (!boardMenuEl.hidden) closeBoardMenu();
+    else if (!groupMenuEl.hidden) closeGroupMenu();
     else if (!appMenuEl.hidden) closeAppMenu();
     else if (indexStack.length) back();
     else if (selected.size) selectNote(null);
@@ -9344,15 +9435,38 @@ treeMenuEl.addEventListener('click', (event) => {
   else if (item.dataset.treeAct === 'open') openIndex(id);
 });
 
+boardMenuEl.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-board-move]');
+  if (!item) return;
+  const id = item.dataset.boardMove;
+  const target = item.dataset.boardTarget || null;
+  closeBoardMenu();
+  moveBoard(id, target);
+});
+
 document.addEventListener('click', (event) => {
   if (!groupMenuEl.hidden && !event.target.closest('#group-menu')) closeGroupMenu();
   if (!treeMenuEl.hidden && !event.target.closest('#tree-menu')) closeTreeMenu();
+  if (!boardMenuEl.hidden && !event.target.closest('#board-menu') && !event.target.closest('[data-board-menu]')) closeBoardMenu();
+});
+
+// A press outside the menu closes it before a drag or a click starts.
+document.addEventListener('pointerdown', (event) => {
+  if (!boardMenuEl.hidden && !event.target.closest('#board-menu') && !event.target.closest('[data-board-menu]')) closeBoardMenu();
 });
 
 window.addEventListener('resize', closeGroupMenu);
 window.addEventListener('resize', closeTreeMenu);
+window.addEventListener('resize', closeBoardMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const boardMenuBtn = event.target.closest('[data-board-menu]');
+  if (boardMenuBtn) {
+    event.stopPropagation();
+    const box = boardMenuBtn.getBoundingClientRect();
+    openBoardMenu(box.left, box.bottom + 4, boardMenuBtn.dataset.boardMenu);
+    return;
+  }
   const boardFoldBtn = event.target.closest('[data-board-fold]');
   if (boardFoldBtn) {
     const id = boardFoldBtn.dataset.boardFold;
@@ -9459,6 +9573,67 @@ sectionViewEl.addEventListener('click', (event) => {
   if (!card) return;
   openCard(card.dataset.cardKind, card.dataset.cardId);
 });
+
+// Drag one board card onto another card in the Board view to make it a
+// sub-board. The dragged board and its own sub-boards are not targets.
+let dragBoardId = null;
+let dragRefusedId = null;
+
+function clearBoardDrag() {
+  dragBoardId = null;
+  dragRefusedId = null;
+  for (const card of sectionViewEl.querySelectorAll('.section-card')) card.classList.remove('dragging', 'drop-target');
+}
+
+sectionViewEl.addEventListener('dragstart', (event) => {
+  const card = event.target.closest('.section-card[draggable="true"]');
+  const id = card && card.dataset.cardId;
+  if (!id) return;
+  if (!boardMenuEl.hidden) closeBoardMenu();
+  dragBoardId = id;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', id);
+  }
+  card.classList.add('dragging');
+});
+
+sectionViewEl.addEventListener('dragover', (event) => {
+  if (!dragBoardId) return;
+  const card = event.target.closest('.section-card[draggable="true"]');
+  const target = card && card.dataset.cardId;
+  if (!target || target === dragBoardId || boardDescendants(dragBoardId).has(target)) {
+    if (target && target !== dragBoardId && dragRefusedId !== target) {
+      dragRefusedId = target;
+      toast('A board cannot sit under itself or its own sub-board.');
+    }
+    return;
+  }
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  card.classList.add('drop-target');
+});
+
+sectionViewEl.addEventListener('dragleave', (event) => {
+  const card = event.target.closest('.section-card[draggable="true"]');
+  if (card && !card.contains(event.relatedTarget)) card.classList.remove('drop-target');
+});
+
+sectionViewEl.addEventListener('drop', (event) => {
+  const card = event.target.closest('.section-card[draggable="true"]');
+  const source = dragBoardId || (event.dataTransfer && event.dataTransfer.getData('text/plain'));
+  clearBoardDrag();
+  if (!card || !source) return;
+  event.preventDefault();
+  const target = card.dataset.cardId;
+  if (!target || target === source || boardDescendants(source).has(target)) {
+    toast('A board cannot sit under itself or its own sub-board.');
+    return;
+  }
+  moveBoard(source, target);
+});
+
+sectionViewEl.addEventListener('dragend', clearBoardDrag);
 
 sectionViewEl.addEventListener('change', (event) => {
   const pageMove = event.target.closest('[data-move-page]');
