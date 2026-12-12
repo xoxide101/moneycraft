@@ -1398,6 +1398,7 @@ function setBoardFilter(tag, word) {
   persist();
   renderBoard();
   renderTagPanel();
+  renderChrome();
 }
 
 function setTagFilter(tag) {
@@ -1550,6 +1551,16 @@ $('tag-toggle')?.addEventListener('click', () => {
   tagsClosed = !tagsClosed;
   persist();
   applyTagsClosed();
+});
+
+// From any narrow view, one click shows the whole board again.
+$('whole-board')?.addEventListener('click', () => {
+  tagFilter = '';
+  wordFilter = '';
+  sectionView = null;
+  persist();
+  backToBoard();
+  toast('The whole board is back.');
 });
 
 function renderTagFilter(count) {
@@ -1759,6 +1770,9 @@ function renderChrome() {
   wrap.hidden = count < 2;
   wrap.textContent = count > 1 ? `Wrap ${count}` : 'Wrap';
   $('back').hidden = indexStack.length === 0;
+  // One way out of every narrow view: a section, a group, a tag or a keyword.
+  const whole = $('whole-board');
+  if (whole) whole.hidden = !(sectionView || viewParent || tagFilter || wordFilter);
   renderSizePanel();
 }
 
@@ -7476,6 +7490,7 @@ function linkMenuItems(target) {
     return [
       { key: 'idea', label: 'New idea here' },
       { key: 'props', label: 'Board properties…' },
+      { key: 'whole', label: 'Show the whole board', off: !(sectionView || viewParent || tagFilter || wordFilter) },
       { key: 'fit', label: 'Fit the board' },
       { key: 'simple', label: simpleView ? 'Full view' : 'Simple view' },
     ];
@@ -7827,6 +7842,15 @@ function runLinkMenu(key, target) {
   if (key === 'info') {
     if (target.kind === 'note') openProperties({ kind: 'note', id: target.noteId });
     else openProperties({ kind: 'link', id: target.linkId });
+    return;
+  }
+  if (key === 'whole') {
+    tagFilter = '';
+    wordFilter = '';
+    sectionView = null;
+    persist();
+    backToBoard();
+    toast('The whole board is back.');
     return;
   }
   if (key === 'props') {

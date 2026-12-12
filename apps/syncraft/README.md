@@ -413,8 +413,13 @@ shows what the object holds and nothing can change there:
 **⋯ → Properties…** opens the same board view. The dialog is read-only.
 
 A right-click on empty board gives a small menu: **New idea here** (at the
-point you clicked), **Board properties…**, **Fit the board**, and the Simple
-view switch.
+point you clicked), **Board properties…**, **Show the whole board**, **Fit the
+board**, and the Simple view switch.
+
+**Whole board** sits in the top bar when any narrow view is open: a section
+such as Loose ideas or Inbox, a group, a tag filter or a keyword filter. One
+click clears every one of them and shows the full board, so you never have to
+find it in the tree again.
 
 The tag panel also has a head row. A click on **Tags and keywords** closes the
 panel to one line. A click again opens it. The choice is saved. A OneNote
