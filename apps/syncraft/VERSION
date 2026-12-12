@@ -25,6 +25,8 @@ opens in Simple view. The 11 forms, the ladder and the layer column wait until
 the user picks View -> Simple view. The sync dialog keeps an optional copy on a
 server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
+window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
+another tool the board as JSON, and dispatch() makes one change at a time.
 
 A string takes a colour, a thickness (thread, string, yarn, rope) and a pin:
 little, normal or large. A new string starts with a little white pin. The pin

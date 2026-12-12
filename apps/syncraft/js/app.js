@@ -8563,6 +8563,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'sample') loadExampleWork();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
+  else if (action === 'agent') copyAgentSnapshot();
   else if (action === 'sync') openSyncDialog();
   else if (action === 'rules') openLinkRules();
   else if (action === 'input-plugins') openInputPlugins();
@@ -8924,6 +8925,241 @@ async function importOneNote(files) {
   fitSoon();
   toast(made.length === 1 ? '1 OneNote page opened.' : made.length + ' OneNote pages opened.');
 }
+
+/* ------------------------------------------------------------ agent bridge */
+
+// A clean read and write contract for another tool. It reads the app state,
+// not the page, so a tool never has to scrape the DOM. The same JSON comes from
+// window.__SYNCRAFT__, the ⋯ menu and the ?export=state URL.
+const AGENT_VERSION = 1;
+
+function agentCard(note) {
+  return {
+    id: note.id,
+    class: note.class,
+    kind: note.kind || 'note',
+    title: displayTitle(note),
+    text: String(note.text || ''),
+    subcategory: note.subcategory || 'General',
+    info: note.info || '',
+    stage: note.stage || 'idea',
+    color: note.color,
+    x: note.x,
+    y: note.y,
+    w: note.w,
+    h: note.h,
+    parentId: note.parentId || null,
+    num: Number(note.num) || 0,
+    tags: cleanTags(note.tags),
+    todos: cleanTodos(note.todos),
+    loose: note.loose || null,
+    rested: Boolean(note.restedAt),
+  };
+}
+
+function agentTreeRows() {
+  const page = activePage();
+  const { rows } = finalTree(activeNotes(), activeLinks(), (page && page.tree) || { ignored: [] });
+  return rows.map(({ note, depth, edge }) => ({
+    id: note.id,
+    title: displayTitle(note),
+    depth,
+    parentId: edge ? edge.parentId : null,
+    source: edge ? edge.source : null,
+    confidence: edge ? edge.confidence : null,
+    reason: edge ? edge.reason : 'root',
+  }));
+}
+
+function agentSnapshot() {
+  const info = activeInfo();
+  const page = activePage();
+  const notes = activeNotes();
+  const links = activeLinks();
+  const cards = notes.filter((note) => note.class === 'note');
+  return {
+    format: 'syncraft.snapshot',
+    version: AGENT_VERSION,
+    build: `${$('build-name')?.textContent || ''}${$('build-rev')?.textContent || ''}`.trim(),
+    savedAt: Number((load() || {}).savedAt) || null,
+    view: {
+      kind: active.kind,
+      pageId: active.pageId || null,
+      title: info.title,
+      zoom: Math.round(view.z * 1000) / 1000,
+      simple: simpleView,
+      strings: stringDepth,
+      pins: pinsOn,
+    },
+    counts: {
+      cards: notes.length,
+      ideas: cards.length,
+      groups: notes.length - cards.length,
+      loose: notes.filter((note) => note.loose).length,
+      links: links.length,
+      pins: pinsOn ? links.length : 0,
+    },
+    board: page
+      ? { id: page.id, name: info.title }
+      : { id: null, name: 'Inbox' },
+    cards: notes.map(agentCard),
+    links: links.map((link) => ({
+      id: link.id,
+      no: link.no,
+      from: link.from,
+      to: link.to,
+      two: Boolean(link.two),
+      color: link.color,
+      weight: link.w,
+      pin: normalizePin(link.pin),
+      kind: link.kind,
+      dir: link.dir,
+    })),
+    inferredTree: agentTreeRows(),
+    overrides: {
+      tree: (page && page.tree) || { ignored: [] },
+      ui: { strings: stringDepth, pins: pinsOn, zoom: Math.round(view.z * 1000) / 1000, simple: simpleView },
+    },
+  };
+}
+
+// Small, safe changes. Each one saves and redraws, then answers with the result.
+function agentDispatch(action) {
+  const type = String((action && action.type) || '');
+  const fail = (error) => ({ ok: false, error });
+  if (!type) return fail('Add a type.');
+  const note = action.id ? findActiveNote(action.id) : null;
+  const needsNote = ['moveCard', 'setCard', 'deleteCard'].includes(type);
+  if (needsNote && !note) return fail('No card with that id on this board.');
+  if (type === 'addCard') {
+    const size = CARD_PRESETS[action.size] || CARD_PRESETS.card;
+    const bx = Number.isFinite(action.x) ? action.x : boardCenter().x;
+    const by = Number.isFinite(action.y) ? action.y : boardCenter().y;
+    const p = freeSpot(bx, by, size.w, size.h);
+    mark();
+    const made = makeNote(
+      String(action.text || ''),
+      p.x - size.w / 2,
+      p.y - size.h / 2,
+      size.w,
+      size.h,
+      isColor(action.color) ? action.color : newColor,
+      { parentId: viewParent || null },
+    );
+    made.title = truncateTitle(action.title || contentTitle(made));
+    activeNotes().push(made);
+    persist();
+    renderAll();
+    return { ok: true, id: made.id, num: made.num };
+  }
+  if (type === 'moveCard') {
+    const x = Number(action.x);
+    const y = Number(action.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return fail('Add x and y numbers.');
+    mark();
+    note.x = x;
+    note.y = y;
+    persist();
+    renderBoard();
+    return { ok: true, id: note.id };
+  }
+  if (type === 'setCard') {
+    mark();
+    if (typeof action.title === 'string') note.title = truncateTitle(action.title);
+    if (typeof action.text === 'string') note.text = action.text.slice(0, NOTE_TEXT_MAX);
+    if (isColor(action.color)) note.color = action.color;
+    persist();
+    renderAll();
+    return { ok: true, id: note.id };
+  }
+  if (type === 'deleteCard') {
+    mark();
+    const notes = activeNotes();
+    const at = notes.indexOf(note);
+    if (at >= 0) notes.splice(at, 1);
+    selected.delete(note.id);
+    if (sel === note.id) sel = null;
+    persist();
+    renderAll();
+    return { ok: true, id: note.id };
+  }
+  if (type === 'openBoard') {
+    const hit = findPage(String(action.id || ''));
+    if (!hit) return fail('No board with that id.');
+    active = { kind: 'page', pageId: hit.page.id };
+    lastBoardId = hit.page.id;
+    sectionView = null;
+    viewParent = null;
+    indexStack = [];
+    sel = null;
+    selected.clear();
+    persist();
+    renderAll();
+    return { ok: true, id: hit.page.id, name: hit.page.name };
+  }
+  if (type === 'openSection') {
+    if (action.section === null || action.section === 'board') {
+      backToBoard();
+      return { ok: true, section: 'board' };
+    }
+    openSection(String(action.section || ''));
+    return { ok: true, section: action.section };
+  }
+  if (type === 'undo' || type === 'redo') {
+    (type === 'undo' ? undo : redo)();
+    return { ok: true };
+  }
+  return fail('Unknown type. Use addCard, moveCard, setCard, deleteCard, openBoard, openSection, undo or redo.');
+}
+
+function agentExportRequested() {
+  const params = new URLSearchParams(location.search);
+  return params.get('export') === 'state' || params.get('debug') === 'json';
+}
+
+function showAgentState() {
+  const text = JSON.stringify(agentSnapshot(), null, 2);
+  document.body.replaceChildren();
+  const pre = document.createElement('pre');
+  pre.id = 'agent-state';
+  pre.style.cssText = 'margin:0;padding:16px;white-space:pre-wrap;font:12px/1.45 ui-monospace,monospace;background:#fff;color:#111';
+  pre.textContent = text;
+  document.body.append(pre);
+  document.title = 'Syncraft state';
+}
+
+function snapshotText() {
+  return JSON.stringify(agentSnapshot(), null, 2);
+}
+
+function copyAgentSnapshot() {
+  const text = snapshotText();
+  const done = () => toast('The snapshot is on the clipboard. Paste it into another tool.');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => downloadSnapshot(text));
+    return;
+  }
+  downloadSnapshot(text);
+}
+
+function downloadSnapshot(text) {
+  const blob = new Blob([text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'syncraft-state.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('The snapshot was downloaded.');
+}
+
+window.__SYNCRAFT__ = {
+  version: AGENT_VERSION,
+  getState: agentSnapshot,
+  getInferredTree: () => agentTreeRows(),
+  exportSnapshot: snapshotText,
+  dispatch: agentDispatch,
+};
 
 /* ------------------------------------------------------------------- sync */
 
@@ -10188,6 +10424,9 @@ requestAnimationFrame(() => { frameBoard(savedZoom || 0); clearFromDock(); });
 if (!boot) {
   setTimeout(() => toast('Simple view is on. View → Simple view shows the tabs, ladder and layer column.'), 1400);
 }
+// ?export=state shows the same JSON that window.__SYNCRAFT__ returns, so another
+// tool can fetch the page and read the board without the DOM.
+if (agentExportRequested()) setTimeout(showAgentState, 900);
 
 $('sync-save')?.addEventListener('click', saveSync);
 $('sync-off')?.addEventListener('click', syncOff);

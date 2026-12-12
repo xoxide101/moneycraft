@@ -235,6 +235,32 @@ tools** does the same. Existing copies keep their old view.
   by hand; **Turn off** returns to this browser only.
 - The top bar shows the build number from `build.json` in the app folder.
 
+## Read the state from another tool
+
+Syncraft reads and writes its state in memory, so another tool should not scrape
+the page. Use the small bridge instead:
+
+- `window.__SYNCRAFT__.getState()` returns the board: cards, strings, the
+  inferred tree with its reasons, and the saved overrides.
+- `window.__SYNCRAFT__.getInferredTree()` returns the tree rows only.
+- `window.__SYNCRAFT__.exportSnapshot()` returns the same JSON as a string.
+- `window.__SYNCRAFT__.dispatch(action)` makes one change and answers
+  `{ok: true}` or `{ok: false, error}`.
+
+Actions: `addCard` (`title`, `text`, `x`, `y`, `color`), `moveCard` (`id`, `x`,
+`y`), `setCard` (`id`, `title`, `text`, `color`), `deleteCard` (`id`),
+`openBoard` (`id`), `openSection` (`section`), `undo` and `redo`.
+
+Open `index.html?export=state` (or `?debug=json`) to get the JSON as a plain
+page that any fetcher can read. **⋯ → Copy agent snapshot** puts the same JSON
+on the clipboard, and downloads it when the clipboard is blocked.
+
+```js
+const s = window.__SYNCRAFT__.getState();
+console.log(s.counts, s.inferredTree[0]);
+window.__SYNCRAFT__.dispatch({ type: 'addCard', title: 'From a tool', text: 'Hello' });
+```
+
 ## Keys
 
 | Key | Action |
