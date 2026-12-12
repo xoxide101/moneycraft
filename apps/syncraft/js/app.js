@@ -5153,10 +5153,25 @@ function spotFree(x, y, w, h, ignoreId) {
   ));
 }
 
+// The part of the board on screen, in board units.
+function viewBox() {
+  const stage = $('stage');
+  if (!stage) return null;
+  const z = view.z || 1;
+  const inset = dockInset();
+  return {
+    left: -view.x / z + 12,
+    top: (-view.y - inset) / z + 12,
+    right: (stage.clientWidth - view.x) / z - 12,
+    bottom: (stage.clientHeight - view.y - inset) / z - 12,
+  };
+}
+
 function freeSpot(x, y, w, h, ignoreId) {
   const left = x - w / 2;
   const top = y - h / 2;
   if (spotFree(left, top, w, h, ignoreId)) return { x, y };
+  const box = viewBox();
   const stepX = w + SPOT_GAP + 8;
   const stepY = h + SPOT_GAP + 8;
   const offsets = [];
@@ -5164,13 +5179,19 @@ function freeSpot(x, y, w, h, ignoreId) {
     for (let dx = -5; dx <= 5; dx += 1) offsets.push([dx, dy]);
   }
   offsets.sort((a, b) => (a[0] * a[0] + a[1] * a[1]) - (b[0] * b[0] + b[1] * b[1]));
+  let fallback = null;
   for (const [dx, dy] of offsets) {
     if (!dx && !dy) continue;
     const nx = left + dx * stepX;
     const ny = top + dy * stepY;
-    if (spotFree(nx, ny, w, h, ignoreId)) return { x: nx + w / 2, y: ny + h / 2 };
+    if (!spotFree(nx, ny, w, h, ignoreId)) continue;
+    // A spot on screen is better than a free spot off the edge.
+    if (box && nx >= box.left && ny >= box.top && nx + w <= box.right && ny + h <= box.bottom) {
+      return { x: nx + w / 2, y: ny + h / 2 };
+    }
+    if (!fallback) fallback = { x: nx + w / 2, y: ny + h / 2 };
   }
-  return { x, y };
+  return fallback || { x, y };
 }
 
 // A card can grow when its text lands. Move it once more if it now covers
