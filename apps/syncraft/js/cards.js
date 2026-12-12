@@ -1,0 +1,849 @@
+// Syncraft cards: the text and the parts of every card on a board.
+// The renderer takes the board context it reads, so this module keeps no app
+// state and the board module can draw a card at any time.
+
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=14';
+
+const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+export function resizeHandles() {
+  return RESIZE_DIRS.map((dir) => {
+    const handle = document.createElement('span');
+    handle.className = 'note-resize';
+    handle.dataset.resize = dir;
+    handle.title = 'Drag to resize';
+    handle.setAttribute('aria-hidden', 'true');
+    return handle;
+  });
+}
+
+export function noteSubLine(note) {
+  const sub = document.createElement('div');
+  sub.className = 'note-sub';
+  sub.textContent = truncateTitle(note.subcategory) || 'General';
+  sub.title = note.subcategory || 'General';
+  return sub;
+}
+
+export function noteTags(note) {
+  const list = cleanTags(note.tags);
+  if (!list.length) return null;
+  const row = document.createElement('div');
+  row.className = 'note-tags';
+  for (const tag of list.slice(0, 3)) {
+    const chip = document.createElement('span');
+    chip.className = 'note-tag';
+    chip.textContent = '#' + tag;
+    row.append(chip);
+  }
+  if (list.length > 3) {
+    const more = document.createElement('span');
+    more.className = 'note-tag more';
+    more.textContent = '+' + (list.length - 3);
+    more.title = list.slice(3).map((tag) => '#' + tag).join(' ');
+    row.append(more);
+  }
+  return row;
+}
+
+// The to-do list of a card. A click on a row marks the task done.
+export function noteTodos(note) {
+  const list = cleanTodos(note.todos);
+  if (!list.length) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'note-todos';
+  const open = list.filter((task) => !task.done).length;
+  const head = document.createElement('span');
+  head.className = 'note-todos-head';
+  head.textContent = open ? open + (open === 1 ? ' task' : ' tasks') : 'All done';
+  wrap.append(head);
+  list.slice(0, 6).forEach((task, index) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'todo-row' + (task.done ? ' done' : '');
+    row.dataset.todo = String(index);
+    row.title = task.done ? 'Mark as not done' : 'Mark as done';
+    const box = document.createElement('span');
+    box.className = 'todo-box';
+    box.textContent = task.done ? '✓' : '';
+    const label = document.createElement('span');
+    label.className = 'todo-text';
+    label.textContent = task.text;
+    row.append(box, label);
+    wrap.append(row);
+  });
+  if (list.length > 6) {
+    const more = document.createElement('span');
+    more.className = 'todo-more';
+    more.textContent = '+' + (list.length - 6) + ' more';
+    wrap.append(more);
+  }
+  return wrap;
+}
+
+export function noteInfoLine(note) {
+  if (!String(note.info || '').trim()) return null;
+  const info = document.createElement('div');
+  info.className = 'note-info';
+  info.textContent = truncateTitle(note.info);
+  info.title = note.info;
+  return info;
+}
+
+export function listAnchorBtn(anchor) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'list-anchor' + (anchor === 'group' ? ' group' : '');
+  btn.dataset.anchor = anchor;
+  btn.setAttribute('aria-label', 'String anchor');
+  btn.title = anchor === 'group' ? 'Drag a string from the list title' : 'Drag a string from this item';
+  return btn;
+}
+
+// The rows of a list card. Each item has an anchor at its left and right end,
+// and the title has one anchor for the whole list.
+// A document card: headings, paragraphs, bullets, checks and highlights.
+// Each section is a string end, just like a list item.
+export function docBody(note, ctx) {
+  const body = document.createElement('div');
+  body.className = 'doc-body';
+  const pinned = new Set();
+  for (const item of ctx.notes) {
+    if (!item.excerpt || (item.excerpt.docId || item.excerpt.cardId) !== note.id) continue;
+    const src = ctx.excerptSource(item);
+    pinned.add(src ? src.sec.id : item.excerpt.sectionId);
+  }
+  // A closed heading shows how many lines it holds.
+  const foldedCount = new Map();
+  let foldAt = -1;
+  let foldOwner = -1;
+  note.doc.sections.forEach((sec, index) => {
+    const d = Math.min(5, Math.max(0, Number(sec.depth) || 0));
+    if (foldAt >= 0 && d > foldAt) {
+      foldedCount.set(foldOwner, (foldedCount.get(foldOwner) || 0) + 1);
+      return;
+    }
+    foldAt = -1;
+    foldOwner = -1;
+    if (sec.collapsed && (sec.kind === 'h1' || sec.kind === 'h2')) {
+      foldAt = d;
+      foldOwner = index;
+      foldedCount.set(index, 0);
+    }
+  });
+  let numRun = 0;
+  // A collapsed heading hides the lines under it until the next line at its
+  // own level or above.
+  let hideBelow = -1;
+  note.doc.sections.forEach((sec, index) => {
+    const depth = Math.min(5, Math.max(0, Number(sec.depth) || 0));
+    if (hideBelow >= 0 && depth > hideBelow) return;
+    hideBelow = -1;
+    if (sec.kind !== 'num') numRun = 0;
+    const row = document.createElement('div');
+    row.className = 'doc-sec doc-' + sec.kind;
+    row.dataset.sec = sec.id;
+    row.dataset.depth = String(depth);
+    if (depth) row.style.setProperty('--indent', depth * 11 + 'px');
+    const text = document.createElement('div');
+    text.className = 'doc-text';
+    if (sec.kind === 'check') {
+      const box = document.createElement('button');
+      box.type = 'button';
+      box.className = 'doc-box';
+      box.dataset.docCheck = sec.id;
+      box.setAttribute('role', 'checkbox');
+      box.setAttribute('aria-checked', sec.checked ? 'true' : 'false');
+      box.title = sec.checked ? 'Mark as not done' : 'Mark as done';
+      box.textContent = sec.checked ? '☑' : '☐';
+      text.append(box, ctx.inlineNode(sec.text));
+    } else if (sec.kind === 'bullet') {
+      const dot = document.createElement('span');
+      dot.className = 'doc-bullet';
+      dot.textContent = '•';
+      text.append(dot, ctx.inlineNode(sec.text));
+    } else if (sec.kind === 'num') {
+      numRun += 1;
+      const no = document.createElement('span');
+      no.className = 'doc-count';
+      no.textContent = numRun + '.';
+      text.append(no, ctx.inlineNode(sec.text));
+    } else if (sec.kind === 'mark') {
+      const mark = document.createElement('mark');
+      mark.textContent = sec.text;
+      text.append(mark);
+    } else if (sec.kind === 'quote') {
+      text.classList.add('doc-quote-text');
+      text.append(ctx.inlineNode(sec.text));
+    } else if (sec.kind === 'code') {
+      const code = document.createElement('code');
+      code.className = 'doc-code';
+      code.textContent = sec.text;
+      text.append(code);
+    } else if (sec.kind === 'table') {
+      const table = document.createElement('table');
+      table.className = 'doc-table';
+      String(sec.text || '').split(';').map((lineRow) => lineRow.trim()).filter(Boolean).forEach((lineRow, index) => {
+        const tr = document.createElement('tr');
+        lineRow.split('|').map((cell) => cell.trim()).forEach((cell) => {
+          const cellEl = document.createElement(index === 0 ? 'th' : 'td');
+          cellEl.append(ctx.inlineNode(cell));
+          tr.append(cellEl);
+        });
+        table.append(tr);
+      });
+      text.append(table);
+    } else if (sec.kind === 'date') {
+      const time = document.createElement('time');
+      time.className = 'doc-date';
+      time.dateTime = String(sec.text || '').slice(0, 10);
+      time.textContent = ctx.formatDate(sec.text);
+      text.append(time);
+    } else if (sec.kind === 'file') {
+      const file = document.createElement('button');
+      file.type = 'button';
+      file.className = 'doc-file';
+      file.dataset.docFile = sec.id;
+      file.textContent = (sec.file && sec.file.name ? '\ud83d\udcce ' + sec.file.name : '\ud83d\udcce Attach a file');
+      file.title = sec.file ? 'Open or save ' + sec.file.name : 'Attach a file to this line';
+      text.append(file);
+    } else {
+      text.append(ctx.inlineNode(sec.text));
+    }
+    row.classList.add('kind-' + sec.kind);
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'doc-pin' + (pinned.has(sec.id) ? ' on' : '');
+    pin.dataset.docPin = sec.id;
+    pin.textContent = pinned.has(sec.id) ? 'Unpin' : 'Pin';
+    pin.title = pinned.has(sec.id) ? 'Take this line off the board' : 'Put this line on the board as its own card';
+    if (sec.hl) row.classList.add('hl');
+    const highlight = document.createElement('button');
+    highlight.type = 'button';
+    highlight.className = 'doc-hl' + (sec.hl ? ' on' : '');
+    highlight.dataset.docHl = sec.id;
+    highlight.textContent = '\u2605';
+    highlight.title = sec.hl ? 'Remove the highlight' : 'Highlight this line for the wheel';
+    highlight.setAttribute('aria-pressed', sec.hl ? 'true' : 'false');
+    const kindPick = document.createElement('select');
+    kindPick.className = 'doc-kind';
+    kindPick.dataset.docKind = sec.id;
+    kindPick.title = 'The kind of this line';
+    DOC_KINDS.forEach((kind) => {
+      const option = document.createElement('option');
+      option.value = kind.v;
+      option.textContent = kind.label;
+      if (kind.v === sec.kind) option.selected = true;
+      kindPick.append(option);
+    });
+    // A heading with lines under it folds. A heading or a bullet also moves
+    // one branch left or right.
+    const next = note.doc.sections[index + 1];
+    const hasKids = Boolean(next) && Math.min(5, Math.max(0, Number(next.depth) || 0)) > depth;
+    const bits = [listAnchorBtn('sec:' + sec.id + ':left'), kindPick];
+    if (hasKids && (sec.kind === 'h1' || sec.kind === 'h2')) {
+      const fold = document.createElement('button');
+      fold.type = 'button';
+      fold.className = 'doc-fold';
+      fold.dataset.docFold = sec.id;
+      fold.textContent = sec.collapsed ? '\u25b8' : '\u25be';
+      fold.title = sec.collapsed ? 'Open this branch' : 'Collapse this branch';
+      fold.setAttribute('aria-expanded', sec.collapsed ? 'false' : 'true');
+      bits.push(fold);
+    }
+    bits.push(text);
+    const closed = foldedCount.get(index) || 0;
+    if (closed) {
+      const count = document.createElement('span');
+      count.className = 'doc-fold-count';
+      count.textContent = closed + (closed === 1 ? ' line' : ' lines');
+      count.title = closed + ' lines are closed in this branch';
+      bits.push(count);
+    }
+    if (['h1', 'h2', 'bullet', 'num'].includes(sec.kind)) {
+      const outdent = document.createElement('button');
+      outdent.type = 'button';
+      outdent.className = 'doc-depth';
+      outdent.dataset.docOutdent = sec.id;
+      outdent.textContent = '\u2039';
+      outdent.title = 'Move this line one branch left';
+      const indent = document.createElement('button');
+      indent.type = 'button';
+      indent.className = 'doc-depth';
+      indent.dataset.docIndent = sec.id;
+      indent.textContent = '\u203a';
+      indent.title = 'Move this line one branch right';
+      bits.push(outdent, indent);
+    }
+    bits.push(highlight, pin, listAnchorBtn('sec:' + sec.id + ':right'));
+    row.append(...bits);
+    body.append(row);
+    if (sec.collapsed && (sec.kind === 'h1' || sec.kind === 'h2')) hideBelow = depth;
+  });
+  if (!note.doc.sections.length) {
+    const empty = document.createElement('p');
+    empty.className = 'list-empty';
+    empty.textContent = 'No section yet.';
+    body.append(empty);
+  }
+  // The check lines are true or false values. This line counts them and shows
+  // the AND of them all: every line must be true for AND to be true.
+  const checks = note.doc.sections.filter((sec) => sec.kind === 'check');
+  if (checks.length) {
+    const on = checks.filter((sec) => sec.checked).length;
+    const all = on === checks.length;
+    const sum = document.createElement('div');
+    sum.className = 'doc-sum' + (all ? ' all' : '');
+    sum.textContent = 'Checks: ' + on + ' of ' + checks.length + ' true \u00b7 AND ' + (all ? 'true' : 'false');
+    sum.title = 'A check line is true when it is ticked. AND is true only when every line is true.';
+    body.append(sum);
+  }
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'doc-add';
+  add.dataset.docAdd = '1';
+  add.textContent = '+ line';
+  add.title = 'Add a line to this document';
+  const wheel = document.createElement('button');
+  wheel.type = 'button';
+  wheel.className = 'doc-wheel';
+  wheel.dataset.docWheel = '1';
+  wheel.textContent = 'Wheel';
+  wheel.title = 'One card for each highlighted line, around this document';
+  const foot = document.createElement('div');
+  foot.className = 'doc-foot';
+  foot.append(add, wheel);
+  body.append(foot);
+  return body;
+}
+
+export function listBody(note) {
+  const body = document.createElement('div');
+  body.className = 'list-body';
+  const rows = note.list.items;
+  const folded = Boolean(note.list.folded);
+  const showFirst = 6;
+  // A long list shows its first six rows until you open it.
+  const shown = folded && rows.length > 9 ? rows.slice(0, showFirst) : rows;
+  let count = 0;
+  shown.forEach((item) => {
+    // A heading item keeps the title of a list that was combined into this card.
+    if (item.heading) {
+      const head = document.createElement('div');
+      head.className = 'list-heading';
+      head.textContent = item.text || 'List';
+      body.append(head);
+      return;
+    }
+    count += 1;
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    row.dataset.item = item.id;
+    const num = document.createElement('span');
+    num.className = 'list-num';
+    num.textContent = 'L' + count;
+    const span = document.createElement('span');
+    span.className = 'list-text';
+    span.dataset.item = item.id;
+    span.textContent = item.text || 'Item ' + count;
+    span.title = (item.text ? item.text + ' · ' : '') + 'Double-click to rename';
+    row.append(listAnchorBtn('item:' + item.id + ':left'), num, span, listAnchorBtn('item:' + item.id + ':right'));
+    body.append(row);
+  });
+  if (!note.list.items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'list-empty';
+    empty.textContent = 'No item yet. Right-click the card and pick Add item.';
+    body.append(empty);
+  }
+  if (rows.length > 9) {
+    const foot = document.createElement('div');
+    foot.className = 'list-fold';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'list-fold-btn';
+    btn.dataset.listFold = '1';
+    btn.textContent = folded ? 'Show all ' + rows.length : 'Show first ' + showFirst + ' of ' + rows.length;
+    btn.title = folded ? 'Open the whole list' : 'Fold this long list';
+    foot.append(btn);
+    body.append(foot);
+  }
+  body.append(listAnchorBtn('group'));
+  return body;
+}
+
+// A small stack of the cards inside a group. Hover it, or focus it with the
+// keyboard, to read the titles of the cards inside.
+export function indexStack(children, ctx) {
+  const wrap = document.createElement('span');
+  wrap.className = 'index-stack';
+  wrap.tabIndex = 0;
+  wrap.setAttribute('aria-label', (children.length === 1 ? '1 idea' : children.length + ' ideas') + ' inside. Hover or focus to read their titles.');
+  children.slice(0, 5).forEach((child, index) => {
+    const mini = document.createElement('span');
+    mini.className = 'index-mini';
+    mini.style.setProperty('--mini', ctx.colorHex(child.color));
+    mini.style.setProperty('--i', String(index));
+    wrap.append(mini);
+  });
+  if (children.length > 5) {
+    const more = document.createElement('span');
+    more.className = 'index-stack-more';
+    more.textContent = '+' + (children.length - 5);
+    wrap.append(more);
+  }
+  const tip = document.createElement('span');
+  tip.className = 'index-titles';
+  tip.setAttribute('role', 'tooltip');
+  const head = document.createElement('b');
+  head.textContent = children.length === 1 ? '1 idea inside' : children.length + ' ideas inside';
+  tip.append(head);
+  children.slice(0, 8).forEach((child) => {
+    const line = document.createElement('span');
+    line.textContent = ctx.displayTitle(child);
+    tip.append(line);
+  });
+  if (children.length > 8) {
+    const more = document.createElement('span');
+    more.className = 'more';
+    more.textContent = '+' + (children.length - 8) + ' more';
+    tip.append(more);
+  }
+  wrap.append(tip);
+  return wrap;
+}
+
+// The word on the card: its stage, or the kind of card it is.
+export function cardLabel(note) {
+  if (note.class === 'index') return 'Group';
+  if (note.capture) return note.capture.type;
+  if (note.kind === 'list') return 'List';
+  if (note.kind === 'doc') return 'Doc';
+  return STAGE_LABEL[note.stage] || 'Idea';
+}
+
+// The badge text: the document and the pin, short enough for a card.
+export function shortRef(pin) {
+  const doc = String(pin.docId || pin.cardId || '').replace(/[^a-z0-9]/gi, '').slice(0, 8);
+  const id = String(pin.pinId || '').replace(/[^a-z0-9]/gi, '').slice(-4);
+  return (doc || 'doc') + '#' + (id || '0000');
+}
+
+export function excerptEl(note, ctx) {
+  const el = document.createElement('article');
+  el.className = 'note excerpt' + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.dataset.id = note.id;
+  el.dataset.class = note.class;
+  el.style.left = note.x + 'px';
+  el.style.top = note.y + 'px';
+  el.style.width = note.w + 'px';
+  el.style.height = note.h + 'px';
+  el.style.setProperty('--tilt', '0deg');
+
+  const src = ctx.excerptSource(note);
+  const head = document.createElement('div');
+  head.className = 'excerpt-head';
+  const badge = document.createElement('button');
+  badge.type = 'button';
+  badge.className = 'excerpt-badge';
+  badge.dataset.excerptOpen = '1';
+  badge.textContent = shortRef(note.excerpt);
+  badge.title = 'Open the source document at this line';
+  const from = document.createElement('span');
+  from.className = 'excerpt-from';
+  from.textContent = src ? truncateTitle(ctx.displayTitle(src.doc)) : 'Source is gone';
+  head.append(badge, from);
+
+  const body = document.createElement('div');
+  body.className = 'excerpt-text';
+  if (!src) {
+    body.textContent = 'The document or the line was deleted.';
+  } else if (src.sec.kind === 'mark') {
+    const mark = document.createElement('mark');
+    mark.textContent = src.sec.text;
+    body.append(mark);
+  } else if (src.sec.kind === 'check') {
+    body.textContent = (src.sec.checked ? '☑ ' : '☐ ') + src.sec.text;
+  } else if (src.sec.kind === 'bullet' || src.sec.kind === 'num') {
+    body.textContent = '• ';
+    body.append(ctx.inlineNode(src.sec.text));
+  } else if (src.sec.kind === 'code' || src.sec.kind === 'table') {
+    body.textContent = src.sec.text;
+  } else {
+    body.append(ctx.inlineNode(src.sec.text));
+  }
+
+  const foot = document.createElement('div');
+  foot.className = 'excerpt-foot';
+  if (src && src.heading) {
+    const where = document.createElement('span');
+    where.className = 'excerpt-where';
+    where.textContent = src.changed ? 'changed \u00b7 ' + src.heading : src.heading;
+    where.title = src.heading;
+    if (src.changed) where.classList.add('changed');
+    foot.append(where);
+  }
+  const acts = document.createElement('span');
+  acts.className = 'excerpt-acts';
+  if (src) {
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.dataset.excerptOpen = '1';
+    open.textContent = 'Open';
+    open.title = 'Go to the document';
+    acts.append(open);
+  }
+  const unpin = document.createElement('button');
+  unpin.type = 'button';
+  unpin.dataset.excerptUnpin = '1';
+  unpin.textContent = 'Unpin';
+  unpin.title = 'Take this line off the board';
+  acts.append(unpin);
+  const label = document.createElement('span');
+  label.className = 'excerpt-tag';
+  label.textContent = 'EXCERPT';
+  acts.append(label);
+  foot.append(acts);
+
+  el.append(head, body, foot, ...resizeHandles());
+  return el;
+}
+
+// A chart card: a small set of values drawn as one of nine chart types.
+export function chartSeries(note) {
+  const data = (note.chart && note.chart.data) || [];
+  return data.length ? data : [{ label: 'A', value: 3 }, { label: 'B', value: 5 }, { label: 'C', value: 2 }];
+}
+
+export function shadeColor(hex, percent) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const amt = Math.round(2.55 * percent);
+  const r = Math.min(255, Math.max(0, (n >> 16) + amt));
+  const g = Math.min(255, Math.max(0, ((n >> 8) & 0xff) + amt));
+  const b = Math.min(255, Math.max(0, (n & 0xff) + amt));
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+}
+
+export function chartSvg(note, width, height) {
+  const type = (note.chart && note.chart.type) || 'bar';
+  const data = chartSeries(note);
+  const W = Math.max(140, width - 14);
+  const H = Math.max(90, height - 46);
+  const pad = { l: 12, r: 12, t: 14, b: 22 };
+  const innerW = Math.max(20, W - pad.l - pad.r);
+  const innerH = Math.max(20, H - pad.t - pad.b);
+  const max = Math.max(1, ...data.map((item) => Math.max(0, Number(item.value) || 0)));
+  const parts = [];
+  const colour = (i) => CHART_COLORS[i % CHART_COLORS.length];
+  const label = (text, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="8" fill="#6b6b6b">${esc(String(text).slice(0, 7))}</text>`;
+  if (type === 'pie' || type === 'donut' || type === 'pie3d') {
+    const cx = W / 2;
+    const cy = H / 2 + 4;
+    const r = Math.min(innerW, innerH) / 2;
+    const inner = type === 'donut' ? r * 0.52 : 0;
+    const tilt = type === 'pie3d' ? 0.62 : 1;
+    const total = data.reduce((sum, item) => sum + Math.max(0, Number(item.value) || 0), 0) || 1;
+    parts.push(`<g transform="translate(${cx} ${cy}) scale(1 ${tilt})">`);
+    let a0 = -Math.PI / 2;
+    data.forEach((item, i) => {
+      const frac = Math.max(0, Number(item.value) || 0) / total;
+      const a1 = a0 + frac * Math.PI * 2;
+      if (frac <= 0) { a0 = a1; return; }
+      const at = (rad, ang) => [Math.cos(ang) * rad, Math.sin(ang) * rad];
+      const [x0, y0] = at(r, a0);
+      const [x1, y1] = at(r, a1);
+      const large = frac > 0.5 ? 1 : 0;
+      let d;
+      if (inner) {
+        const [ix1, iy1] = at(inner, a1);
+        const [ix0, iy0] = at(inner, a0);
+        d = `M ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} L ${ix1} ${iy1} A ${inner} ${inner} 0 ${large} 0 ${ix0} ${iy0} Z`;
+      } else {
+        d = `M 0 0 L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
+      }
+      parts.push(`<path d="${d}" fill="${colour(i)}" stroke="#fffdf7" stroke-width="1"/>`);
+      a0 = a1;
+    });
+    parts.push('</g>');
+  } else if (type === 'bar' || type === 'bar3d') {
+    const gap = innerW / data.length;
+    const bw = Math.max(5, gap * 0.55);
+    const depth = type === 'bar3d' ? Math.min(9, bw * 0.32) : 0;
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const bh = (value / max) * innerH;
+      const x = pad.l + i * gap + (gap - bw) / 2;
+      const y = pad.t + innerH - bh;
+      parts.push(`<rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
+      if (depth) {
+        parts.push(`<path d="M ${x} ${y} l ${depth} ${-depth} h ${bw} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -12)}"/>`);
+        parts.push(`<path d="M ${x + bw} ${y} l ${depth} ${-depth} v ${bh} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -28)}"/>`);
+      }
+      parts.push(label(item.label, x + bw / 2, pad.t + innerH + 12));
+    });
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else if (type === 'hbar') {
+    const gap = innerH / data.length;
+    const bh = Math.max(5, gap * 0.55);
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const bw = (value / max) * innerW;
+      const y = pad.t + i * gap + (gap - bh) / 2;
+      parts.push(`<rect x="${pad.l}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
+      parts.push(`<text x="${pad.l + 2}" y="${y + bh + 8}" font-size="7" fill="#6b6b6b">${esc(String(item.label).slice(0, 10))}</text>`);
+    });
+  } else if (type === 'line' || type === 'area') {
+    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
+    const pts = data.map((item, i) => [pad.l + i * step, pad.t + innerH - (Math.max(0, Number(item.value) || 0) / max) * innerH]);
+    if (type === 'area') {
+      parts.push(`<path d="M ${pts[0][0]} ${pad.t + innerH} L ${pts.map((p) => p.join(' ')).join(' L ')} L ${pts[pts.length - 1][0]} ${pad.t + innerH} Z" fill="${colour(0)}" opacity="0.22"/>`);
+    }
+    parts.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${colour(0)}" stroke-width="2"/>`);
+    pts.forEach((p, i) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${colour(0)}"/>`));
+    data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else {
+    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const x = pad.l + i * step;
+      const y = pad.t + innerH - (value / max) * innerH;
+      parts.push(`<circle cx="${x}" cy="${y}" r="${Math.max(2.5, 2.5 + (value / max) * 4)}" fill="${colour(i)}" opacity="0.85"/>`);
+    });
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(type)} chart">${parts.join('')}</svg>`;
+}
+
+export function chartEl(note, ctx) {
+  const el = document.createElement('article');
+  el.className = 'note chart' + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.dataset.id = note.id;
+  el.dataset.class = note.class;
+  el.style.left = note.x + 'px';
+  el.style.top = note.y + 'px';
+  el.style.width = note.w + 'px';
+  el.style.height = note.h + 'px';
+  el.style.setProperty('--tilt', '0deg');
+
+  const body = document.createElement('div');
+  body.className = 'chart-body';
+  body.innerHTML = chartSvg(note, note.w, note.h);
+
+  const bar = document.createElement('div');
+  bar.className = 'chart-bar';
+  const pick = document.createElement('select');
+  pick.className = 'chart-pick';
+  pick.dataset.chartType = '1';
+  pick.title = 'The chart type';
+  CHART_TYPES.forEach((item) => {
+    const option = document.createElement('option');
+    option.value = item.v;
+    option.textContent = item.label;
+    if (item.v === note.chart.type) option.selected = true;
+    pick.append(option);
+  });
+  const dataBtn = document.createElement('button');
+  dataBtn.type = 'button';
+  dataBtn.dataset.chartData = '1';
+  dataBtn.textContent = 'Data';
+  dataBtn.title = 'Change the values of this chart';
+  bar.append(pick, dataBtn);
+
+  el.append(body, bar, ...resizeHandles());
+  return el;
+}
+
+// A pin sits on every box, loose items too, so a string can start anywhere.
+function flowPinButton() {
+  const pin = document.createElement('button');
+  pin.type = 'button';
+  pin.className = 'flow-pin';
+  pin.dataset.flowPin = '1';
+  pin.title = 'Drag a string from here to another box';
+  pin.setAttribute('aria-label', 'Flow pin');
+  return pin;
+}
+
+export function renderNote(note, ctx) {
+  if (note.chart) return chartEl(note, ctx);
+  if (note.excerpt) return excerptEl(note, ctx);
+  const isIndex = note.class === 'index';
+  const isLoose = Boolean(note.loose);
+  const capture = note.capture || null;
+  const el = document.createElement('article');
+  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.dataset.id = note.id;
+  el.dataset.class = note.class;
+  el.dataset.color = note.color;
+  el.style.setProperty('--note', ctx.colorHex(note.color));
+  el.style.left = note.x + 'px';
+  el.style.top = note.y + 'px';
+  el.style.width = note.w + 'px';
+  el.style.height = note.h + 'px';
+  el.style.setProperty('--tilt', tiltFor(note.id) + 'deg');
+  if (isLoose) {
+    el.classList.add('loose', 'loose-' + note.loose);
+    el.style.setProperty('--tilt', '0deg');
+    const body = document.createElement('span');
+    body.className = 'loose-body';
+    const word = document.createElement('span');
+    word.className = 'loose-word';
+    word.textContent = note.text || (note.loose === 'scrap' ? 'Scrap paper' : note.loose === 'text' ? 'Loose note' : '');
+    body.append(word);
+    const acts = document.createElement('span');
+    acts.className = 'loose-acts';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.dataset.looseEdit = '1';
+    edit.textContent = 'Text';
+    edit.title = 'Change the text of this loose item';
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.dataset.looseCard = '1';
+    card.textContent = 'Card';
+    card.title = 'Make this loose item a card';
+    acts.append(edit, card);
+    el.append(body, acts, flowPinButton(), ...resizeHandles());
+    return el;
+  }
+
+  const tape = document.createElement('span');
+  tape.className = 'note-tape';
+  tape.setAttribute('aria-hidden', 'true');
+
+  const badge = document.createElement('span');
+  badge.className = 'class-badge';
+  badge.textContent = cardLabel(note);
+  const badgeNo = document.createElement('b');
+  badgeNo.className = 'card-no';
+  badgeNo.textContent = '#' + ctx.cardNumber(note);
+  badgeNo.title = 'Card number ' + ctx.cardNumber(note);
+  badge.append(' ', badgeNo);
+
+  if (isIndex) {
+    const kids = ctx.notes
+      .filter((n) => n.parentId === note.id)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    const held = kids.length;
+    const title = document.createElement('div');
+    title.className = 'index-title';
+    title.textContent = ctx.displayTitle(note);
+
+    const count = document.createElement('span');
+    count.className = 'index-count';
+    count.textContent = held === 1 ? '1 idea inside' : held + ' ideas inside';
+
+    const actions = document.createElement('span');
+    actions.className = 'index-actions';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.dataset.editGroup = '1';
+    edit.textContent = 'Edit group';
+    edit.title = 'Edit this group';
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.dataset.openGroup = '1';
+    open.textContent = 'Go to group';
+    open.title = 'Open this group';
+    actions.append(edit, open);
+
+    el.append(tape, badge);
+    if (note.restedAt) el.append(restMark());
+    el.append(title, noteSubLine(note));
+    const groupInfo = noteInfoLine(note);
+    if (groupInfo) el.append(groupInfo);
+    // The stack and the count share one row, so the card keeps its size.
+    const countRow = document.createElement('span');
+    countRow.className = 'index-count-row';
+    if (held) countRow.append(indexStack(kids, ctx));
+    countRow.append(count);
+    el.append(countRow, actions, ...resizeHandles());
+    return el;
+  }
+
+  const text = document.createElement('div');
+  text.className = 'note-text';
+  const rich = note.html ? ctx.sanitizeRich(note.html) : '';
+  if (rich) {
+    text.classList.add('rich');
+    text.innerHTML = rich;
+  } else {
+    text.textContent = note.text;
+  }
+  text.spellcheck = false;
+
+  el.append(tape, badge);
+  if (note.restedAt) el.append(restMark());
+  if (capture && capture.image) {
+    const media = document.createElement('div');
+    media.className = 'capture-media';
+    const img = document.createElement('img');
+    img.src = capture.image;
+    img.alt = capture.fileName || 'Captured image';
+    media.append(img);
+    el.append(media);
+  }
+  const title = document.createElement('div');
+  title.className = 'note-title';
+  title.textContent = ctx.displayTitle(note);
+  el.append(title, noteSubLine(note));
+  const info = noteInfoLine(note);
+  if (info) el.append(info);
+  const tags = noteTags(note);
+  if (tags) el.append(tags);
+  const todos = noteTodos(note);
+  if (todos) el.append(todos);
+  if (note.kind === 'list' && note.list) el.append(listBody(note));
+  if (note.kind === 'doc' && note.doc) el.append(docBody(note, ctx));
+  el.append(text);
+  if (capture) {
+    const meta = document.createElement('div');
+    meta.className = 'capture-meta';
+    const line = document.createElement('span');
+    line.className = 'capture-meta-line';
+    line.textContent = [`Form: ${capture.form}`, capture.linkLabel ? `Linked to ${capture.linkLabel}` : ''].filter(Boolean).join(' · ');
+    meta.append(line);
+    const actions = document.createElement('span');
+    actions.className = 'capture-actions';
+    const webUrl = String(note.text || '').match(/https?:\/\/\S+/i)?.[0];
+    if (webUrl) {
+      const openUrl = document.createElement('button');
+      openUrl.type = 'button';
+      openUrl.dataset.openUrl = webUrl;
+      openUrl.textContent = 'Open link';
+      openUrl.title = webUrl;
+      actions.append(openUrl);
+    }
+    if (capture.linkId) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.dataset.openLink = '1';
+      open.textContent = 'Open linked item';
+      open.title = `Open ${capture.linkLabel || 'the linked item'}`;
+      actions.append(open);
+    }
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.dataset.editCapture = '1';
+    edit.textContent = 'Edit details';
+    actions.append(edit);
+    meta.append(actions);
+    el.append(meta);
+  }
+  el.append(flowPinButton(), ...resizeHandles());
+  return el;
+}
+
+export function restMark() {
+  const mark = document.createElement('span');
+  mark.className = 'rest-mark';
+  mark.textContent = 'Rest';
+  return mark;
+}
+
+export function tiltFor(id) {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  return ((hash % 260) / 100 - 1.3).toFixed(2);
+}
