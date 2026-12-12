@@ -7457,6 +7457,7 @@ function linkMenuItems(target) {
     const mine = links.filter((link) => link.from === target.noteId || link.to === target.noteId);
     const note = findActiveNote(target.noteId);
     return [
+      { key: 'info', label: 'Properties…' },
       { key: 'tie', label: 'Add string from this card' },
       note && note.class !== 'index' && note.list
         ? { key: 'item', label: 'Add item to the list' }
@@ -7476,7 +7477,8 @@ function linkMenuItems(target) {
   const link = links.find((item) => item.id === target.linkId);
   if (!link) return [];
   return [
-    { key: 'props', label: 'Properties…' },
+    { key: 'info', label: 'Properties…' },
+    { key: 'props', label: 'Show its panel' },
     { key: 'two', label: link.two ? 'Make it one-way' : 'Make it two-way' },
     { key: 'thread', label: 'Show this thread' },
     { key: 'cut', label: 'Cut this string' },
@@ -7784,6 +7786,11 @@ function runLinkMenu(key, target) {
   }
   if (key === 'section' && target.kind === 'note') {
     addDocSection(target.noteId);
+    return;
+  }
+  if (key === 'info') {
+    if (target.kind === 'note') openProperties({ kind: 'note', id: target.noteId });
+    else openProperties({ kind: 'link', id: target.linkId });
     return;
   }
   if (key === 'props') {
@@ -8786,6 +8793,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();
+  else if (action === 'props') openProperties({ kind: 'board' });
   else if (action === 'sync') openSyncDialog();
   else if (action === 'rules') openLinkRules();
   else if (action === 'input-plugins') openInputPlugins();
@@ -9147,6 +9155,170 @@ async function importOneNote(files) {
   fitSoon();
   toast(made.length === 1 ? '1 OneNote page opened.' : made.length + ' OneNote pages opened.');
 }
+
+/* -------------------------------------------------------------- properties */
+
+function propsColor(value) {
+  if (typeof value !== 'string') return '#8a8375';
+  if (COLOR_HEX_RE.test(value)) return value;
+  return NOTE_HEX[value] || '#8a8375';
+}
+
+function noteKindLabel(note) {
+  if (note.class === 'index') return 'Group';
+  if (note.loose) return 'Loose idea';
+  if (note.capture) return 'Capture';
+  if (note.doc) return 'Document';
+  if (note.list) return 'List';
+  if (note.excerpt) return 'Pinned line';
+  return 'Idea';
+}
+
+function noteKeywordsOf(note, limit = 8) {
+  const text = [note.title, note.text, note.info].filter(Boolean).join(' ').toLowerCase();
+  const out = [];
+  for (const word of text.match(/[a-z][a-z'-]{3,}/g) || []) {
+    if (KEYWORD_STOP.has(word) || out.includes(word)) continue;
+    out.push(word);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+function propRow(label, value) {
+  return `<div class="prop-row"><span class="prop-label">${esc(label)}</span><span class="prop-value">${value}</span></div>`;
+}
+
+function propNoteLink(note) {
+  if (!note) return '<span class="prop-quiet">Missing card</span>';
+  return `<button type="button" class="prop-link" data-prop-note="${esc(note.id)}">${esc(displayTitle(note))}</button>`;
+}
+
+function propStringRow(link, id) {
+  const other = findActiveNote(link.from === id ? link.to : link.from);
+  const arrow = link.from === id ? '→' : '←';
+  return `<button type="button" class="prop-link" data-prop-link="${esc(link.id)}">${arrow} ${esc(other ? displayTitle(other) : 'Missing card')}${link.no ? ' · #' + link.no : ''}</button>`;
+}
+
+function propsShell(title, sub, body) {
+  const dialog = $('props-dialog');
+  if (!dialog) return;
+  $('props-title').textContent = title;
+  $('props-sub').textContent = sub;
+  $('props-body').innerHTML = body;
+  if (!dialog.open) dialog.showModal();
+  $('props-body').scrollTop = 0;
+}
+
+function openProperties(target) {
+  const kind = target && target.kind;
+  if (kind === 'note') propsNote(target.id);
+  else if (kind === 'link') propsLink(target.id);
+  else propsBoard();
+}
+
+function propsNote(id) {
+  const note = findActiveNote(id);
+  if (!note) return;
+  const notes = activeInfo().notes;
+  const mine = activeLinks().filter((link) => link.from === id || link.to === id);
+  const holder = note.parentId ? notes.find((item) => item.id === note.parentId) : null;
+  const kids = notes.filter((item) => item.parentId === id);
+  const tags = cleanTags(note.tags);
+  const words = noteKeywordsOf(note);
+  const todos = cleanTodos(note.todos);
+  const done = todos.filter((task) => task.done).length;
+  const back = '<button type="button" class="prop-back" data-prop-back>← All objects</button>';
+  const rows = [
+    propRow('Kind', esc(noteKindLabel(note))),
+    propRow('Number', '#' + (Number(note.num) || 0)),
+    propRow('Stage', esc(STAGE_LABEL[note.stage] || 'Idea')),
+    propRow('Colour', `<span class="prop-dot" style="background:${propsColor(note.color)}"></span> ${esc(note.color || '')}`),
+    propRow('Place', `x ${Math.round(note.x)} · y ${Math.round(note.y)} · ${Math.round(note.w)} × ${Math.round(note.h)}`),
+    propRow('Sits in', holder ? propNoteLink(holder) : '<span class="prop-quiet">Top of the board</span>'),
+    kids.length ? propRow('Holds', kids.length + (kids.length === 1 ? ' card' : ' cards')) : '',
+    propRow('Tags', tags.length
+      ? tags.map((tag) => `<span class="prop-chip${tag.startsWith('!') ? ' special' : ''}">${esc(tagLabel(tag))}</span>`).join(' ')
+      : '<span class="prop-quiet">No tags</span>'),
+    propRow('Keywords', words.length
+      ? words.map((word) => `<span class="prop-chip">${esc(word)}</span>`).join(' ')
+      : '<span class="prop-quiet">No words</span>'),
+    todos.length ? propRow('To-dos', done + ' of ' + todos.length + ' done') : '',
+    note.doc ? propRow('Document', (note.doc.sections || []).length + ' lines') : '',
+    note.excerpt ? propRow('Pinned from', esc((note.excerpt.headingPath || 'a document') + ' · ' + String(note.excerpt.quoteText || '').slice(0, 60))) : '',
+    propRow('Strings', mine.length ? mine.map((link) => propStringRow(link, id)).join('') : '<span class="prop-quiet">No strings</span>'),
+    note.info ? propRow('Info', esc(note.info)) : '',
+    propRow('Id', `<code>${esc(note.id)}</code>`),
+  ].filter(Boolean).join('');
+  propsShell(displayTitle(note), 'One object on this board.', back + rows);
+}
+
+function propsLink(id) {
+  const link = activeLinks().find((item) => item.id === id);
+  if (!link) return;
+  const from = findActiveNote(link.from);
+  const to = findActiveNote(link.to);
+  const back = '<button type="button" class="prop-back" data-prop-back>← All objects</button>';
+  const rows = [
+    propRow('Number', '#' + (Number(link.no) || 0)),
+    propRow('From', propNoteLink(from)),
+    propRow('To', propNoteLink(to)),
+    propRow('Direction', link.two ? 'Two-way' : 'One-way'),
+    propRow('Colour', `<span class="prop-dot" style="background:${propsColor(link.color)}"></span> ${esc(link.color || '')}`),
+    propRow('Weight', (Number(link.w) || 1) + ' px'),
+    propRow('Pin', esc((LINK_PINS.find((item) => item.key === normalizePin(link.pin)) || {}).name || 'Little pin')),
+    propRow('Id', `<code>${esc(link.id)}</code>`),
+  ].join('');
+  propsShell('String #' + (Number(link.no) || 0), 'One string between two cards.', back + rows);
+}
+
+function propsBoard() {
+  const info = activeInfo();
+  const notes = activeInfo().notes;
+  const cards = notes.filter((note) => note.class === 'note');
+  const groups = notes.filter((note) => note.class === 'index');
+  const links = activeLinks();
+  const tags = tagTally();
+  const words = wordTally();
+  const path = String(info.crumb || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const list = notes.map((note) => {
+    const tagText = cleanTags(note.tags).map(tagLabel).join(' ');
+    const wordText = noteKeywordsOf(note, 3).join(' ');
+    return `<button type="button" class="prop-item" data-prop-note="${esc(note.id)}">
+      <span class="prop-num">${Number(note.num) ? '#' + note.num : ''}</span>
+      <span class="prop-name">${esc(displayTitle(note))}</span>
+      <span class="prop-meta">${esc([noteKindLabel(note), tagText, wordText].filter(Boolean).join(' · '))}</span>
+    </button>`;
+  }).join('');
+  const rows = [
+    propRow('Board', esc(info.title)),
+    propRow('Place', esc(path || 'Inbox')),
+    propRow('Holds', cards.length + ' ideas · ' + groups.length + (groups.length === 1 ? ' group' : ' groups') + ' · ' + links.length + (links.length === 1 ? ' string' : ' strings')),
+    propRow('Tags', tags.length
+      ? tags.map(({ tag, count }) => `<span class="prop-chip${tag.startsWith('!') ? ' special' : ''}">${esc(tagLabel(tag))} ${count}</span>`).join(' ')
+      : '<span class="prop-quiet">No tags</span>'),
+    propRow('Keywords', words.length
+      ? words.slice(0, 12).map(([word, count]) => `<span class="prop-chip">${esc(word)} ${count}</span>`).join(' ')
+      : '<span class="prop-quiet">No words</span>'),
+  ].join('');
+  const head = `<div class="prop-list-head"><span>Object</span><span>${notes.length} on this board</span></div>`;
+  propsShell('Properties', 'Every object on this board.', rows + head + `<div class="prop-list">${list || '<span class="prop-quiet">No objects.</span>'}</div>`);
+}
+
+const propsDialogEl = $('props-dialog');
+propsDialogEl?.addEventListener('click', (event) => {
+  if (event.target.closest('[data-prop-back]')) {
+    propsBoard();
+    return;
+  }
+  const noteBtn = event.target.closest('[data-prop-note]');
+  if (noteBtn) {
+    propsNote(noteBtn.dataset.propNote);
+    return;
+  }
+  const linkBtn = event.target.closest('[data-prop-link]');
+  if (linkBtn) propsLink(linkBtn.dataset.propLink);
+});
 
 /* ------------------------------------------------------------ agent bridge */
 
@@ -10232,7 +10404,8 @@ groupMenuEl.addEventListener('click', (event) => {
   if (!item) return;
   const id = groupMenuId;
   closeGroupMenu();
-  if (item.dataset.groupAct === 'edit') openGroupEditor(id);
+  if (item.dataset.groupAct === 'info') openProperties({ kind: 'note', id });
+  else if (item.dataset.groupAct === 'edit') openGroupEditor(id);
   else if (item.dataset.groupAct === 'open') openIndex(id);
 });
 

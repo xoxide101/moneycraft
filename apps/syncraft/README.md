@@ -396,7 +396,21 @@ cards. Those are the topics that travel together.
 
 The filter saves with the work and comes back after a reload. Opening another
 board clears it. `window.__SYNCRAFT__.getState()` also returns `tags` and
-`keywords` with their counts. A OneNote
+`keywords` with their counts.
+
+## Properties
+
+Right-click a card, a group or a string, and pick **Properties…**. The dialog
+shows what the object holds and nothing can change there:
+
+- a card: kind, number, stage, colour, place and size, the card it sits in,
+  the cards it holds, its tags, its keywords, to-dos, document lines, the
+  pinned line, and every string in and out;
+- a string: number, both ends, direction, colour, weight and pin;
+- the board: its place, the counts, every tag and keyword, and a list of every
+  object with its kind, tags and keywords. A click on a row opens that object.
+
+**⋯ → Properties…** opens the same board view. The dialog is read-only. A OneNote
 `.one` notebook file cannot be read; use the HTML export. OneNote pictures stay
 out of the import.
 
