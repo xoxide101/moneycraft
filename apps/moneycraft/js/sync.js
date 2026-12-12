@@ -23,6 +23,9 @@ const REJECTED_KEY = 'rejectedOps';
 const listeners = new Set();
 let running = false;
 let timer = null;
+// Once automatic mode confirms this static host has no /api/sync endpoint,
+// stop polling every 15s until the user explicitly clicks Sync now.
+let autoNoServer = false;
 
 export let status = {
   state: 'idle',
@@ -117,10 +120,12 @@ async function forgetAccepted(ops) {
   if (next.length !== entries.length) await setMeta(REJECTED_KEY, next);
 }
 
-export async function syncNow() {
+export async function syncNow({ force = false } = {}) {
   if (running) return;
 
   const { mode } = getConnection();
+  if (force) autoNoServer = false;
+  if (mode === 'auto' && autoNoServer && !force) return;
   const quarantined = await rejectedOps().catch(() => []);
   emit({ mode, rejected: quarantined });
 
@@ -263,6 +268,7 @@ export async function syncNow() {
       err instanceof TypeError || err.noApi || err.status === 404 || err.status === 405;
 
     if (mode === 'auto' && noServer) {
+      autoNoServer = true;
       emit({
         state: 'local',
         message: 'No server found — data stays in this browser',
@@ -295,9 +301,12 @@ export function startAutoSync() {
     if (document.visibilityState === 'visible') void syncNow();
   });
   setInterval(() => {
-    // Browser-only mode has nothing to send; polling it just reads the outbox
-    // every 15 seconds for no reason.
-    if (document.visibilityState === 'visible' && getConnection().mode !== 'local') void syncNow();
+    // Browser-only mode (or a static host already detected as having no API)
+    // has nothing to send; avoid polling /api/sync every 15 seconds.
+    const { mode } = getConnection();
+    if (document.visibilityState === 'visible' && mode !== 'local' && !(mode === 'auto' && autoNoServer)) {
+      void syncNow();
+    }
   }, 15000);
   void pendingOps().then((rows) => emit({ pending: rows.length }));
 }

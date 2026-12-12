@@ -307,6 +307,7 @@ export function paintRibbon({ tabsEl, groupsEl, route, groups, ctx }) {
     items: [
       { label: 'Sync now', run: () => ctx?.sync(), hint: 'Send queued changes to the server' },
       { label: 'Download backup', run: () => downloadBackup(), hint: 'Save a JSON backup of every row' },
+      { label: 'Print', run: () => window.print(), hint: 'Print this page (Ctrl+P)' },
     ],
   };
 

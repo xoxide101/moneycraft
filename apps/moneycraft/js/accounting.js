@@ -406,16 +406,27 @@ export function balanceSheet(data, asOf = todayISO()) {
       value: model.bookBalanceTo(account, data.transactions || [], date),
       source: 'account',
     }));
-  const creditAccounts = accounts
-    .filter((account) => isDebtType(account.type))
-    .map((account) => ({
-      code: codeOf(account),
-      label: account.name,
-      value: Math.abs(
-        Math.min(0, model.bookBalanceTo(account, data.transactions || [], date)),
-      ),
-      source: 'account',
-    }));
+  const creditAccounts = [];
+  const overpaidCreditAssets = [];
+  for (const account of accounts.filter((a) => isDebtType(a.type))) {
+    const bal = model.bookBalanceTo(account, data.transactions || [], date);
+    if (bal < 0) {
+      creditAccounts.push({
+        code: codeOf(account),
+        label: account.name,
+        value: Math.abs(bal),
+        source: 'account',
+      });
+    } else if (bal > 0) {
+      // An overpaid credit card or loan carries a credit in your favor (asset).
+      overpaidCreditAssets.push({
+        code: codeOf(account),
+        label: `${account.name} (credit balance)`,
+        value: bal,
+        source: 'account',
+      });
+    }
+  }
   // Standard balance-sheet accounts that are not already covered by bank
   // balances, open invoices or stock: fixed assets, prepaid costs and the
   // liability accounts kept by hand (tax, payroll, deferred revenue).
@@ -438,10 +449,15 @@ export function balanceSheet(data, asOf = todayISO()) {
       source: 'account',
     }));
 
+  // Only count payments made on or before `date` so historical as-of balance
+  // sheets and net-worth trends never drop receivables/payables early.
+  const paymentsToDate = live(data.payments).filter((p) => dateOf(p.date) <= date);
+  const billPaymentsToDate = live(data.billPayments).filter((p) => dateOf(p.date) <= date);
+
   let receivable = 0;
   const receivableRows = [];
   for (const invoice of invoices) {
-    const totals = model.invoiceTotals(invoice, data.invoiceLines || [], data.payments || []);
+    const totals = model.invoiceTotals(invoice, data.invoiceLines || [], paymentsToDate);
     if (totals.due > 0) {
       receivable += totals.due;
       receivableRows.push({
@@ -458,7 +474,7 @@ export function balanceSheet(data, asOf = todayISO()) {
   let payable = 0;
   const payableRows = [];
   for (const bill of bills) {
-    const totals = model.billTotals(bill, data.billLines || [], data.billPayments || []);
+    const totals = model.billTotals(bill, data.billLines || [], billPaymentsToDate);
     if (totals.due > 0) {
       payable += totals.due;
       payableRows.push({
@@ -482,19 +498,26 @@ export function balanceSheet(data, asOf = todayISO()) {
     0,
   );
 
+  // Supplier credits held are amounts vendors owe you (Asset / prepaid credit),
+  // whereas customer account credits are amounts you owe customers (Liability).
   const assets = [
     ...cash,
     ...investments,
     ...otherAssets,
+    ...overpaidCreditAssets,
     ...receivableRows,
+    ...(supplierCredit > 0
+      ? [{ code: '1150', label: 'Supplier credit held', value: supplierCredit, source: 'supplier credits' }]
+      : []),
     { code: '1200', label: 'Inventory at weighted cost', value: inventory.value, source: 'stock movements' },
   ];
   const liabilities = [
     ...creditAccounts,
     ...otherLiabilities,
     ...payableRows,
-    { code: '2400', label: 'Customer account credit', value: customerCredit, source: 'credit notes' },
-    { code: '2100', label: 'Supplier credit held', value: supplierCredit, source: 'supplier credits' },
+    ...(customerCredit > 0
+      ? [{ code: '2400', label: 'Customer account credit', value: customerCredit, source: 'credit notes' }]
+      : []),
   ];
   const totalAssets = assets.reduce((total, row) => total + row.value, 0);
   const totalLiabilities = liabilities.reduce((total, row) => total + row.value, 0);

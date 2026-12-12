@@ -7,6 +7,7 @@ import * as state from './state.js';
 import { scheduleSync } from './sync.js';
 import { COMMAND_HELP, runCommand } from './commands.js';
 import { createUndoStore } from './undo.js';
+import { getQuickActions, isPinned, togglePin } from './qat.js';
 
 const HISTORY_KEY = 'moneycraft.command.history';
 
@@ -15,6 +16,7 @@ let historyAt = 0;
 let panel = null;
 let input = null;
 let output = null;
+let suggestionsEl = null;
 
 function readHistory() {
   try {
@@ -63,12 +65,68 @@ function toggle() {
   else close();
 }
 
+function renderSuggestions(query = '') {
+  if (!suggestionsEl) return;
+  const actions = getQuickActions();
+  const q = String(query || '').trim().toLowerCase();
+  const matches = q
+    ? actions
+        .filter((a) => `${a.label} ${a.keywords || ''}`.toLowerCase().includes(q))
+        .slice(0, 6)
+    : actions.slice(0, 6);
+
+  if (!matches.length) {
+    suggestionsEl.hidden = true;
+    suggestionsEl.replaceChildren();
+    return;
+  }
+
+  suggestionsEl.hidden = false;
+  suggestionsEl.replaceChildren(
+    ...matches.map((item) => {
+      const pinned = isPinned(item.id);
+      return el(
+        'div',
+        { class: 'cmd-suggest-row' },
+        el(
+          'button',
+          {
+            type: 'button',
+            class: 'cmd-suggest-btn',
+            onclick: () => {
+              close();
+              item.run();
+            },
+          },
+          el('span', { class: 'cmd-suggest-ico' }, item.icon),
+          el('span', { class: 'cmd-suggest-lbl' }, item.label),
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            class: `cmd-pin-btn${pinned ? ' is-pinned' : ''}`,
+            title: pinned ? 'Remove from Quick Access Toolbar' : 'Pin to Quick Access Toolbar',
+            onclick: (e) => {
+              e.stopPropagation();
+              togglePin(item.id);
+              renderSuggestions(input?.value || '');
+            },
+          },
+          pinned ? '📌 Pinned' : '📌 Pin',
+        ),
+      );
+    }),
+  );
+}
+
 function open() {
   if (!panel) return;
   panel.hidden = false;
   input?.focus();
+  renderSuggestions(input?.value || '');
   if (output && output.childElementCount === 0) {
-    print('Command line ready. Type help for the list, or try:', 'muted');
+    print('Tell Me & Command Line ready. Click a quick action above, or run a command:', 'muted');
     print('  balance', 'ok');
     print('  spend 12.50 at "Blue Bottle" from Chequing', 'ok');
   }
@@ -89,9 +147,11 @@ function build({ refresh }) {
     autocomplete: 'off',
     autocapitalize: 'off',
     spellcheck: 'false',
-    placeholder: 'spend 12.50 at "Blue Bottle" from Chequing — or help',
-    'aria-label': 'Command',
+    placeholder: 'Search actions (invoice, plan, print, theme) or run a command (spend 12.50…) — help',
+    'aria-label': 'Tell me or command',
+    oninput: (e) => renderSuggestions(e.target.value),
   });
+  suggestionsEl = el('div', { class: 'cmd-suggest', id: 'cmd-suggest', hidden: true });
   output = el('div', { class: 'cmd-out', id: 'cmd-out', role: 'status', 'aria-live': 'polite' });
 
   const runButton = el(
@@ -121,14 +181,15 @@ function build({ refresh }) {
 
   panel = el(
     'section',
-    { class: 'cmdbar no-print', id: 'cmdbar', hidden: true, 'aria-label': 'Command line' },
+    { class: 'cmdbar no-print', id: 'cmdbar', hidden: true, 'aria-label': 'Tell me and command line' },
     el(
       'div',
       { class: 'cmd-head' },
-      el('strong', {}, 'Command line'),
-      el('span', { class: 'cmd-hint' }, 'Ctrl+K to open · Esc to close · help for commands'),
+      el('strong', {}, 'Tell me / Command line'),
+      el('span', { class: 'cmd-hint' }, 'Ctrl+K or Alt+Q to open · Esc to close · 📌 pin actions to top bar'),
     ),
     form,
+    suggestionsEl,
     output,
   );
   document.body.append(panel);
@@ -202,7 +263,8 @@ function build({ refresh }) {
 export function createCommandBar({ refresh }) {
   build({ refresh });
   document.addEventListener('keydown', (event) => {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+    const k = event.key.toLowerCase();
+    if (((event.ctrlKey || event.metaKey) && !event.altKey && k === 'k') || (event.altKey && !event.ctrlKey && !event.metaKey && k === 'q')) {
       event.preventDefault();
       toggle();
     }

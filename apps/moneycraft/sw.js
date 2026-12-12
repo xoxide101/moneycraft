@@ -1,5 +1,5 @@
 // Offline app shell. Never cache the API or the server's PHP gate.
-const CACHE = 'moneycraft-shell-v46';
+const CACHE = 'moneycraft-shell-v54';
 
 const SHELL = [
   './',
@@ -24,6 +24,7 @@ const SHELL = [
   './js/inventory.js',
   './js/delivery.js',
   './js/accounting.js',
+  './js/doubleEntry.js',
   './js/attachments.js',
   './js/audit.js',
   './js/accountTypes.js',
@@ -34,6 +35,17 @@ const SHELL = [
   './js/codes.js',
   './js/commands.js',
   './js/commandbar.js',
+  './js/qat.js',
+  './js/rail.js',
+  './js/desktop.js',
+  './js/goals.js',
+  './js/rules.js',
+  './js/quickadd.js',
+  './js/history.js',
+  './js/trial.js',
+  './js/subscriptions.js',
+  './js/checkprint.js',
+  './js/insights.js',
   './js/payments.js',
   './js/personalcatalog.js',
   './js/planning.js',
@@ -97,6 +109,9 @@ const SHELL = [
   './js/views/reports/statement.js',
   './js/views/reports/summary.js',
   './js/views/reports/tax.js',
+  './js/views/reports/doubleentry.js',
+  './js/views/reports/sankey.js',
+  './js/views/reports/taxpacket.js',
   './js/views/search.js',
   './js/views/settings.js',
   './js/views/settings/accounts.js',

@@ -28,6 +28,11 @@ import { onOtherTabChange } from './tabs.js';
 import { runHealthCheck } from './health.js';
 import { initPwa } from './pwa.js';
 import { createCommandBar } from './commandbar.js';
+import { initChrome } from './qat.js';
+import { initRailChrome, paintRail } from './rail.js';
+import { initDesktopChrome, refreshStatusBar } from './desktop.js';
+import { initQuickAdd } from './quickadd.js';
+import { initHistory } from './history.js';
 
 const routes = {
   dashboard,
@@ -54,6 +59,7 @@ const routes = {
 
 const els = {
   view: document.getElementById('view'),
+  rail: document.getElementById('money-rail'),
   pill: document.getElementById('sync-pill'),
   pillText: document.getElementById('sync-text'),
   pillSub: document.getElementById('sync-sub'),
@@ -80,12 +86,17 @@ const ctx = {
   navigate: (route) => {
     location.hash = `#/${route}`;
   },
-  sync: () => void syncNow().then(() => paint()),
+  sync: () => void syncNow({ force: true }).then(() => paint()),
   openCommand: () => {},
 };
 
 const commandBar = createCommandBar({ refresh: () => paint() });
 ctx.openCommand = () => commandBar.open();
+initHistory();
+initChrome({ ctx, openCommand: ctx.openCommand });
+initRailChrome();
+initDesktopChrome({ ctx, openCommand: ctx.openCommand });
+initQuickAdd({ ctx });
 
 function routeName() {
   const name = (location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0];
@@ -112,6 +123,8 @@ async function paint() {
       groups: routes[route].commands?.(ctx) || [],
       ctx,
     });
+    paintRail(els.rail, { route, ctx });
+    refreshStatusBar(sectionName(route));
 
     clear(els.view);
     delete document.body.dataset.till;
@@ -188,8 +201,24 @@ function paintStatus(status) {
     els.pillSub.textContent = '';
   }
 
-  if (els.banner) els.banner.hidden = !(status.state === 'local' && status.mode === 'auto');
+  if (els.banner) {
+    const dismissedBanner = localStorage.getItem('moneycraft.hideLocalBanner') === '1';
+    els.banner.hidden = dismissedBanner || !(status.state === 'local' && status.mode === 'auto');
+  }
+  if (els.pill) {
+    els.pill.title = `${els.pillText.textContent}${els.pillSub.textContent ? ` — ${els.pillSub.textContent}` : ''} (Click for Connection Settings)`;
+  }
 }
+
+els.pill?.addEventListener('click', () => ctx.navigate('settings'));
+document.getElementById('setup-banner-dismiss')?.addEventListener('click', () => {
+  try {
+    localStorage.setItem('moneycraft.hideLocalBanner', '1');
+  } catch {
+    /* ignore */
+  }
+  if (els.banner) els.banner.hidden = true;
+});
 
 let lastSynced = null;
 

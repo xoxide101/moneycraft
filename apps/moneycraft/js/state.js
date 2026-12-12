@@ -6,6 +6,21 @@ import { rowFormatProblem } from './lib.js';
 import { SERIES } from './codes.js';
 import { ensurePersistence } from './storage.js';
 
+const commitListeners = new Set();
+export function onCommit(fn) {
+  commitListeners.add(fn);
+  return () => commitListeners.delete(fn);
+}
+function notifyCommit(event) {
+  for (const fn of commitListeners) {
+    try {
+      fn(event);
+    } catch {
+      /* listener error never blocks state persistence */
+    }
+  }
+}
+
 export const data = {
   accounts: [],
   categories: [],
@@ -58,7 +73,7 @@ export async function load() {
  * even if the tab closes in the middle. Pass `activity: false` for bulk writes
  * that will record one summary entry instead of thousands of field diffs.
  */
-export async function commitMany(entries, { activity = true } = {}) {
+export async function commitMany(entries, { activity = true, history = true } = {}) {
   if (!entries || !entries.length) return [];
   void ensurePersistence();
 
@@ -106,6 +121,16 @@ export async function commitMany(entries, { activity = true } = {}) {
     void store.recordActivity(records);
   }
 
+  if (history) {
+    notifyCommit({
+      changes: prepared.map((entry, index) => ({
+        entity: entry.entity,
+        before: entry.before ? JSON.parse(JSON.stringify(entry.before)) : null,
+        after: saved[index] ? JSON.parse(JSON.stringify(saved[index])) : null,
+      })),
+    });
+  }
+
   return saved;
 }
 
@@ -116,9 +141,9 @@ export async function commit(entity, row, type) {
 }
 
 /** Soft-delete one row locally, queue it, and refresh the snapshot. */
-export async function discard(entity, row) {
+export async function discard(entity, row, { history = true } = {}) {
   const storeName = store.ENTITY_STORE[entity];
-  const before = { ...row };
+  const before = JSON.parse(JSON.stringify(row));
   await store.removeEntity(entity, row);
   data[storeName] = (data[storeName] || []).filter((item) => item.id !== row.id);
   void store.recordActivity([
@@ -131,6 +156,11 @@ export async function discard(entity, row) {
       after: null,
     },
   ]);
+  if (history) {
+    notifyCommit({
+      changes: [{ entity, before, after: { ...before, deleted: true } }],
+    });
+  }
 }
 
 export function byId(rows, id) {
