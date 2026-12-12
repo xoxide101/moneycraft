@@ -5845,6 +5845,134 @@ function centerNote() {
 
 /* --------------------------------------------------------------- rich editor */
 
+/* ------------------------------------------------- insert: clip art, copies */
+
+// The clip-art library this app ships with. Each one goes in as a picture.
+const CLIP_ART = [
+  ['Marks', ['★', '☆', '✓', '✗', '!', '?', '⚑', 'ℹ', '→', '←', '↑', '↓', '♥', '◆', '●', '■']],
+  ['Weather', ['☀', '⛅', '☁', '☂', '❄', '⚡', '🌈', '🌙']],
+  ['Nature', ['🌿', '🌳', '🌵', '🌻', '🌊', '⛰', '🍀', '🌲']],
+  ['Things', ['🏠', '📚', '📞', '✉', '📅', '⏰', '📌', '🏷', '🎁', '☕', '📦', '💡', '🔒', '🔑']],
+  ['Travel', ['🚗', '✈', '🚲', '🚢', '🚂', '🗺']],
+  ['People', ['👤', '👥', '🤝', '👍', '👏', '🙋']],
+];
+
+// A clip-art shape as a PNG, so every browser shows it the same way.
+function clipArtPng(char, size = 256) {
+  const cv = document.createElement('canvas');
+  cv.width = size;
+  cv.height = size;
+  const ctx = cv.getContext('2d');
+  ctx.font = Math.round(size * 0.76) + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(char, size / 2, size / 2 + size * 0.04);
+  return new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
+}
+
+function closeClipPop() {
+  document.querySelectorAll('.clip-pop, .clip-veil').forEach((el) => el.remove());
+}
+
+// The clip-art picker the editor asks for (CraftClipartPicker).
+function openClipArtPicker(onPick) {
+  closeClipPop();
+  const veil = document.createElement('div');
+  veil.className = 'clip-veil';
+  const pop = document.createElement('div');
+  pop.className = 'clip-pop';
+  pop.innerHTML = `<div class="clip-head"><b>Clip art</b><span class="clip-sub">A picture in the text</span><button type="button" class="clip-x" aria-label="Close">×</button></div>
+    <input class="clip-search" type="search" placeholder="Search clip art" aria-label="Search clip art" />
+    <div class="clip-body"></div>`;
+  const body = pop.querySelector('.clip-body');
+  const draw = (query) => {
+    const q = String(query || '').trim().toLowerCase();
+    body.innerHTML = CLIP_ART.map(([group, items]) => {
+      const list = items.filter((ch) => !q || group.toLowerCase().includes(q) || ch === q);
+      if (!list.length) return '';
+      return `<span class="clip-group">${esc(group)}</span><div class="clip-grid">${list
+        .map((ch) => `<button type="button" class="clip-item" data-clip="${esc(ch)}" title="${esc(group)}">${esc(ch)}</button>`)
+        .join('')}</div>`;
+    }).join('');
+  };
+  draw('');
+  pop.querySelector('.clip-search').addEventListener('input', (event) => draw(event.target.value));
+  pop.querySelector('.clip-x').addEventListener('click', closeClipPop);
+  veil.addEventListener('click', closeClipPop);
+  pop.addEventListener('click', async (event) => {
+    const hit = event.target.closest('[data-clip]');
+    if (!hit) return;
+    const char = hit.dataset.clip;
+    const png = await clipArtPng(char);
+    if (!png) {
+      toast('That clip art could not be made.');
+      return;
+    }
+    closeClipPop();
+    onPick({ name: char, png });
+  });
+  // Inside the note dialog, so the panel shows above it.
+  (editorDialog.open ? editorDialog : document.body).append(veil, pop);
+}
+
+window.CraftClipartPicker = { open: (opts) => openClipArtPicker((opts && opts.onPick) || (() => {})) };
+
+// A copy of a document on this board goes into the text at the cursor.
+function noteCopyHtml(note) {
+  const title = esc(displayTitle(note));
+  const body = note.html
+    ? sanitizeRich(note.html)
+    : String(note.text || '')
+        .split(/\n{2,}/)
+        .map((part) => `<p>${esc(part).replace(/\n/g, '<br>')}</p>`)
+        .join('');
+  return `<p><strong>${title}</strong></p>${body}<p></p>`;
+}
+
+function openDocPicker(tools) {
+  closeClipPop();
+  const docs = activeNotes().filter((n) => (n.class === 'note' || n.class === 'index') && (n.doc || String(n.text || '').trim() || n.html));
+  const files = editorAttachments.filter((item) => String(item.type).startsWith('image/'));
+  const veil = document.createElement('div');
+  veil.className = 'clip-veil';
+  const pop = document.createElement('div');
+  pop.className = 'clip-pop';
+  const rows = docs.length
+    ? docs.map((n, i) => `<button type="button" class="doc-row" data-doc="${i}"><b>${esc(displayTitle(n))}</b><span>${esc(n.doc ? 'Document' : n.class === 'index' ? 'Group' : 'Note')}</span></button>`).join('')
+    : '<p class="clip-empty">No documents on this board yet.</p>';
+  const pics = files.length
+    ? `<span class="clip-group">Pictures in this note</span><div class="clip-grid">${files
+        .map((item, i) => `<button type="button" class="clip-item" data-file="${i}" title="${esc(item.name)}"><img src="${item.data}" alt="${esc(item.name)}" /></button>`)
+        .join('')}</div>`
+    : '';
+  pop.innerHTML = `<div class="clip-head"><b>Put a copy in the text</b><button type="button" class="clip-x" aria-label="Close">×</button></div>
+    <div class="clip-body"><span class="clip-group">Documents on this board</span>${rows}${pics}</div>`;
+  pop.querySelector('.clip-x').addEventListener('click', closeClipPop);
+  veil.addEventListener('click', closeClipPop);
+  pop.addEventListener('click', (event) => {
+    const doc = event.target.closest('[data-doc]');
+    const file = event.target.closest('[data-file]');
+    const html = doc
+      ? noteCopyHtml(docs[Number(doc.dataset.doc)])
+      : file
+        ? `<p><img src="${files[Number(file.dataset.file)].data}" alt="${esc(files[Number(file.dataset.file)].name)}" style="max-width:100%"></p><p></p>`
+        : '';
+    if (!html) return;
+    closeClipPop();
+    tools.backSel();
+    document.execCommand('insertHTML', false, html);
+    tools.changed();
+  });
+  (editorDialog.open ? editorDialog : document.body).append(veil, pop);
+}
+
+if (window.CraftEditor && window.CraftEditor.register) {
+  window.CraftEditor.register('syncraft-copy-document', {
+    group: 'insert',
+    make: (tools) => tools.btn('📄 Document', 'Put a copy of a document from this board, or a picture from this note, into the text', () => openDocPicker(tools)),
+  });
+}
+
 function openEditor(id) {
   const note = findActiveNote(id);
   if (!note || note.class === 'index') return;
@@ -5886,7 +6014,7 @@ function openEditor(id) {
     toast: (message) => toast(message),
   });
   for (const button of editorApi.bar.querySelectorAll('button')) {
-    if (/Clip art|Barcode/.test(button.textContent)) button.remove();
+    if (/Barcode/.test(button.textContent)) button.remove();
   }
   editorDialog.showModal();
   editorDialog.scrollTop = 0;
@@ -6114,6 +6242,7 @@ function saveEditor() {
 editorDialog.addEventListener('close', () => {
   discardNewEditorNote();
   document.querySelectorAll('.cre-pop').forEach((pop) => pop.remove());
+  closeClipPop();
   if (editorApi) editorApi.destroy();
   editorApi = null;
   editorNoteId = null;
