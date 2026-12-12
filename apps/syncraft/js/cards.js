@@ -33,10 +33,11 @@ export function noteTags(note) {
   for (const tag of list.slice(0, 3)) {
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = 'note-tag';
+    const special = tag.startsWith('!');
+    chip.className = special ? 'note-tag special' : 'note-tag';
     chip.dataset.tag = tag;
-    chip.title = 'Show only cards with #' + tag;
-    chip.textContent = '#' + tag;
+    chip.title = 'Show only cards with ' + (special ? '★ ' + tag.slice(1) : '#' + tag);
+    chip.textContent = special ? '★ ' + tag.slice(1) : '#' + tag;
     row.append(chip);
   }
   if (list.length > 3) {

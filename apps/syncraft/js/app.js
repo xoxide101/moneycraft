@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from './model.js?v=14';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries } from './cards.js?v=16';
+import { renderNote, chartSeries } from './cards.js?v=17';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=1';
 import { showcasePage } from './showcase.js?v=4';
@@ -132,6 +132,7 @@ let pinsOn = true;
 let dockTop = false;
 let simpleView = false;
 let tagFilter = '';
+let wordFilter = '';
 let savedZoom = 0;
 let zoomSaveTimer = 0;
 
@@ -1111,6 +1112,8 @@ function applySaved(saved) {
     dockTop = saved.ui.dock === 'top';
     simpleView = saved.ui.simple === true;
     if (typeof saved.ui.tag === 'string') tagFilter = saved.ui.tag.slice(0, 40);
+    if (typeof saved.ui.word === 'string') wordFilter = saved.ui.word.slice(0, 40);
+    if (tagFilter) wordFilter = '';
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
@@ -1198,6 +1201,7 @@ function persist() {
       dock: dockTop ? 'top' : 'bottom',
       simple: simpleView,
       tag: tagFilter,
+      word: wordFilter,
       zoom: Math.round(view.z * 1000) / 1000,
     },
     savedAt: Date.now(),
@@ -1358,6 +1362,10 @@ function shownNotes() {
   const parent = viewParent || null;
   const notes = activeInfo().notes;
   const base = notes.filter((n) => (n.parentId || null) === parent);
+  if (wordFilter) {
+    const word = wordFilter.toLowerCase();
+    return base.filter((note) => (note.class === 'index' ? holdsWord(note, word) : hasWord(note, word)));
+  }
   if (!tagFilter) return base;
   const key = tagKey(tagFilter);
   return base.filter((note) => (note.class === 'index' ? holdsTag(note, key) : hasTag(note, key)));
@@ -1378,25 +1386,164 @@ function holdsTag(note, key) {
     other.parentId === note.id && (hasTag(other, key) || (other.class === 'index' && holdsTag(other, key))));
 }
 
-function setTagFilter(tag) {
-  const key = String(tag || '').trim().slice(0, 40);
-  const same = tagKey(key) === tagKey(tagFilter);
-  tagFilter = same ? '' : key;
+// A tag is a label you type. A word here is a keyword the app finds in the
+// card text. Only one of the two is on at a time.
+function setBoardFilter(tag, word) {
+  tagFilter = String(tag || '').trim().slice(0, 40);
+  wordFilter = String(word || '').trim().slice(0, 40).toLowerCase();
+  if (tagFilter) wordFilter = '';
   persist();
   renderBoard();
-  toast(tagFilter ? 'Only cards with #' + tagFilter + '.' : 'All cards are back.');
+  renderTagPanel();
+}
+
+function setTagFilter(tag) {
+  const key = String(tag || '').trim().slice(0, 40);
+  const same = !wordFilter && tagKey(key) === tagKey(tagFilter);
+  if (same) setBoardFilter('', '');
+  else setBoardFilter(key, '');
+  toast(tagFilter ? 'Only cards with ' + tagLabel(tagFilter) + '.' : 'All cards are back.');
+}
+
+function setWordFilter(word) {
+  const key = String(word || '').trim().slice(0, 40).toLowerCase();
+  const same = !tagFilter && key === wordFilter;
+  if (same) setBoardFilter('', '');
+  else setBoardFilter('', key);
+  toast(wordFilter ? 'Only cards with "' + wordFilter + '".' : 'All cards are back.');
+}
+
+// A tag that starts with ! is special. It shows a star and sits first.
+function tagLabel(tag) {
+  const text = String(tag || '');
+  return text.startsWith('!') ? '★ ' + text.slice(1) : '#' + text;
+}
+
+function boardCards() {
+  return activeInfo().notes.filter((note) => note.class === 'note');
+}
+
+// Every tag on the board, with the count of cards that carry it.
+function tagTally() {
+  const map = new Map();
+  for (const note of boardCards()) {
+    for (const tag of cleanTags(note.tags)) {
+      const key = tag.toLowerCase();
+      const row = map.get(key) || { tag, count: 0 };
+      row.count += 1;
+      map.set(key, row);
+    }
+  }
+  return [...map.values()].sort((a, b) => {
+    const sa = a.tag.startsWith('!') ? 0 : 1;
+    const sb = b.tag.startsWith('!') ? 0 : 1;
+    if (sa !== sb) return sa - sb;
+    return b.count - a.count || a.tag.localeCompare(b.tag);
+  });
+}
+
+const KEYWORD_STOP = new Set([
+  'about', 'after', 'again', 'also', 'another', 'because', 'before', 'being', 'board', 'boards',
+  'card', 'cards', 'click', 'close', 'could', 'does', 'done', 'down', 'drag', 'drop', 'each',
+  'every', 'from', 'have', 'here', 'into', 'idea', 'ideas', 'just', 'left', 'like', 'line',
+  'lines', 'make', 'makes', 'more', 'most', 'note', 'notes', 'only', 'open', 'other', 'over',
+  'page', 'pages', 'press', 'right', 'same', 'some', 'such', 'than', 'that', 'text', 'their',
+  'them', 'then', 'there', 'these', 'they', 'this', 'those', 'under', 'used', 'uses', 'using',
+  'very', 'want', 'what', 'when', 'where', 'which', 'while', 'will', 'with', 'work', 'would',
+  'your', 'yours', 'write', 'yet',
+]);
+
+// The words that come back most often in the card text. No typing needed.
+function wordTally() {
+  const map = new Map();
+  for (const note of boardCards()) {
+    const text = [note.title, note.text, note.info].filter(Boolean).join(' ').toLowerCase();
+    const seen = new Set();
+    for (const word of text.match(/[a-z][a-z'-]{3,}/g) || []) {
+      if (KEYWORD_STOP.has(word) || seen.has(word)) continue;
+      seen.add(word);
+      map.set(word, (map.get(word) || 0) + 1);
+    }
+  }
+  return [...map.entries()]
+    .filter(([, count]) => count > 1)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 24);
+}
+
+function hasWord(note, word) {
+  const text = [note.title, note.text, note.info, note.subcategory].filter(Boolean).join(' ').toLowerCase();
+  return text.includes(word);
+}
+
+function holdsWord(note, word) {
+  return activeInfo().notes.some((other) =>
+    other.parentId === note.id && (hasWord(other, word) || (other.class === 'index' && holdsWord(other, word))));
+}
+
+// Tags that appear on the same cards as the active tag. A topic that travels
+// with another one is often the next place to look.
+function relatedTags(limit = 8) {
+  if (!tagFilter) return [];
+  const key = tagKey(tagFilter);
+  const counts = new Map();
+  const names = new Map(tagTally().map((row) => [row.tag.toLowerCase(), row.tag]));
+  for (const note of boardCards()) {
+    const tags = cleanTags(note.tags).map((tag) => tag.toLowerCase());
+    if (!tags.includes(key)) continue;
+    for (const tag of tags) {
+      if (tag === key) continue;
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([tag, count]) => ({ tag: names.get(tag) || tag, count }));
+}
+
+function renderTagPanel() {
+  const el = $('tag-panel');
+  if (!el) return;
+  const tags = tagTally();
+  const words = wordTally();
+  const row = (tag, count) => {
+    const on = tagKey(tag) === tagKey(tagFilter) && !wordFilter;
+    const special = String(tag).startsWith('!');
+    return `<button type="button" class="tag-item${on ? ' on' : ''}" data-tag="${esc(tag)}">` +
+      `<span class="tag-name${special ? ' special' : ''}">${esc(tagLabel(tag))}</span>` +
+      `<span class="tag-count">${count}</span></button>`;
+  };
+  const tagHtml = tags.length ? tags.map((entry) => row(entry.tag, entry.count)).join('')
+    : '<span class="tag-none">No tags yet. Add one in the card editor.</span>';
+  const wordHtml = words.length
+    ? words.map(([word, count]) => `<button type="button" class="tag-item word${word === wordFilter ? ' on' : ''}" data-word="${esc(word)}">` +
+      `<span class="tag-name">${esc(word)}</span><span class="tag-count">${count}</span></button>`).join('')
+    : '<span class="tag-none">Write more text to get words.</span>';
+  const related = relatedTags();
+  const relatedHtml = related.length
+    ? `<div class="tag-head">Often with <b>${esc(tagLabel(tagFilter))}</b></div><div class="tag-rows">` +
+      related.map((entry) => row(entry.tag, entry.count)).join('') + '</div>'
+    : '';
+  el.innerHTML =
+    `<div class="tag-head">Tags<button type="button" class="tag-clear" data-tag-clear${tagFilter || wordFilter ? '' : ' hidden'}>Clear</button></div>` +
+    `<div class="tag-rows">${tagHtml}</div>` +
+    relatedHtml +
+    '<div class="tag-head">Keywords <span class="tag-note">auto</span></div>' +
+    `<div class="tag-rows words">${wordHtml}</div>`;
 }
 
 function renderTagFilter(count) {
   const el = $('tag-filter');
   if (!el) return;
-  el.hidden = !tagFilter;
-  if (!tagFilter) {
+  const label = tagFilter ? tagLabel(tagFilter) : wordFilter ? '"' + wordFilter + '"' : '';
+  el.hidden = !label;
+  if (!label) {
     el.textContent = '';
     return;
   }
-  el.textContent = '#' + tagFilter + ' · ' + count + ' ✕';
-  el.title = 'Clear the tag filter';
+  el.textContent = label + ' · ' + count + ' ✕';
+  el.title = 'Clear the filter';
 }
 
 function activeLinks() {
@@ -1541,6 +1688,7 @@ function renderAll() {
   renderChrome();
   renderLinkPanel();
   renderTodoPanel();
+  renderTagPanel();
   renderRail();
   renderTabs();
   renderCats();
@@ -3273,7 +3421,7 @@ function renderBoard() {
   const visible = shownNotes();
   canvas.replaceChildren(...visible.map(noteEl));
   fitBoardNotes(visible);
-  emptyEl.hidden = visible.length !== 0 || Boolean(tagFilter);
+  emptyEl.hidden = visible.length !== 0 || Boolean(tagFilter || wordFilter);
   renderTagFilter(visible.length);
   applyView();
 }
@@ -4790,6 +4938,7 @@ function selectPage(id) {
   viewParent = null;
   indexStack = [];
   tagFilter = '';
+  wordFilter = '';
   persist();
   renderAll();
   fitSoon();
@@ -7944,7 +8093,21 @@ function finishMarquee() {
 $('tag-filter')?.addEventListener('click', (event) => {
   event.preventDefault();
   event.stopPropagation();
-  setTagFilter(tagFilter);
+  setBoardFilter('', '');
+});
+
+$('tag-panel')?.addEventListener('click', (event) => {
+  const tagEl = event.target.closest('[data-tag]');
+  if (tagEl) {
+    setTagFilter(tagEl.dataset.tag);
+    return;
+  }
+  const wordEl = event.target.closest('[data-word]');
+  if (wordEl) {
+    setWordFilter(wordEl.dataset.word);
+    return;
+  }
+  if (event.target.closest('[data-tag-clear]')) setBoardFilter('', '');
 });
 
 canvas.addEventListener('pointerdown', (event) => {
@@ -9041,6 +9204,8 @@ function agentSnapshot() {
     version: AGENT_VERSION,
     build: `${$('build-name')?.textContent || ''}${$('build-rev')?.textContent || ''}`.trim(),
     savedAt: Number((load() || {}).savedAt) || null,
+    tags: tagTally().map(({ tag, count }) => ({ tag, count })),
+    keywords: wordTally().map(([word, count]) => ({ word, count })),
     view: {
       kind: active.kind,
       pageId: active.pageId || null,
@@ -9050,6 +9215,7 @@ function agentSnapshot() {
       strings: stringDepth,
       pins: pinsOn,
       tag: tagFilter || null,
+      word: wordFilter || null,
     },
     counts: {
       cards: notes.length,
@@ -9078,7 +9244,7 @@ function agentSnapshot() {
     inferredTree: agentTreeRows(),
     overrides: {
       tree: (page && page.tree) || { ignored: [] },
-      ui: { strings: stringDepth, pins: pinsOn, zoom: Math.round(view.z * 1000) / 1000, simple: simpleView },
+      ui: { strings: stringDepth, pins: pinsOn, zoom: Math.round(view.z * 1000) / 1000, simple: simpleView, tag: tagFilter || null, word: wordFilter || null },
     },
   };
 }

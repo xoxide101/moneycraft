@@ -1736,6 +1736,101 @@ body.sectioning .stage .zoom { display: none; }
   background: rgba(40, 32, 16, 0.22);
 }
 
+/* The tag panel under the library tree. */
+.tag-panel {
+  flex: 0 0 auto;
+  max-height: 34vh;
+  overflow-y: auto;
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font: 11px var(--ui);
+  color: rgba(238, 232, 220, 0.82);
+}
+
+.tag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px;
+  font: 600 10px var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(238, 232, 220, 0.55);
+}
+
+.tag-head:first-child { margin-top: 0; }
+
+.tag-head b { color: rgba(238, 232, 220, 0.9); text-transform: none; letter-spacing: 0; }
+
+.tag-note {
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: rgba(238, 232, 220, 0.38);
+}
+
+.tag-clear {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: none;
+  color: rgba(238, 232, 220, 0.8);
+  font: 10px var(--ui);
+  cursor: pointer;
+}
+
+.tag-clear[hidden] { display: none; }
+
+.tag-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(238, 232, 220, 0.86);
+  font: 11px var(--ui);
+  cursor: pointer;
+}
+
+.tag-item:hover { background: rgba(255, 255, 255, 0.12); }
+
+.tag-item.on {
+  border-color: rgba(240, 196, 74, 0.7);
+  background: rgba(240, 196, 74, 0.2);
+  color: #fff;
+}
+
+.tag-item.word { font-style: italic; }
+
+.tag-name.special { color: #f0c44a; }
+
+.tag-count {
+  font: 10px var(--ui);
+  color: rgba(238, 232, 220, 0.45);
+}
+
+.tag-item.on .tag-count { color: rgba(255, 255, 255, 0.7); }
+
+.tag-none {
+  font: 11px var(--ui);
+  font-style: italic;
+  color: rgba(238, 232, 220, 0.4);
+}
+
+.note-tag.special {
+  background: rgba(240, 196, 74, 0.3);
+  color: #6b4d00;
+  font-weight: 600;
+}
+
 /* The tag that filters the board. It sits in the middle of the top edge. */
 .tag-filter[hidden] { display: none; }
 

@@ -379,7 +379,24 @@ A document card is a short page of fixed lines, not a full word processor: no
 tables, no columns and no page breaks. A line holds up to 400 characters.
 A group holds ideas only. A tag filters the board: click a tag on a card to
 see only the cards with it, and the groups that hold one. Click the tag at the
-top edge to go back to all cards. A OneNote
+top edge to go back to all cards.
+
+## Tags, keywords and topics
+
+The panel under the library tree lists every tag on the board, with a count for
+each one. It also lists keywords: words that come back most often in the card
+text. A keyword needs no typing. A click on a tag or a keyword shows only the
+matching cards. A group stays when a card inside it matches, at any depth.
+
+A tag that starts with `!` is special. It shows a gold star, sits first in the
+list, and is easy to find.
+
+When a tag filter is on, **Often with** lists the tags that sit on the same
+cards. Those are the topics that travel together.
+
+The filter saves with the work and comes back after a reload. Opening another
+board clears it. `window.__SYNCRAFT__.getState()` also returns `tags` and
+`keywords` with their counts. A OneNote
 `.one` notebook file cannot be read; use the HTML export. OneNote pictures stay
 out of the import.
 
