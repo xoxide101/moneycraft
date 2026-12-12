@@ -425,6 +425,10 @@ A right-click on empty board gives a small menu: **New idea here** (at the
 point you clicked), **Board properties…**, **Show the whole board**, **Fit the
 board**, and the Simple view switch.
 
+Every tile shows where it lives: **shelf › binder › folder › board** as the
+last line. A tile on another board shows its place as a link, and one click
+takes you there.
+
 Every list has **Whiteboard** as its first view. One click shows the cards of
 that list on the whiteboard and picks them. The board is framed around those
 cards, so the list becomes a board view of the same work.

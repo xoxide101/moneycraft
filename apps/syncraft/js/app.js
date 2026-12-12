@@ -2486,6 +2486,7 @@ function captureCard(entry) {
     title: displayTitle(note),
     pageId: entry.pageId || null,
     board: entry.source || 'Inbox',
+    place: placeOf(entry.pageId),
     kicker: `Captured ${capture.type}${entry.source ? ` · ${entry.source}` : ''}`,
     meta: [`Form: ${capture.form}`, `Sub: ${note.subcategory || 'General'}`, capture.linkLabel ? `Linked to ${capture.linkLabel}` : '', note.info ? `Info: ${truncateTitle(note.info)}` : ''].filter(Boolean).join(' · '),
     color: NOTE_HEX[note.color] || '#ffd166',
@@ -2542,6 +2543,18 @@ function boardTree() {
 
 function boardHere() {
   return active.kind === 'page' ? active.pageId : null;
+}
+
+// Where a board sits: shelf, binder, folder, board. A card shows this line so
+// the same card is easy to find again on the whiteboard.
+function placeOf(pageId) {
+  const hit = pageId ? findPage(pageId) : null;
+  if (!hit) return '';
+  const binder = hit.notebook.binderId ? data.binders.find((b) => b.id === hit.notebook.binderId) : null;
+  const parts = [];
+  if (binder) parts.push(binder.name);
+  parts.push(hit.notebook.name, hit.section.name, hit.page.name);
+  return parts.join(' › ');
 }
 
 function sectionCards(key) {
@@ -2620,6 +2633,7 @@ function sectionCards(key) {
       return {
         kind: 'board',
         id: row.page.id,
+        place: placeOf(row.page.id),
         title: row.page.name,
         kicker: [row.binder && row.binder.name, row.notebook.name, row.section.name].filter(Boolean).join(' / '),
         meta: [plural(ideas, 'idea'), row.subs ? plural(row.subs, 'sub-board') : ''].filter(Boolean).join(' · '),
@@ -2645,6 +2659,7 @@ function sectionCards(key) {
           id: g.id,
           pageId: boardHere(),
           board: info.title,
+          place: placeOf(boardHere()),
           title: displayTitle(g),
           kicker: parent ? `Inside ${displayTitle(parent)}` : info.title,
           meta: [g.subcategory || 'General', plural(kids, 'idea')].filter(Boolean).join(' · '),
@@ -2661,6 +2676,7 @@ function sectionCards(key) {
         id: n.id,
         pageId: boardHere(),
         board: info.title,
+        place: placeOf(boardHere()),
         title: displayTitle(n),
         kicker: `Loose · ${info.title}`,
         meta: [n.subcategory || 'General', (n.text || '').replace(/\s+/g, ' ').slice(0, 90) || truncateTitle(n.info) || 'No text yet'].filter(Boolean).join(' · '),
@@ -2675,6 +2691,7 @@ function sectionCards(key) {
         id: n.id,
         pageId: boardHere(),
         board: activeInfo().title,
+        place: placeOf(boardHere()),
         title: displayTitle(n),
         kicker: n.class === 'index' ? 'Group' : 'Idea',
         meta: [n.subcategory || 'General', 'Resting · click to resume'].filter(Boolean).join(' · '),
@@ -2737,17 +2754,22 @@ function sectionCardHtml(card) {
   const drag = card.kind === 'board' || card.kind === 'folder' || card.kind === 'binder' ? ' draggable="true"' : '';
   const picked = card.kind === 'board' && boardSel.has(card.id) ? ' picked' : '';
   const note = card.note ? `<span class="shelf-note">${esc(card.note)}</span>` : '';
-  // An item that sits on another board says so, and one click goes there.
+  // The shelf, binder, folder and board of the card. A card that sits on
+  // another board also opens that board in one click.
   const here = active.kind === 'page' ? active.pageId : active.kind === 'inbox' ? 'inbox' : null;
   const elsewhere = card.pageId && card.pageId !== here;
-  const aboard = elsewhere
-    ? `<button type="button" class="board-chip" draggable="false" data-card-board="${esc(card.pageId)}" title="Go to the board that holds this card">↗ ${esc(card.board || 'Board')}</button>`
-    : '';
+  let place = '';
+  if (card.place) {
+    place = elsewhere
+      ? `<button type="button" class="card-place card-go" draggable="false" data-card-board="${esc(card.pageId)}" title="Go to the board that holds this card">↗ ${esc(card.place)}</button>`
+      : `<span class="card-place">${esc(card.place)}</span>`;
+  }
   return `<div class="section-card${picked}" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
     <span class="kicker">${fold}${esc(card.kicker)}${sub}${menu}</span>
     <b>${pick}${esc(truncateTitle(card.title))}</b>
     ${note}
-    <span class="meta">${esc(card.meta)}${aboard}</span>
+    <span class="meta">${esc(card.meta)}</span>
+    ${place}
   </div>`;
 }
 

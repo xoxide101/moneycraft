@@ -1090,23 +1090,32 @@ body.sectioning .stage .zoom { display: none; }
   background: var(--c);
   vertical-align: 1px;
 }
-/* A card that lives on another board: one click goes there. */
-.board-chip {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  background: none;
-  color: inherit;
+/* Where the card lives: shelf, binder, folder, board. */
+.card-place {
+  display: block;
+  margin-top: 7px;
   font: 10px var(--ui);
-  opacity: 0.75;
-  cursor: pointer;
+  letter-spacing: 0.02em;
+  color: #868c95;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.board-chip:hover {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.07);
+/* A card on another board: the place line is the way there. */
+.card-go {
+  cursor: pointer;
+  color: #4d6f9e;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
 }
+
+.card-go:hover { color: #2f4f78; }
 
 .section-card .meta {
   display: -webkit-box;
