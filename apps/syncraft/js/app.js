@@ -1571,22 +1571,38 @@ function sectionBoard() {
   return best ? best.id : null;
 }
 
+function listCards(key) {
+  if (!key) return [];
+  const form = formFor(key);
+  return form ? formCards(form) : sectionCards(key);
+}
+
 function showWhiteboard() {
+  const cards = sectionView ? listCards(sectionView) : [];
   const target = sectionView ? sectionBoard() : null;
   tagFilter = '';
   wordFilter = '';
   sectionView = null;
   persist();
-  if (target && (!active.pageId || active.pageId !== target)) {
-    const hit = findPage(target);
-    if (hit) {
-      selectPage(target);
-      toast('Whiteboard of ' + hit.page.name + '.');
-      return;
-    }
+  const hit = target ? findPage(target) : null;
+  if (hit && (!active.pageId || active.pageId !== target)) selectPage(target);
+  else backToBoard();
+  // The cards of the list that live on this board come up picked, so the eye
+  // finds them on the whiteboard at once.
+  const here = active.kind === 'page' ? active.pageId : null;
+  const notes = new Set(activeNotes().map((note) => note.id));
+  const pick = cards.filter((card) => card.pageId === here && notes.has(card.id)).map((card) => card.id);
+  if (pick.length) {
+    selected = new Set(pick);
+    sel = pick[0];
+    paintSelection();
+    renderChrome();
+    // Frame these cards only, so the list fills the screen.
+    frameNotes(activeNotes().filter((note) => selected.has(note.id)), 0);
+    toast(pick.length === 1 ? 'Whiteboard. 1 card picked.' : `Whiteboard. ${pick.length} cards picked.`);
+    return;
   }
-  backToBoard();
-  toast('Whiteboard. Every card is on the board.');
+  toast(hit ? 'Whiteboard of ' + hit.page.name + '.' : 'Whiteboard. Every card is on the board.');
 }
 
 function showTiles() {
@@ -2151,6 +2167,7 @@ function renderSection() {
       <div class="section-tools">
         ${sectionView === 'boards' ? `<button type="button" class="section-pick${boardPick ? ' on' : ''}" data-board-pick-mode="1" aria-pressed="${boardPick}">${boardPick ? 'Picking' : 'Select'}</button>` : ''}
         <div class="view-switch" role="group" aria-label="View">
+          <button type="button" class="whiteboard-mode" data-view-mode="whiteboard" title="Show these cards on the whiteboard">Whiteboard</button>
           <button type="button" data-view-mode="board" class="${sectionMode === 'board' ? 'on' : ''}" aria-pressed="${sectionMode === 'board'}">Board</button>
           <button type="button" data-view-mode="list" class="${sectionMode === 'list' ? 'on' : ''}" aria-pressed="${sectionMode === 'list'}">List</button>
           <button type="button" data-view-mode="explorer" class="${sectionMode === 'explorer' ? 'on' : ''}" aria-pressed="${sectionMode === 'explorer'}">Explorer</button>
@@ -2521,6 +2538,10 @@ function boardTree() {
   return boardTreeOf(allPages(), boardClosed);
 }
 
+function boardHere() {
+  return active.kind === 'page' ? active.pageId : null;
+}
+
 function sectionCards(key) {
   if (key === 'workbench') {
     return FORMS.map((form) => {
@@ -2620,6 +2641,8 @@ function sectionCards(key) {
         return {
           kind: 'group',
           id: g.id,
+          pageId: boardHere(),
+          board: info.title,
           title: displayTitle(g),
           kicker: parent ? `Inside ${displayTitle(parent)}` : info.title,
           meta: [g.subcategory || 'General', plural(kids, 'idea')].filter(Boolean).join(' · '),
@@ -2634,6 +2657,8 @@ function sectionCards(key) {
       .map((n) => ({
         kind: 'loose',
         id: n.id,
+        pageId: boardHere(),
+        board: info.title,
         title: displayTitle(n),
         kicker: `Loose · ${info.title}`,
         meta: [n.subcategory || 'General', (n.text || '').replace(/\s+/g, ' ').slice(0, 90) || truncateTitle(n.info) || 'No text yet'].filter(Boolean).join(' · '),
@@ -2646,6 +2671,8 @@ function sectionCards(key) {
       .map((n) => ({
         kind: 'resting',
         id: n.id,
+        pageId: boardHere(),
+        board: activeInfo().title,
         title: displayTitle(n),
         kicker: n.class === 'index' ? 'Group' : 'Idea',
         meta: [n.subcategory || 'General', 'Resting · click to resume'].filter(Boolean).join(' · '),
@@ -8850,7 +8877,11 @@ function boardBounds(notes) {
 // Put the whole board in the middle of the stage at a chosen scale. A scale of
 // 0 picks the largest scale that still fits.
 function frameBoard(scale) {
-  const notes = shownNotes();
+  frameNotes(shownNotes(), scale);
+}
+
+// The same frame, for any set of cards. A picked list frames its own cards.
+function frameNotes(notes, scale) {
   const rect = stage.getBoundingClientRect();
   if (!notes.length) {
     view = { x: 70, y: 70, z: scale || 1 };
@@ -10978,6 +11009,10 @@ sectionViewEl.addEventListener('click', (event) => {
   }
   const modeBtn = event.target.closest('[data-view-mode]');
   if (modeBtn) {
+    if (modeBtn.dataset.viewMode === 'whiteboard') {
+      showWhiteboard();
+      return;
+    }
     sectionMode = modeBtn.dataset.viewMode;
     persist();
     renderSection();

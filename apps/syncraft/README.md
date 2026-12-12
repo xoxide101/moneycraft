@@ -425,6 +425,10 @@ A right-click on empty board gives a small menu: **New idea here** (at the
 point you clicked), **Board properties…**, **Show the whole board**, **Fit the
 board**, and the Simple view switch.
 
+Every list has **Whiteboard** as its first view. One click shows the cards of
+that list on the whiteboard and picks them. The board is framed around those
+cards, so the list becomes a board view of the same work.
+
 A list can hold cards from other boards. Such a card shows a small
 **↗ Board** chip with the name of its board. One click opens that board and the
 card. If a list holds cards from more than one board, **Whiteboard** opens the

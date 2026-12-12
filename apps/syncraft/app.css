@@ -737,6 +737,15 @@ body.sectioning .stage .zoom { display: none; }
   background: #ffd166;
 }
 
+/* The step from a list to the board: the same cards, on the whiteboard. */
+.view-switch button.whiteboard-mode {
+  color: #2a2418;
+  background: #ffe6a3;
+  font-weight: 700;
+}
+
+.view-switch button.whiteboard-mode:hover { background: #ffd166; }
+
 .section-list {
   display: grid;
   gap: 8px;
