@@ -2070,12 +2070,17 @@ function renderTabs() {
 
 function renderCats() {
   if (!catsEl) return;
-  catsEl.innerHTML = '<span class="cats-label">Ladder</span>' + CATS.map((cat) => {
+  const items = CATS.map((cat) => {
     const on = sectionView === cat.key || (!sectionView && cat.key === 'boards');
     const rung = cat.rung ? `<span class="cat-rung" aria-hidden="true">${cat.rung}</span>` : '';
     const title = cat.rung ? `Rung ${cat.rung} of ${RUNGS}: ${cat.size}` : cat.size;
     return `<button class="cat" data-cat="${cat.key}" aria-pressed="${on}" style="--c:${cat.color}" title="${esc(title)}"><span class="tdot" aria-hidden="true"></span>${rung}${cat.label}</button>`;
-  }).join('');
+  });
+  // The board you are on, so a list and the whiteboard never feel lost apart.
+  const at = CATS.findIndex((cat) => cat.key === 'boards');
+  const board = activeInfo().title;
+  items.splice(at + 1, 0, `<span class="cat-active" title="The board you are on"><span class="cat-active-label">Active</span><b>${esc(board)}</b></span>`);
+  catsEl.innerHTML = '<span class="cats-label">Ladder</span>' + items.join('');
   settleBar(catsEl);
 }
 

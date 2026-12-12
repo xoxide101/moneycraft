@@ -638,6 +638,28 @@ button, input, select { font-family: var(--ui); }
   color: #7f838c;
 }
 
+/* The board you are on, next to Boards in the bottom bar. */
+.cat-active {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  font: 600 9px var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8b9099;
+}
+
+.cat-active b {
+  font: 600 11px var(--ui);
+  letter-spacing: 0;
+  text-transform: none;
+  color: #ffd166;
+}
+
 /* The ladder reads small to big, so each rung shows its number. */
 .cat-rung {
   display: inline-block;
