@@ -3484,6 +3484,21 @@ body.sectioning .stage .object-bar { display: none; }
 .editor-mount .cre-box { height: auto; min-height: 0; padding: 18px 20px; font-size: 15px; line-height: 1.5; }
 .editor-hint { flex: 0 0 auto; margin: 8px 0 0; font-size: 11px; }
 
+/* The insert row: words, not small icons, so every tool is easy to find. */
+.editor-insert {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 6px;
+  padding: 5px 10px;
+  border: 1px solid #e6e2d8;
+  border-radius: 999px;
+  background: #fbf9f4;
+}
+
+.editor-insert .editor-bar-label { margin-right: 4px; }
+
 /* The clip-art picker and the copy-a-document picker. */
 .clip-veil { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); z-index: 60; }
 
