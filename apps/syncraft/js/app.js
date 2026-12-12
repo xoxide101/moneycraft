@@ -9090,9 +9090,40 @@ function agentTags(value) {
 }
 
 // Small, safe changes. Each one saves and redraws, then answers with the result.
+// One save and one redraw for a whole batch. A tool sends a list of actions to
+// make a patch in one call, and gets one result for each action.
+let agentBatching = false;
+
+function agentRedraw(all) {
+  persist();
+  if (agentBatching) return;
+  if (all) renderAll();
+  else renderBoard();
+}
+
 function agentDispatch(action) {
-  const type = String((action && action.type) || '');
   const fail = (error) => ({ ok: false, error });
+  if (Array.isArray(action)) {
+    if (!action.length) return fail('The batch is empty.');
+    const results = [];
+    agentBatching = true;
+    try {
+      for (const one of action) {
+        const result = agentDispatch(one);
+        results.push(result);
+        if (!result.ok) {
+          agentBatching = false;
+          renderAll();
+          return { ok: false, error: result.error, at: results.length - 1, results };
+        }
+      }
+    } finally {
+      agentBatching = false;
+    }
+    renderAll();
+    return { ok: true, count: results.length, results };
+  }
+  const type = String((action && action.type) || '');
   if (!type) return fail('Add a type.');
   const note = action.id ? findActiveNote(action.id) : null;
   const needsNote = ['moveCard', 'setCard', 'deleteCard'].includes(type);
@@ -9115,8 +9146,7 @@ function agentDispatch(action) {
     made.title = truncateTitle(action.title || contentTitle(made));
     if (action.tags !== undefined) made.tags = agentTags(action.tags);
     activeNotes().push(made);
-    persist();
-    renderAll();
+    agentRedraw(true);
     return { ok: true, id: made.id, num: made.num };
   }
   if (type === 'moveCard') {
@@ -9126,8 +9156,7 @@ function agentDispatch(action) {
     mark();
     note.x = x;
     note.y = y;
-    persist();
-    renderBoard();
+    agentRedraw(false);
     return { ok: true, id: note.id };
   }
   if (type === 'setCard') {
@@ -9136,8 +9165,7 @@ function agentDispatch(action) {
     if (typeof action.text === 'string') note.text = action.text.slice(0, NOTE_TEXT_MAX);
     if (action.tags !== undefined) note.tags = agentTags(action.tags);
     if (isColor(action.color)) note.color = action.color;
-    persist();
-    renderAll();
+    agentRedraw(true);
     return { ok: true, id: note.id };
   }
   if (type === 'deleteCard') {
@@ -9147,8 +9175,7 @@ function agentDispatch(action) {
     if (at >= 0) notes.splice(at, 1);
     selected.delete(note.id);
     if (sel === note.id) sel = null;
-    persist();
-    renderAll();
+    agentRedraw(true);
     return { ok: true, id: note.id };
   }
   if (type === 'openBoard') {
@@ -9161,8 +9188,7 @@ function agentDispatch(action) {
     indexStack = [];
     sel = null;
     selected.clear();
-    persist();
-    renderAll();
+    agentRedraw(true);
     return { ok: true, id: hit.page.id, name: hit.page.name };
   }
   if (type === 'openSection') {

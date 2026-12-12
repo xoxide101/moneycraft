@@ -252,6 +252,19 @@ Actions: `addCard` (`title`, `text`, `x`, `y`, `color`, `tags`), `moveCard`
 `deleteCard` (`id`),
 `openBoard` (`id`), `openSection` (`section`), `undo` and `redo`.
 
+Send a list to make a patch in one call. The batch stops at the first failure:
+
+```js
+window.__SYNCRAFT__.dispatch([
+  { type: 'addCard', title: 'Step one', x: 300, y: 300 },
+  { type: 'setCard', id: 'card-id', tags: ['plan'] },
+]);
+// { ok: true, count: 2, results: [...] }
+// or { ok: false, error, at: 1, results: [...] }
+```
+
+`at` is the place of the failed action. The actions before `at` stay.
+
 Open `index.html?export=state` (or `?debug=json`) to get the JSON as a plain
 page that any fetcher can read. **⋯ → Copy agent snapshot** puts the same JSON
 on the clipboard, and downloads it when the clipboard is blocked.
