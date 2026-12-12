@@ -425,6 +425,11 @@ A right-click on empty board gives a small menu: **New idea here** (at the
 point you clicked), **Board properties…**, **Show the whole board**, **Fit the
 board**, and the Simple view switch.
 
+A list can hold cards from other boards. Such a card shows a small
+**↗ Board** chip with the name of its board. One click opens that board and the
+card. If a list holds cards from more than one board, **Whiteboard** opens the
+board that holds the most of them.
+
 The top bar always has a **Whiteboard / Tiles** switch. **Whiteboard** clears
 any list, group, tag or keyword and shows the full board. **Tiles** opens the
 last list you looked at, such as Loose ideas. The switch is in the same place

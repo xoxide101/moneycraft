@@ -27,6 +27,10 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+A list can hold cards from other boards. Each such card shows a small board
+chip, and one click goes to that board with the card picked. From any list, the
+Whiteboard switch opens the board that holds most of the listed cards.
+
 A tag now filters the board: click a tag on a card to see only the cards with
 it, plus the groups that hold one. The tag at the top edge clears the filter.
 The panel under the tree lists every tag with a count, the keywords found in

@@ -1081,6 +1081,24 @@ body.sectioning .stage .zoom { display: none; }
   background: var(--c);
   vertical-align: 1px;
 }
+/* A card that lives on another board: one click goes there. */
+.board-chip {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font: 10px var(--ui);
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.board-chip:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.07);
+}
+
 .section-card .meta {
   display: -webkit-box;
   -webkit-line-clamp: 2;

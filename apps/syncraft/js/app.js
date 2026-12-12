@@ -1558,11 +1558,33 @@ $('tag-toggle')?.addEventListener('click', () => {
   applyTagsClosed();
 });
 
+// The board that most of the open list lives on. A list in a form holds cards
+// from many boards, so Whiteboard goes to the board that holds the most of them.
+function sectionBoard() {
+  if (!sectionView) return null;
+  const form = formFor(sectionView);
+  const cards = form ? formCards(form) : sectionCards(sectionView);
+  const score = new Map();
+  for (const card of cards) if (card.pageId) score.set(card.pageId, (score.get(card.pageId) || 0) + 1);
+  let best = null;
+  for (const [id, count] of score) if (!best || count > best.count) best = { id, count };
+  return best ? best.id : null;
+}
+
 function showWhiteboard() {
+  const target = sectionView ? sectionBoard() : null;
   tagFilter = '';
   wordFilter = '';
   sectionView = null;
   persist();
+  if (target && (!active.pageId || active.pageId !== target)) {
+    const hit = findPage(target);
+    if (hit) {
+      selectPage(target);
+      toast('Whiteboard of ' + hit.page.name + '.');
+      return;
+    }
+  }
   backToBoard();
   toast('Whiteboard. Every card is on the board.');
 }
@@ -2443,6 +2465,8 @@ function captureCard(entry) {
     kind: 'capture',
     id: note.id,
     title: displayTitle(note),
+    pageId: entry.pageId || null,
+    board: entry.source || 'Inbox',
     kicker: `Captured ${capture.type}${entry.source ? ` · ${entry.source}` : ''}`,
     meta: [`Form: ${capture.form}`, `Sub: ${note.subcategory || 'General'}`, capture.linkLabel ? `Linked to ${capture.linkLabel}` : '', note.info ? `Info: ${truncateTitle(note.info)}` : ''].filter(Boolean).join(' · '),
     color: NOTE_HEX[note.color] || '#ffd166',
@@ -2452,9 +2476,9 @@ function captureCard(entry) {
 function allCaptureNotes() {
   const out = [];
   for (const { page } of allPages()) {
-    for (const note of page.notes) if (note.class === 'note' && note.capture) out.push({ note, source: page.name });
+    for (const note of page.notes) if (note.class === 'note' && note.capture) out.push({ note, source: page.name, pageId: page.id });
   }
-  for (const note of data.inbox.notes) if (note.class === 'note' && note.capture) out.push({ note, source: 'Inbox' });
+  for (const note of data.inbox.notes) if (note.class === 'note' && note.capture) out.push({ note, source: 'Inbox', pageId: null });
   return out;
 }
 
@@ -2684,11 +2708,17 @@ function sectionCardHtml(card) {
   const drag = card.kind === 'board' || card.kind === 'folder' || card.kind === 'binder' ? ' draggable="true"' : '';
   const picked = card.kind === 'board' && boardSel.has(card.id) ? ' picked' : '';
   const note = card.note ? `<span class="shelf-note">${esc(card.note)}</span>` : '';
+  // An item that sits on another board says so, and one click goes there.
+  const here = active.kind === 'page' ? active.pageId : active.kind === 'inbox' ? 'inbox' : null;
+  const elsewhere = card.pageId && card.pageId !== here;
+  const aboard = elsewhere
+    ? `<button type="button" class="board-chip" draggable="false" data-card-board="${esc(card.pageId)}" title="Go to the board that holds this card">↗ ${esc(card.board || 'Board')}</button>`
+    : '';
   return `<div class="section-card${picked}" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
     <span class="kicker">${fold}${esc(card.kicker)}${sub}${menu}</span>
     <b>${pick}${esc(truncateTitle(card.title))}</b>
     ${note}
-    <span class="meta">${esc(card.meta)}</span>
+    <span class="meta">${esc(card.meta)}${aboard}</span>
   </div>`;
 }
 
@@ -10957,6 +10987,14 @@ sectionViewEl.addEventListener('click', (event) => {
     sectionView = null;
     renderAll();
     fitSoon();
+    return;
+  }
+  const boardChip = event.target.closest('[data-card-board]');
+  if (boardChip) {
+    event.preventDefault();
+    event.stopPropagation();
+    const holder = boardChip.closest('[data-card-kind]');
+    if (holder) openCard(holder.dataset.cardKind, holder.dataset.cardId);
     return;
   }
   const card = event.target.closest('[data-card-kind]');
