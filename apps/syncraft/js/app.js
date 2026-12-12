@@ -1671,6 +1671,63 @@ function renderRail() {
   }).join('');
 }
 
+// A click on the bottom ladder also brings the same part of the library into
+// view on the left, and marks it for a moment.
+function openPathToActive() {
+  if (active.kind !== 'page') return false;
+  const hit = findPage(active.pageId);
+  if (!hit) return false;
+  let opened = false;
+  const add = (key) => {
+    if (expanded.has(key)) return;
+    expanded.add(key);
+    opened = true;
+  };
+  if (hit.notebook.binderId) add('binder:' + hit.notebook.binderId);
+  add('nb:' + hit.notebook.id);
+  add('sec:' + hit.section.id);
+  if (opened) renderTree();
+  return opened;
+}
+
+function treeSpotFor(cat) {
+  const tree = treeEl;
+  if (!tree) return null;
+  const byText = (sel, word) => [...tree.querySelectorAll(sel)]
+    .find((el) => new RegExp(word, 'i').test(el.textContent || ''));
+  if (cat === 'shelves') return tree.querySelector('.group-head');
+  if (cat === 'binders') return byText('.group-head', 'Binders');
+  if (cat === 'folders') {
+    return tree.querySelector('[data-toggle^="sec:"].open')
+      || tree.querySelector('[data-toggle^="sec:"]')
+      || tree.querySelector('[data-page-id].active');
+  }
+  if (cat === 'boards') {
+    return tree.querySelector('[data-page-id].active') || tree.querySelector('[data-page-id]');
+  }
+  if (cat === 'groups') {
+    return byText('[data-outline-section]', 'On this board') || tree.querySelector('[data-outline-section]');
+  }
+  if (cat === 'loose') return byText('[data-outline-section]', 'Loose ideas');
+  if (cat === 'rest' || cat === 'resting') return byText('[data-outline-section]', 'Resting');
+  return null;
+}
+
+function revealInTree(cat) {
+  if (!treeEl) return;
+  if (document.body.classList.contains('sidebar-closed')) openSidebar();
+  if (cat === 'boards' || cat === 'folders' || cat === 'groups' || cat === 'loose') openPathToActive();
+  const el = treeSpotFor(cat);
+  if (!el) return;
+  const box = treeEl.getBoundingClientRect();
+  const row = el.getBoundingClientRect();
+  const top = treeEl.scrollTop + (row.top - box.top) - treeEl.clientHeight * 0.25;
+  treeEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  el.classList.add('tree-flash');
+  clearTimeout(revealInTree.timer);
+  revealInTree.timer = setTimeout(() => el.classList.remove('tree-flash'), 1500);
+}
+
 // The rail shows the ladder. A click shows the work at that layer.
 function openLayer(name) {
   const key = RAIL_VIEW[name.toLowerCase()];
@@ -9625,6 +9682,7 @@ catsEl.addEventListener('click', (event) => {
   const cat = event.target.closest('[data-cat]');
   if (!cat) return;
   openSection(cat.dataset.cat);
+  requestAnimationFrame(() => revealInTree(cat.dataset.cat));
 });
 
 for (const id of ['tabs', 'cats']) {

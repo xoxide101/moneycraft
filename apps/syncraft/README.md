@@ -225,6 +225,9 @@ Then open `http://localhost:8000/`.
 - A first visit opens in **Simple view**: the 11 forms, the ladder and the layer
   column are hidden. **View → Simple view** shows them, and **⋯ → Show all
 tools** does the same. Existing copies keep their old view.
+- A click on the bottom ladder also finds the same part of the library. The tree
+  scrolls to the shelves, binders, boards, folders, groups or loose ideas, and a
+  mark stays on the row for a moment.
 - Autosave in this browser. Export and open a JSON copy from the **⋯** menu.
 - **File → Sync with a server…** keeps a copy on your own server. It is off by
   default, and the app stays guest-only until you save an address. The server

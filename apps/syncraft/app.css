@@ -1798,6 +1798,12 @@ body.sectioning .stage .zoom { display: none; }
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
 }
 
+/* A mark on the tree row that a bottom-bar click brought into view. */
+.tree-flash {
+  box-shadow: inset 0 0 0 2px var(--accent, #ffd166);
+  border-radius: 4px;
+}
+
 /* Simple view: the board, the library and the tools. The 11 forms, the ladder
    and the layer column wait until the user asks for them. */
 body.simple .tabs-bar,
