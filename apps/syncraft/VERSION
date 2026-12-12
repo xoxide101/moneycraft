@@ -27,6 +27,10 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+The bottom bar now reads Workbench, Boards, Loose, Groups, Folders, Binders,
+Shelves, Resting. Boards sits next to Workbench, because that is where the work
+starts. The small number on each step still shows its rung (its size).
+
 Every list has a **Whiteboard** button at the top, as the first view. One click
 puts the cards of that list on the whiteboard and picks them, so the list you
 look at becomes the board view of the same cards.

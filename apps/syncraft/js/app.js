@@ -2031,7 +2031,11 @@ function openLayer(name) {
 }
 
 // The bottom bar is the ladder, from one idea up to the whole library.
-const CATS = LADDER;
+// The bottom bar. Boards sits right after Workbench, because the boards are
+// where the work starts. The rung number on each step still shows its size.
+const CATS = ['workbench', 'boards', 'loose', 'groups', 'folders', 'binders', 'shelves', 'resting']
+  .map((key) => LADDER.find((item) => item.key === key))
+  .filter(Boolean);
 
 const FORMS = [
   { n: 1, name: 'Idea', made: 'one thought', adds: 'the raw thought', status: 'built', to: 'loose', color: '#ffd166', note: 'One thought on a board.' },
