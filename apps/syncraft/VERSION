@@ -32,11 +32,13 @@ Boards at the foot of the window is a holder for every board. It shows Inbox,
 then each board with its book and folder. A board with sub-boards has a box to
 close or open that branch, and the app saves that fold. + sub makes a sub-board.
 A sub-board has its own cards, strings and ink, apart from the board above it.
-The Board view nests a sub-board inside the card of its parent. Delete a board
-and its sub-boards move up one level and stay. The menu on a board card moves
-it under another board or makes it a top board. Drag one board card onto
-another to nest it. A closed branch hides all of its boards, and the count
-stays the same.
+The Board view nests a sub-board inside the card of its parent. The menu on a
+board card moves it under another board or makes it a top board. Drag one
+board card onto another to nest it. A closed branch hides all of its boards,
+and the count stays the same. When you delete a board with sub-boards, the app
+asks you to move them up one level or delete the whole branch. The fold box,
++ sub and the menu are buttons for the keyboard. The Workbench tree also nests
+a sub-board under its parent, and Sheet and Pie show the sub-board count.
 
 Insert adds a chart card with nine types: bar, bar 3D, bar flat, pie, pie 3D,
 donut, line, area and scatter. Data writes one pair for each item. The drawing

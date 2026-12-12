@@ -348,6 +348,13 @@ to nest it in one step. A board cannot go under itself or under its own
 sub-boards, so the tree never makes a loop. A closed branch hides every board
 under it, and the board count does not change.
 
+The fold box, **+ sub** and **⋯** are buttons, so a keyboard can reach them
+with Tab and press Enter or Space. A card opens the same way. The sub-board
+count shows in List, Board, Explorer, Sheet, Pie and the Workbench tree. When
+you delete a board that has sub-boards, the app asks: move them up one level,
+or delete the whole branch. The Workbench tree nests a sub-board under its
+parent board, the same as the holder.
+
 The **Workbench** section shows the whole work as a tree: every binder, book,
 section, board and card, in the order it sits. The header counts them. Click a
 box to close or open a branch; boards start closed, so you can read the whole

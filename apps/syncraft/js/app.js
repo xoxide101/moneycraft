@@ -190,6 +190,9 @@ const nameForm = $('name-form');
 const nameTitle = $('name-title');
 const nameHint = $('name-hint');
 const nameInput = $('name-input');
+const boardDeleteDialog = $('board-delete-dialog');
+const boardDeleteTitle = $('board-delete-title');
+const boardDeleteHint = $('board-delete-hint');
 const fileDialog = $('file-dialog');
 const fileForm = $('file-form');
 const fileTarget = $('file-target');
@@ -1122,6 +1125,36 @@ function workTreeHtml() {
   const rows = [];
   const add = (depth, kind, id, title, extra) => rows.push(Object.assign({ depth, kind, id, title }, extra || {}));
   const countOf = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  // A sub-board sits under its parent board here too, with the board's own
+  // fold box. A board goes in once, under the first parent that owns it.
+  const pageTree = boardTree();
+  const pageIds = new Set(pageTree.pages.map((entry) => entry.page.id));
+  const placedPages = new Set();
+  const pageRow = (page, level) => {
+    if (placedPages.has(page.id)) return;
+    placedPages.add(page.id);
+    const pageKey = 'page:' + page.id;
+    const openPage = treeOpen.has(pageKey);
+    const count = (page.notes || []).filter((n) => n.class === 'note').length;
+    const subs = (pageTree.children.get(page.id) || []).length;
+    add(level, 'page', page.id, page.name, {
+      pageId: page.id,
+      fold: pageKey,
+      open: openPage,
+      count: countOf(count, 'card') + (subs ? ' · ' + countOf(subs, 'sub-board') : ''),
+    });
+    if (openPage) {
+      const notes = (page.notes || []).filter((n) => n.class === 'note');
+      const ids = new Set(notes.map((n) => n.id));
+      const walk = (note, noteLevel) => {
+        add(noteLevel, note.class === 'index' ? 'group' : 'card', note.id, displayTitle(note), { pageId: page.id });
+        notes.filter((child) => child.parentId === note.id).forEach((child) => walk(child, noteLevel + 1));
+      };
+      notes.filter((note) => !note.parentId || !ids.has(note.parentId)).forEach((note) => walk(note, level + 1));
+    }
+    // A closed board still shows its sub-boards, so the shape stays readable.
+    for (const child of pageTree.children.get(page.id) || []) pageRow(child.page, level + 1);
+  };
   const bookRow = (notebook, depth) => {
     const bookKey = 'notebook:' + notebook.id;
     const openBook = !treeClosed.has(bookKey);
@@ -1133,18 +1166,9 @@ function workTreeHtml() {
       add(depth + 1, 'section', section.id, section.name, { fold: sectionKey, open: openSection, count: countOf((section.pages || []).length, 'board') });
       if (!openSection) continue;
       for (const page of section.pages || []) {
-        const pageKey = 'page:' + page.id;
-        const openPage = treeOpen.has(pageKey);
-        const count = (page.notes || []).filter((n) => n.class === 'note').length;
-        add(depth + 2, 'page', page.id, page.name, { pageId: page.id, fold: pageKey, open: openPage, count: countOf(count, 'card') });
-        if (!openPage) continue;
-        const notes = (page.notes || []).filter((n) => n.class === 'note');
-        const ids = new Set(notes.map((n) => n.id));
-        const walk = (note, level) => {
-          add(level, note.class === 'index' ? 'group' : 'card', note.id, displayTitle(note), { pageId: page.id });
-          notes.filter((child) => child.parentId === note.id).forEach((child) => walk(child, level + 1));
-        };
-        notes.filter((note) => !note.parentId || !ids.has(note.parentId)).forEach((note) => walk(note, depth + 3));
+        const parent = page.parentId && pageIds.has(page.parentId) && page.parentId !== page.id ? page.parentId : null;
+        if (parent) continue;
+        pageRow(page, depth + 2);
       }
     }
   };
@@ -1161,6 +1185,8 @@ function workTreeHtml() {
     add(0, 'loose', '', 'No binder', { fold: key, open: openLoose, count: countOf(loose.length, 'book') });
     if (openLoose) loose.forEach((nb) => bookRow(nb, 1));
   }
+  // A board in a loop still shows once, at the top of the work.
+  for (const entry of pageTree.pages) if (!placedPages.has(entry.page.id)) pageRow(entry.page, 2);
   const books = data.notebooks.map((nb) => `<option value="${esc(nb.id)}">${esc(truncateTitle(nb.name))}</option>`).join('');
   const boards = allPages().map(({ page, notebook }) => `<option value="${esc(page.id)}">${esc(truncateTitle(page.name))} · ${esc(truncateTitle(notebook.name))}</option>`).join('');
   const title = { binder: 'Binder', notebook: 'Book', section: 'Section', page: 'Board', group: 'Group', card: 'Card' };
@@ -2144,16 +2170,15 @@ function renderSection() {
 // The same work in three views: cards, a list, or a tree of kinds.
 function sectionBodyHtml(cards, gridClass, emptyText, nested) {
   if (!cards.length) return `<p class="section-empty">${esc(emptyText)}</p>`;
-  if (nested && cards.some((card) => card.kind === 'board')) return boardGridHtml(cards, gridClass);
   if (sectionMode === 'list') {
     return `<div class="section-list">
       <div class="section-list-head"><span>Kind</span><span>Name</span><span>Details</span></div>
       ${cards.map((card) => `
-      <button type="button" class="section-row" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${card.depth || 0};margin-left:${(card.depth || 0) * 18}px">
-        <span class="row-kicker">${card.fold ? `<span class="row-fold" data-board-fold="${esc(card.fold)}">${card.closed ? '▸' : '▾'}</span>` : ''}${esc(card.kicker)}</span>
-        <b>${esc(truncateTitle(card.title))}${card.sub ? `<span class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</span>` : ''}</b>
+      <div class="section-row" role="button" tabindex="0" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${card.depth || 0};margin-left:${(card.depth || 0) * 18}px">
+        <span class="row-kicker">${card.fold ? `<button type="button" class="row-fold" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</button>` : ''}${esc(card.kicker)}</span>
+        <b>${esc(truncateTitle(card.title))}${card.sub ? `<button type="button" class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>` : ''}</b>
         <span class="row-meta">${esc(card.meta)}</span>
-      </button>`).join('')}</div>`;
+      </div>`).join('')}</div>`;
   }
   if (sectionMode === 'sheet') return sheetHtml(cards);
   if (sectionMode === 'tree') return treeHtml();
@@ -2175,6 +2200,7 @@ function sectionBodyHtml(cards, gridClass, emptyText, nested) {
           </button>`).join('')}
       </section>`).join('')}</div>`;
   }
+  if (nested && cards.some((card) => card.kind === 'board')) return boardGridHtml(cards, gridClass);
   return `<div class="${gridClass}">${cards.map(sectionCardHtml).join('')}</div>`;
 }
 
@@ -2222,6 +2248,7 @@ function sheetRow(card, tree) {
     stageKey: note ? note.stage : '',
     stage: note ? STAGE_LABEL[note.stage] || '' : '',
     strings: note ? links.filter((link) => link.from === note.id || link.to === note.id).length : 0,
+    subs: Number(card.subs) || 0,
     depth,
     parentName,
   };
@@ -2246,7 +2273,7 @@ function sheetHtml(cards) {
     ${rows.map((row) => `
       <button type="button" class="sheet-row" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
         <span class="sheet-name">${esc(truncateTitle(row.name))}</span>
-        <span class="sheet-kind" title="${esc(row.kicker)}">${esc(row.kind)}</span>
+        <span class="sheet-kind" title="${esc(row.kicker)}">${esc(row.kind)}${row.subs ? ` · ${row.subs} sub` : ''}</span>
         <span class="sheet-stage"${row.stageKey ? ` style="--s:${STAGE_HEX[row.stageKey] || '#e6e2d8'}"` : ''}>${esc(row.stage || '\u2014')}</span>
         <span class="sheet-depth">${row.depth}</span>
         <span class="sheet-parent">${esc(row.parentName || '\u2014')}</span>
@@ -2374,10 +2401,13 @@ function pieHtml(cards) {
     if (!a || !b) continue;
     lines.push(`<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${esc(link.color)}" stroke-width="1.5" opacity="0.55" />`);
   }
-  const nodes = dots.map((dot) => `<g class="pie-dot" data-pie-card="${esc(dot.row.id)}" tabindex="0" role="button" aria-label="${esc(dot.row.name)}">
+  const nodes = dots.map((dot) => {
+    const label = dot.row.name + (dot.row.subs ? ` · ${dot.row.subs} sub` : '');
+    return `<g class="pie-dot" data-pie-card="${esc(dot.row.id)}" tabindex="0" role="button" aria-label="${esc(label)}">
       <circle cx="${dot.x.toFixed(1)}" cy="${dot.y.toFixed(1)}" r="14" fill="${dot.row.color}" stroke="#1f2228" stroke-width="2" />
-      <title>${esc(dot.row.name)}</title>
-    </g>`).join('');
+      <title>${esc(label)}</title>
+    </g>`;
+  }).join('');
   return `<div class="pie-wrap">
     <svg class="pie-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="Cards by stage">
       ${parts.join('')}
@@ -2584,6 +2614,7 @@ function sectionCards(key) {
         kicker: [binder && binder.name, entry.notebook.name, entry.section.name].filter(Boolean).join(' / '),
         meta: [plural(ideas, 'idea'), sub.length ? plural(sub.length, 'sub-board') : ''].filter(Boolean).join(' · '),
         color: '#8ad07a',
+        subs: sub.length,
         depth,
         fold: sub.length ? entry.page.id : null,
         closed: boardClosed.has(entry.page.id),
@@ -2639,20 +2670,20 @@ function sectionCards(key) {
 
 function sectionCardHtml(card) {
   const fold = card.fold
-    ? `<span class="card-fold" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</span>`
+    ? `<button type="button" class="card-fold" draggable="false" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</button>`
     : '';
   const sub = card.sub
-    ? `<span class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</span>`
+    ? `<button type="button" class="row-sub" draggable="false" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>`
     : '';
   const menu = card.kind === 'board'
-    ? `<span class="card-menu" data-board-menu="${esc(card.id)}" role="button" aria-label="Board menu" title="Board menu">⋯</span>`
+    ? `<button type="button" class="card-menu" draggable="false" data-board-menu="${esc(card.id)}" aria-label="Board menu" title="Board menu">⋯</button>`
     : '';
   const drag = card.kind === 'board' ? ' draggable="true"' : '';
-  return `<button class="section-card"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+  return `<div class="section-card" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
     <span class="kicker">${fold}${esc(card.kicker)}${sub}${menu}</span>
     <b>${esc(truncateTitle(card.title))}</b>
     <span class="meta">${esc(card.meta)}</span>
-  </button>`;
+  </div>`;
 }
 
 // In the Board view a sub-board sits inside the card of its parent board, so
@@ -5765,26 +5796,49 @@ function subBoardsOf(id) {
   return out;
 }
 
-function deletePage(id) {
+async function deletePage(id) {
   const hit = findPage(id);
   if (!hit) return;
   const subs = subBoardsOf(id);
-  // A sub-board never dies with its parent board. It moves up one level.
-  const lift = hit.page.parentId && hit.page.parentId !== id ? hit.page.parentId : null;
-  const note = subs.length ? ` Its ${plural(subs.length, 'sub-board')} move up one level.` : '';
-  if (!confirm(`Delete the page “${hit.page.name}”?` + note)) return;
-  mark();
-  for (const sub of subs) sub.parentId = lift;
-  hit.section.pages = hit.section.pages.filter((p) => p.id !== id);
-  boardClosed.delete(id);
-  fixBoardParents();
-  if (active.kind === 'page' && active.pageId === id) {
-    active = { kind: 'inbox' };
-    sel = null;
-    selected.clear();
-    viewParent = null;
-    indexStack = [];
+  let mode = 'lift';
+  if (subs.length) {
+    // The user picks: keep the sub-boards or delete the whole branch.
+    mode = await askBoardDelete(hit.page, subs.length);
+    if (!mode) return;
+  } else if (!confirm(`Delete the page “${hit.page.name}”?`)) {
+    return;
   }
+  mark();
+  if (mode === 'cascade') {
+    const doomed = boardDescendants(id);
+    for (const notebook of data.notebooks) {
+      for (const section of notebook.sections) {
+        section.pages = section.pages.filter((page) => !doomed.has(page.id));
+      }
+    }
+    for (const pageId of doomed) boardClosed.delete(pageId);
+    if (active.kind === 'page' && doomed.has(active.pageId)) {
+      active = { kind: 'inbox' };
+      sel = null;
+      selected.clear();
+      viewParent = null;
+      indexStack = [];
+    }
+  } else {
+    // A sub-board never dies with its parent board. It moves up one level.
+    const lift = hit.page.parentId && hit.page.parentId !== id ? hit.page.parentId : null;
+    for (const sub of subs) sub.parentId = lift;
+    hit.section.pages = hit.section.pages.filter((p) => p.id !== id);
+    boardClosed.delete(id);
+    if (active.kind === 'page' && active.pageId === id) {
+      active = { kind: 'inbox' };
+      sel = null;
+      selected.clear();
+      viewParent = null;
+      indexStack = [];
+    }
+  }
+  fixBoardParents();
   persist();
   renderAll();
 }
@@ -8864,6 +8918,26 @@ function askName(title, value, hint) {
   });
 }
 
+// A board with sub-boards asks one question: lift them or delete them too.
+function askBoardDelete(page, count) {
+  return new Promise((resolve) => {
+    boardDeleteTitle.textContent = 'Delete “' + page.name + '”?';
+    boardDeleteHint.textContent = count === 1
+      ? 'This board has 1 sub-board. What do you want to do with it?'
+      : 'This board has ' + count + ' sub-boards. What do you want to do with them?';
+    const lift = boardDeleteDialog.querySelector('input[value="lift"]');
+    if (lift) lift.checked = true;
+    boardDeleteDialog.returnValue = '';
+    boardDeleteDialog.showModal();
+    boardDeleteDialog.addEventListener('close', function once() {
+      boardDeleteDialog.removeEventListener('close', once);
+      if (boardDeleteDialog.returnValue !== 'ok') return resolve(null);
+      const picked = boardDeleteDialog.querySelector('input[name="board-delete-mode"]:checked');
+      resolve(picked && picked.value === 'cascade' ? 'cascade' : 'lift');
+    });
+  });
+}
+
 function openFileDialog() {
   if (!sel) {
     toast('Select an idea first.');
@@ -9442,6 +9516,7 @@ boardMenuEl.addEventListener('click', (event) => {
   const target = item.dataset.boardTarget || null;
   closeBoardMenu();
   moveBoard(id, target);
+  sectionViewEl.querySelector(`[data-board-menu="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
 });
 
 document.addEventListener('click', (event) => {
@@ -9471,10 +9546,15 @@ sectionViewEl.addEventListener('click', (event) => {
   if (boardFoldBtn) {
     const id = boardFoldBtn.dataset.boardFold;
     if (id) {
+      const hadFocus = document.activeElement === boardFoldBtn;
       if (boardClosed.has(id)) boardClosed.delete(id);
       else boardClosed.add(id);
       persist();
       renderSection();
+      // A keyboard keeps its place after the branch redraws.
+      if (hadFocus) {
+        sectionViewEl.querySelector(`[data-board-fold="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      }
     }
     return;
   }
@@ -9634,6 +9714,16 @@ sectionViewEl.addEventListener('drop', (event) => {
 });
 
 sectionViewEl.addEventListener('dragend', clearBoardDrag);
+
+// A card opens with Enter or Space. The fold, + sub and ⋯ buttons keep their
+// own keys, so a keyboard can reach every board control.
+sectionViewEl.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const card = event.target.closest('[data-card-kind][role="button"]');
+  if (!card || card !== event.target) return;
+  event.preventDefault();
+  openCard(card.dataset.cardKind, card.dataset.cardId);
+});
 
 sectionViewEl.addEventListener('change', (event) => {
   const pageMove = event.target.closest('[data-move-page]');

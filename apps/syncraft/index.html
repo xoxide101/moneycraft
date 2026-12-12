@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=55" />
+    <link rel="stylesheet" href="./app.css?v=56" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -395,6 +395,25 @@
       </form>
     </dialog>
 
+    <dialog id="board-delete-dialog" class="dialog">
+      <form method="dialog" id="board-delete-form">
+        <h2 id="board-delete-title">Delete board</h2>
+        <p class="muted" id="board-delete-hint"></p>
+        <label class="delete-choice">
+          <input type="radio" name="board-delete-mode" value="lift" checked />
+          <span>Move the sub-boards up one level</span>
+        </label>
+        <label class="delete-choice">
+          <input type="radio" name="board-delete-mode" value="cascade" />
+          <span>Delete the sub-boards too</span>
+        </label>
+        <menu>
+          <button class="btn" value="cancel" formnovalidate>Cancel</button>
+          <button class="btn primary" id="board-delete-ok" value="ok">Delete</button>
+        </menu>
+      </form>
+    </dialog>
+
     <dialog id="file-dialog" class="dialog">
       <form method="dialog" id="file-form">
         <h2>File this idea</h2>
@@ -473,6 +492,6 @@
     <script src="./js/vendor/craft-colors.js"></script>
     <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=35"></script>
+    <script type="module" src="./js/app.js?v=38"></script>
   </body>
 </html>

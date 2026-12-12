@@ -769,11 +769,24 @@ body.sectioning .stage .zoom { display: none; }
 
 .row-fold {
   display: inline-block;
-  width: 14px;
+  width: 16px;
   margin-right: 2px;
+  padding: 0;
+  font: inherit;
   color: #7d7668;
   text-align: center;
+  background: none;
+  border: 0;
   cursor: pointer;
+}
+
+.row-fold:focus-visible,
+.row-sub:focus-visible,
+.card-fold:focus-visible,
+.card-menu:focus-visible,
+.section-row:focus-visible {
+  outline: 2px solid #1a1c21;
+  outline-offset: 2px;
 }
 
 .row-sub {
@@ -905,9 +918,12 @@ body.sectioning .stage .zoom { display: none; }
 
 .card-fold {
   margin-right: 4px;
+  padding: 0 2px;
   font-size: 12px;
   line-height: 1;
   color: #7d7668;
+  background: none;
+  border: 0;
   cursor: pointer;
 }
 
@@ -919,6 +935,8 @@ body.sectioning .stage .zoom { display: none; }
   font-size: 14px;
   line-height: 1;
   color: #7d7668;
+  background: none;
+  border: 0;
   cursor: pointer;
 }
 
@@ -969,6 +987,18 @@ body.sectioning .stage .zoom { display: none; }
   border: 0;
   border-top: 1px solid #3a3f48;
 }
+
+.delete-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.delete-choice input { margin: 0; }
 
 .section-card {
   display: flex;
