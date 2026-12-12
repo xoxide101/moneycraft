@@ -425,10 +425,11 @@ A right-click on empty board gives a small menu: **New idea here** (at the
 point you clicked), **Board properties…**, **Show the whole board**, **Fit the
 board**, and the Simple view switch.
 
-**Whole board** sits in the top bar when any narrow view is open: a section
-such as Loose ideas or Inbox, a group, a tag filter or a keyword filter. One
-click clears every one of them and shows the full board, so you never have to
-find it in the tree again.
+The top bar always has a **Whiteboard / Tiles** switch. **Whiteboard** clears
+any list, group, tag or keyword and shows the full board. **Tiles** opens the
+last list you looked at, such as Loose ideas. The switch is in the same place
+in every view, so you never have to find the board in the tree again. The last
+list is saved with the work.
 
 The tag panel also has a head row. A click on **Tags and keywords** closes the
 panel to one line. A click again opens it. The choice is saved. A OneNote

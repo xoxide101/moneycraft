@@ -326,6 +326,9 @@ let indexStack = [];
 let openViewSaved = '';
 let openViewTimer = 0;
 let sectionView = null;
+// The last list the person opened. The Tiles button goes back to it, so the
+// list and the whiteboard are one click apart from anywhere.
+let lastSection = null;
 let newColor = 'yellow';
 let view = { x: 70, y: 70, z: 1 };
 let penOn = false;
@@ -1116,6 +1119,7 @@ function applySaved(saved) {
     if (typeof saved.ui.word === 'string') wordFilter = saved.ui.word.slice(0, 40);
     if (tagFilter) wordFilter = '';
     tagsClosed = saved.ui.tagsClosed === true;
+    if (typeof saved.ui.lastSection === 'string') lastSection = saved.ui.lastSection;
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
@@ -1205,6 +1209,7 @@ function persist() {
       tag: tagFilter,
       word: wordFilter,
       tagsClosed,
+      lastSection,
       zoom: Math.round(view.z * 1000) / 1000,
     },
     savedAt: Date.now(),
@@ -1553,14 +1558,26 @@ $('tag-toggle')?.addEventListener('click', () => {
   applyTagsClosed();
 });
 
-// From any narrow view, one click shows the whole board again.
-$('whole-board')?.addEventListener('click', () => {
+function showWhiteboard() {
   tagFilter = '';
   wordFilter = '';
   sectionView = null;
   persist();
   backToBoard();
-  toast('The whole board is back.');
+  toast('Whiteboard. Every card is on the board.');
+}
+
+function showTiles() {
+  if (!lastSection) {
+    toast('Open a list first, then Tiles brings it back.');
+    return;
+  }
+  openSection(lastSection);
+}
+
+$('mode-switch')?.addEventListener('click', () => {
+  if (sectionView) showWhiteboard();
+  else showTiles();
 });
 
 function renderTagFilter(count) {
@@ -1770,9 +1787,20 @@ function renderChrome() {
   wrap.hidden = count < 2;
   wrap.textContent = count > 1 ? `Wrap ${count}` : 'Wrap';
   $('back').hidden = indexStack.length === 0;
-  // One way out of every narrow view: a section, a group, a tag or a keyword.
-  const whole = $('whole-board');
-  if (whole) whole.hidden = !(sectionView || viewParent || tagFilter || wordFilter);
+  // One switch in the top bar. On a list it reads Whiteboard. On the board it
+  // reads Tiles and brings the last list back.
+  const mode = $('mode-switch');
+  if (mode) {
+    const canvasMode = !sectionView;
+    mode.textContent = canvasMode ? '☰ Tiles' : '▦ Whiteboard';
+    mode.title = canvasMode
+      ? (lastSection ? 'Back to the last list' : 'Open a list first')
+      : 'Show the whiteboard';
+    mode.disabled = canvasMode && !lastSection;
+    mode.classList.toggle('on', !canvasMode);
+    mode.setAttribute('aria-pressed', canvasMode ? 'false' : 'true');
+    mode.setAttribute('aria-label', canvasMode ? 'Show the last list' : 'Show the whiteboard');
+  }
   renderSizePanel();
 }
 
@@ -2040,6 +2068,7 @@ function settleBar(bar) {
 
 function openSection(key, focusId = null) {
   sectionView = key;
+  lastSection = key;
   // The bookshelf view belongs to the Shelves step. Other steps use the grid.
   if (key !== 'shelves' && sectionMode === 'bookshelf') sectionMode = 'board';
   pendingFocusCard = focusId;
@@ -7983,12 +8012,7 @@ function runLinkMenu(key, target) {
     return;
   }
   if (key === 'whole') {
-    tagFilter = '';
-    wordFilter = '';
-    sectionView = null;
-    persist();
-    backToBoard();
-    toast('The whole board is back.');
+    showWhiteboard();
     return;
   }
   if (key === 'props') {
