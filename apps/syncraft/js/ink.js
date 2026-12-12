@@ -17,9 +17,19 @@ export function strokeEl(stroke) {
   return path;
 }
 
-// Draw the strokes of the open board on the ink layer.
-export function drawInk(layer, strokes, penOn) {
-  layer.replaceChildren(...(strokes || []).map(strokeEl));
+// Draw the strokes of the open board on the ink layer. The picked stroke gets
+// a dashed halo, so a drawing shows it is selected.
+export function drawInk(layer, strokes, penOn, active = -1) {
+  const nodes = [];
+  (strokes || []).forEach((stroke, index) => {
+    nodes.push(strokeEl(stroke));
+    if (index === active) {
+      const halo = strokeEl(stroke);
+      halo.classList.add('ink-halo');
+      nodes.push(halo);
+    }
+  });
+  layer.replaceChildren(...nodes);
   layer.classList.toggle('pen', Boolean(penOn));
 }
 

@@ -398,6 +398,15 @@ The filter saves with the work and comes back after a reload. Opening another
 board clears it. `window.__SYNCRAFT__.getState()` also returns `tags` and
 `keywords` with their counts.
 
+## Drawings
+
+A pen drawing is an object too. Turn the pen off, then click a line or a circle:
+it gets a dashed blue halo. Drag it to move it. **Delete** removes it, and
+**Ctrl+Z** brings it back. A right-click gives **Properties…** (colour, width,
+points, place and size) and **Delete this drawing**. **Esc** drops the pick.
+
+The pen still draws. The dock keeps **undo stroke** and **clear ink**.
+
 ## Properties
 
 Right-click a card, a group or a string, and pick **Properties…**. The dialog

@@ -2504,6 +2504,13 @@ body.flow .flow-pin { display: block; }
   stroke-linejoin: round;
 }
 
+.ink-layer .ink-halo {
+  stroke: #1f7ae0 !important;
+  stroke-width: 16px !important;
+  stroke-opacity: 0.55;
+  stroke-dasharray: 9 6;
+}
+
 /* One bar for the board: objects, pen, ink, flow, strings, pins, to-do and
    zoom. The ⇅ button puts it at the top of the board instead of the bottom. */
 .tool-dock {

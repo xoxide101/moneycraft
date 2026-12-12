@@ -8,7 +8,7 @@ import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, conte
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries } from './cards.js?v=17';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
-import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=1';
+import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
 
 const KEY = 'syncraft.v1';
@@ -3804,7 +3804,9 @@ function activeBoard() {
 
 function renderInk() {
   const board = activeBoard();
-  drawInk(inkLayer, !sectionView && board && Array.isArray(board.ink) ? board.ink : [], penOn);
+  const strokes = !sectionView && board && Array.isArray(board.ink) ? board.ink : [];
+  if (selInk !== null && selInk >= strokes.length) selInk = null;
+  drawInk(inkLayer, strokes, penOn, penOn ? -1 : selInk);
   inkLayer.style.display = sectionView ? 'none' : '';
 }
 
@@ -3845,6 +3847,126 @@ function clearInk() {
   persist();
   renderInk();
   toast('Ink cleared. Undo brings it back.');
+}
+
+/* ------------------------------------------------------------- ink objects */
+
+let selInk = null;
+let inkDrag = null;
+
+function inkStrokes() {
+  const board = activeBoard();
+  return board && Array.isArray(board.ink) ? board.ink : [];
+}
+
+// The drawing under a pointer, or null. A drawing is hit by its length, so a
+// thin line is still easy to pick.
+function inkAt(clientX, clientY) {
+  if (penOn) return null;
+  const board = activeBoard();
+  if (!board || !Array.isArray(board.ink) || !board.ink.length) return null;
+  const [x, y] = boardPoint({ clientX, clientY });
+  const limit = 9 / Math.max(0.3, view.z);
+  let best = null;
+  board.ink.forEach((stroke, index) => {
+    const points = stroke.points || [];
+    if (points.length === 1) {
+      const d = segmentDistance([x, y], points[0], points[0]);
+      if (d <= limit && (!best || d < best.d)) best = { index, d };
+      return;
+    }
+    for (let i = 1; i < points.length; i += 1) {
+      const d = segmentDistance([x, y], points[i - 1], points[i]);
+      if (d <= limit && (!best || d < best.d)) best = { index, d };
+    }
+  });
+  return best ? best.index : null;
+}
+
+function selectInk(index) {
+  const strokes = inkStrokes();
+  selInk = Number.isInteger(index) && index >= 0 && index < strokes.length ? index : null;
+  if (selInk !== null) {
+    sel = null;
+    selected.clear();
+    selLink = null;
+    paintSelection();
+  }
+  renderInk();
+  renderChrome();
+  if (selInk !== null) toast('Drawing picked. Delete removes it.');
+}
+
+function deleteInk(index) {
+  const board = activeBoard();
+  if (!board || !Array.isArray(board.ink) || !board.ink[index]) return;
+  mark();
+  board.ink.splice(index, 1);
+  selInk = null;
+  persist();
+  renderInk();
+  renderChrome();
+  toast('Drawing removed. Undo brings it back.');
+}
+
+// A drag moves every point of the drawing. One undo step covers the drag.
+function startInkDrag(event, index) {
+  const stroke = inkStrokes()[index];
+  if (!stroke) return;
+  const start = boardPoint(event);
+  const points = (stroke.points || []).map((p) => [p[0], p[1]]);
+  let moved = false;
+  const move = (e) => {
+    const live = inkStrokes()[index];
+    if (!live) return;
+    const now = boardPoint(e);
+    const dx = now[0] - start[0];
+    const dy = now[1] - start[1];
+    if (!moved && Math.hypot(dx, dy) < 1.5) return;
+    if (!moved) {
+      moved = true;
+      mark();
+    }
+    live.points = points.map((p) => [Math.round((p[0] + dx) * 10) / 10, Math.round((p[1] + dy) * 10) / 10]);
+    renderInk();
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if (moved) {
+      persist();
+      renderInk();
+    }
+    inkDrag = null;
+  };
+  inkDrag = { index };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
+
+function propsInk(index) {
+  const stroke = inkStrokes()[index];
+  if (!stroke) return;
+  const points = stroke.points || [];
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const w = Math.max(...xs) - left;
+  const h = Math.max(...ys) - top;
+  const rows = [
+    propRow('Kind', 'Drawing'),
+    propRow('Colour', `<span class="prop-dot" style="background:${propsColor(stroke.color)}"></span> ${esc(stroke.color || '')}`),
+    propRow('Width', (Number(stroke.width) || 1) + ' px'),
+    propRow('Points', String(points.length)),
+    propRow('Place', `x ${Math.round(left)} · y ${Math.round(top)}`),
+    propRow('Size', `${Math.round(w)} × ${Math.round(h)}`),
+    propRow('Board', esc(activeInfo().title)),
+    propRow('Remove', 'Pick it and press Delete, or right-click it.'),
+  ].join('');
+  propsShell('Drawing', 'Ink on this board.', '<button type="button" class="prop-back" data-prop-back>← All objects</button>' + rows);
 }
 
 function listRowEl(note, itemId) {
@@ -4783,6 +4905,10 @@ function applyView() {
 /* --------------------------------------------------------------- selection */
 
 function selectNote(id, additive = false) {
+  if (selInk !== null) {
+    selInk = null;
+    renderInk();
+  }
   if (!id) {
     sel = null;
     selected.clear();
@@ -4968,6 +5094,7 @@ function selectPage(id) {
   active = { kind: 'page', pageId: id };
   sel = null;
   selected.clear();
+  selInk = null;
   viewParent = null;
   indexStack = [];
   tagFilter = '';
@@ -7486,6 +7613,12 @@ function cancelTie() {
 
 function linkMenuItems(target) {
   const links = activeLinks();
+  if (target.kind === 'ink') {
+    return [
+      { key: 'ink-info', label: 'Properties…' },
+      { key: 'ink-delete', label: 'Delete this drawing' },
+    ];
+  }
   if (target.kind === 'board') {
     return [
       { key: 'idea', label: 'New idea here' },
@@ -7809,6 +7942,11 @@ function cutLinksFor(noteId) {
 }
 
 function runLinkMenu(key, target) {
+  if (target.kind === 'ink') {
+    if (key === 'ink-info') openProperties({ kind: 'ink', index: target.index });
+    else if (key === 'ink-delete') deleteInk(target.index);
+    return;
+  }
   if (target.kind === 'board') {
     if (key === 'idea') addNoteAt(Number(target.x) || boardCenter().x, Number(target.y) || boardCenter().y);
     else if (key === 'props') openProperties({ kind: 'board' });
@@ -8180,6 +8318,21 @@ $('tag-panel')?.addEventListener('click', (event) => {
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   if (event.target.closest('[data-tag]')) return;
+  // A drawing under the pointer picks before a card or a marquee does.
+  if (!penOn) {
+    const inkHit = inkAt(event.clientX, event.clientY);
+    if (inkHit !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectInk(inkHit);
+      startInkDrag(event, inkHit);
+      return;
+    }
+    if (selInk !== null) {
+      selInk = null;
+      renderInk();
+    }
+  }
   if (tieFrom) {
     const tieEl = event.target.closest('.note');
     const fromId = tieFrom;
@@ -8335,6 +8488,13 @@ canvas.addEventListener('contextmenu', (event) => {
     openLinkMenu(event.clientX, event.clientY, { kind: 'note', noteId: noteEl.dataset.id });
     return;
   }
+  const inkIndex = inkAt(event.clientX, event.clientY);
+  if (inkIndex !== null) {
+    event.preventDefault();
+    selectInk(inkIndex);
+    openLinkMenu(event.clientX, event.clientY, { kind: 'ink', index: inkIndex });
+    return;
+  }
   const line = linkAt(event.clientX, event.clientY);
   if (!line) {
     event.preventDefault();
@@ -8350,6 +8510,13 @@ canvas.addEventListener('contextmenu', (event) => {
 // A right-click on a string outside the canvas area still gets the string menu.
 stage.addEventListener('contextmenu', (event) => {
   if (event.target.closest('.note, .zoom, .object-bar, .empty, .size-panel, #tool-dock, .link-panel, .todo-panel, .context-menu')) return;
+  const inkIndex = inkAt(event.clientX, event.clientY);
+  if (inkIndex !== null) {
+    event.preventDefault();
+    selectInk(inkIndex);
+    openLinkMenu(event.clientX, event.clientY, { kind: 'ink', index: inkIndex });
+    return;
+  }
   const line = linkAt(event.clientX, event.clientY);
   if (!line) {
     event.preventDefault();
@@ -8372,6 +8539,20 @@ stage.addEventListener('pointerdown', (event) => {
     return;
   }
   if (event.button === 0) {
+    if (!event.target.closest('#canvas')) {
+      const inkHit = inkAt(event.clientX, event.clientY);
+      if (inkHit !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        selectInk(inkHit);
+        startInkDrag(event, inkHit);
+        return;
+      }
+      if (selInk !== null) {
+        selInk = null;
+        renderInk();
+      }
+    }
     if (sectionView) {
       selectNote(null);
       return;
@@ -9284,6 +9465,7 @@ function openProperties(target) {
   const kind = target && target.kind;
   if (kind === 'note') propsNote(target.id);
   else if (kind === 'link') propsLink(target.id);
+  else if (kind === 'ink') propsInk(target.index);
   else propsBoard();
 }
 
@@ -9466,6 +9648,7 @@ function agentSnapshot() {
       loose: notes.filter((note) => note.loose).length,
       links: links.length,
       pins: pinsOn ? links.length : 0,
+      ink: inkStrokes().length,
     },
     board: page
       ? { id: page.id, name: info.title }
@@ -10108,7 +10291,20 @@ document.addEventListener('keydown', (event) => {
     centerNote();
     return;
   }
+  if (event.key === 'Escape' && selInk !== null) {
+    event.preventDefault();
+    selInk = null;
+    renderInk();
+    renderChrome();
+    return;
+  }
+
   if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (selInk !== null) {
+      event.preventDefault();
+      deleteInk(selInk);
+      return;
+    }
     if (selected.size) {
       event.preventDefault();
       deleteSelected();
