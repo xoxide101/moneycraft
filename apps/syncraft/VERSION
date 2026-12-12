@@ -27,6 +27,9 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+Every tile ends with **Located in** (shelf, binder, folder, board) and **Used in** (its
+group, the cards it is strung to, or Loose when it is used nowhere).
+
 Every card, group, tile and board now has a short code, and every list shows it:
 the library tree, the Workbench tree, Explorer, Sheet, Tree and the properties
 dialog. The properties dialog also shows the board ID and the place of the item., for example 0WZ7. The

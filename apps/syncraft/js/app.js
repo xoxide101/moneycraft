@@ -2557,6 +2557,31 @@ function boardHere() {
   return active.kind === 'page' ? active.pageId : null;
 }
 
+// Where the card is used: its group, the cards it is strung to, and a link it
+// carries. A card used nowhere reads "Loose".
+function usageOf(noteId) {
+  const hit = findNoteEverywhere(noteId);
+  if (!hit) return '';
+  const note = hit.note;
+  const notes = hit.page ? hit.page.notes : data.inbox.notes;
+  const links = hit.page ? hit.page.links || [] : data.inbox.links || [];
+  const parts = [];
+  if (note.parentId) {
+    const holder = notes.find((n) => n.id === note.parentId);
+    if (holder) parts.push('Group “' + displayTitle(holder) + '”');
+  }
+  const wired = links
+    .filter((link) => link.from === noteId || link.to === noteId)
+    .map((link) => notes.find((n) => n.id === (link.from === noteId ? link.to : link.from)))
+    .filter(Boolean)
+    .map((n) => displayTitle(n));
+  if (wired.length) {
+    parts.push((wired.length === 1 ? 'String to ' : 'Strings to ') + wired.slice(0, 2).join(', ') + (wired.length > 2 ? ' +' + (wired.length - 2) : ''));
+  }
+  if (note.capture && note.capture.linkLabel) parts.push('Link ' + note.capture.linkLabel);
+  return parts.join(' · ') || 'Loose';
+}
+
 // Where a board sits: shelf, binder, folder, board. A card shows this line so
 // the same card is easy to find again on the whiteboard.
 function placeOf(pageId) {
@@ -2773,15 +2798,19 @@ function sectionCardHtml(card) {
   let place = '';
   if (card.place) {
     place = elsewhere
-      ? `<button type="button" class="card-place card-go" draggable="false" data-card-board="${esc(card.pageId)}" title="Go to the board that holds this card">↗ ${esc(card.place)}</button>`
-      : `<span class="card-place">${esc(card.place)}</span>`;
+      ? `<button type="button" class="card-place card-go" draggable="false" data-card-board="${esc(card.pageId)}" title="Go to the board that holds this card">↗ <b>Located in</b> ${esc(card.place)}</button>`
+      : `<span class="card-place"><b>Located in</b> ${esc(card.place)}</span>`;
   }
+  // A card tile also says where the card is used, even when that is nowhere.
+  const usable = card.kind === 'capture' || card.kind === 'loose' || card.kind === 'group' || card.kind === 'resting';
+  const used = usable ? usageOf(card.id) : '';
   return `<div class="section-card${picked}" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
     <span class="kicker">${fold}${esc(card.kicker)}<span class="card-code" title="ID ${esc(shortCode(card.id))}">${shortCode(card.id)}</span>${sub}${menu}</span>
     <b>${pick}${esc(truncateTitle(card.title))}</b>
     ${note}
     <span class="meta">${esc(card.meta)}</span>
     ${place}
+    ${used ? `<span class="card-place card-used"><b>Used in</b> ${esc(used)}</span>` : ''}
   </div>`;
 }
 

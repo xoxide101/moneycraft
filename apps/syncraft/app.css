@@ -1158,6 +1158,19 @@ body.sectioning .stage .zoom { display: none; }
   white-space: nowrap;
 }
 
+.card-place b {
+  font: 700 10px var(--ui);
+  letter-spacing: 0.04em;
+  margin-right: 3px;
+  color: #6d737c;
+}
+
+/* The used line can run to a second line. */
+.card-place.card-used {
+  white-space: normal;
+  line-height: 1.4;
+}
+
 /* A card on another board: the place line is the way there. */
 .card-go {
   cursor: pointer;
