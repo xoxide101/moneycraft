@@ -1597,8 +1597,10 @@ function showWhiteboard() {
     sel = pick[0];
     paintSelection();
     renderChrome();
-    // Frame these cards only, so the list fills the screen.
-    frameNotes(activeNotes().filter((note) => selected.has(note.id)), 0);
+    // Frame these cards only, so the list fills the screen. The board fit runs
+    // on the next frame, so this frame comes after it.
+    const picked = activeNotes().filter((note) => selected.has(note.id));
+    requestAnimationFrame(() => requestAnimationFrame(() => frameNotes(picked, 0)));
     toast(pick.length === 1 ? 'Whiteboard. 1 card picked.' : `Whiteboard. ${pick.length} cards picked.`);
     return;
   }
