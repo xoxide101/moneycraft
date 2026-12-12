@@ -2077,13 +2077,18 @@ function renderCats() {
     return `<button class="cat" data-cat="${cat.key}" aria-pressed="${on}" style="--c:${cat.color}" title="${esc(title)}"><span class="tdot" aria-hidden="true"></span>${rung}${cat.label}</button>`;
   });
   // The board you are on, so a list and the whiteboard never feel lost apart.
-  const at = CATS.findIndex((cat) => cat.key === 'boards');
   const board = activeInfo().title;
-  const boardId = active.kind === 'page' ? active.pageId : '';
-  const code = boardId ? `<span class="cat-active-id" title="Board ID ${esc(boardId)}">${shortCode(boardId)}</span>` : '';
-  items.splice(at + 1, 0, `<span class="cat-active" title="The board you are on"><span class="cat-active-label">Active</span><b>${esc(board)}</b>${code}</span>`);
   catsEl.innerHTML = '<span class="cats-label">Ladder</span>' + items.join('');
   settleBar(catsEl);
+  // The board you are on sits at the far right of the bar, outside the scroll.
+  const boardId = active.kind === 'page' ? active.pageId : '';
+  const code = boardId ? `<span class="cat-active-id" title="Board ID ${esc(boardId)}">${shortCode(boardId)}</span>` : '';
+  const activeEl = $('cats-active');
+  if (activeEl) {
+    activeEl.hidden = false;
+    activeEl.title = 'The board you are on';
+    activeEl.innerHTML = `<span class="cat-active-label">Active</span><b>${esc(board)}</b>${code}`;
+  }
 }
 
 function revealActive(bar) {
@@ -9270,7 +9275,8 @@ function openZoomMenu() {
     .map((item) => `<button type="button" role="menuitem" data-zoom-act="${item.key}">${esc(item.label)}</button>`)
     .join('');
   zoomMenu.hidden = false;
-  const btn = $('zoom-fit').getBoundingClientRect();
+  const anchor = $('zoom-fit').hidden ? $('zoom-label') : $('zoom-fit');
+  const btn = anchor.getBoundingClientRect();
   const left = Math.max(8, Math.min(btn.left, window.innerWidth - zoomMenu.offsetWidth - 8));
   const top = Math.max(8, btn.top - zoomMenu.offsetHeight - 8);
   zoomMenu.style.left = left + 'px';
@@ -10961,8 +10967,12 @@ $('onenote-input').addEventListener('change', () => {
 });
 $('add-note').addEventListener('click', centerNote);
 $('empty-add').addEventListener('click', centerNote);
-$('fit').addEventListener('click', fit);
 $('zoom-fit').addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (zoomMenu.hidden) openZoomMenu();
+  else closeZoomMenu();
+});
+$('zoom-label').addEventListener('click', (event) => {
   event.stopPropagation();
   if (zoomMenu.hidden) openZoomMenu();
   else closeZoomMenu();
@@ -10974,7 +10984,7 @@ zoomMenu.addEventListener('click', (event) => {
 // Capture phase, so a click on a card also closes the menu.
 document.addEventListener('pointerdown', (event) => {
   if (zoomMenu.hidden) return;
-  if (event.target.closest('#zoom-menu, #zoom-fit')) return;
+  if (event.target.closest('#zoom-menu, #zoom-fit, #zoom-label')) return;
   closeZoomMenu();
 }, true);
 $('wrap').addEventListener('click', wrapSelected);

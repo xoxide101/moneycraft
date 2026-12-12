@@ -27,6 +27,9 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+The zoom buttons (−, the size, +, Fit) now sit in the top bar, and the Active
+board sits at the far right of the bottom bar.
+
 The note toolbar now has **Clip art** (a built-in picture library) and **Document**
 (put a copy of a document from this board, or a picture from this note, into the
 text). The **&#128444;** button still puts a picture from your computer in.

@@ -638,7 +638,32 @@ button, input, select { font-family: var(--ui); }
   color: #7f838c;
 }
 
-/* The board you are on, next to Boards in the bottom bar. */
+/* Zoom and fit, at home in the top bar like an office app. */
+.top-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+
+.top-zoom .btn { min-height: 26px; padding: 0 7px; }
+
+.zoom-num {
+  min-width: 46px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: #cfd3da;
+  font: 600 11px var(--ui);
+  text-align: center;
+  cursor: pointer;
+}
+
+.zoom-num:hover { color: #fff; }
+
+/* The board you are on, at the far right of the bottom bar. */
 .cat-active {
   flex: 0 0 auto;
   display: inline-flex;

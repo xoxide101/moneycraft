@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=118" />
+    <link rel="stylesheet" href="./app.css?v=120" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -32,7 +32,12 @@
         <div id="colors" class="colors" role="group" aria-label="Note colour"></div>
         <button id="add-note" class="btn primary" title="Add an idea (N)">+ Idea</button>
         <button id="search-btn" class="btn icon" aria-label="Search all work" title="Search all work (Ctrl+K)">⌕</button>
-        <button id="fit" class="btn" title="Fit the board on screen">Fit</button>
+        <div class="zoom top-zoom" role="group" aria-label="Zoom">
+          <button id="zoom-out" class="btn icon" title="Zoom out">−</button>
+          <button id="zoom-label" class="zoom-num" type="button" title="Zoom: click for more sizes">100%</button>
+          <button id="zoom-in" class="btn icon" title="Zoom in">+</button>
+          <button id="zoom-fit" class="btn" title="Fit or centre the board" aria-haspopup="menu" aria-expanded="false">Fit</button>
+        </div>
         <a id="build-link" class="btn build-link" href="../../downloads/" title="Download this version as a zip"
           ><span id="build-name">v1</span><span id="build-rev" class="build-rev"></span>
           <span aria-hidden="true">⤓</span></a
@@ -188,13 +193,6 @@
           <span class="ink-sep" aria-hidden="true"></span>
           <button id="todo-toggle" class="zb" type="button" title="To-do: list the open tasks on this board" aria-pressed="false">☑</button>
           <span class="ink-sep" aria-hidden="true"></span>
-          <div class="zoom" role="group" aria-label="Zoom">
-            <button id="zoom-fit" class="zb wide" title="Fit or center the board" aria-haspopup="menu" aria-expanded="false">Fit</button>
-            <button id="zoom-out" class="zb" title="Zoom out">−</button>
-            <span id="zoom-label">100%</span>
-            <button id="zoom-in" class="zb" title="Zoom in">+</button>
-          </div>
-          <span class="ink-sep" aria-hidden="true"></span>
           <button id="dock-toggle" class="zb" type="button" title="Put the tools at the top of the board" aria-pressed="false">⇅</button>
         </div>
 
@@ -241,6 +239,7 @@
       <button class="bar-arrow" data-scroll="cats" data-dir="-1" aria-label="Scroll categories left" hidden>‹</button>
       <nav id="cats" class="cats" aria-label="Categories and groupings"></nav>
       <button class="bar-arrow" data-scroll="cats" data-dir="1" aria-label="Scroll categories right" hidden>›</button>
+      <span id="cats-active" class="cat-active" hidden></span>
     </div>
 
     <div id="menu" class="menu" role="menu" hidden>
@@ -637,6 +636,6 @@
     <script src="./js/vendor/craft-colors.js"></script>
     <script src="./js/vendor/craft-color-tool.js" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craft-editor.js" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=133"></script>
+    <script type="module" src="./js/app.js?v=135"></script>
   </body>
 </html>
