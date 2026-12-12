@@ -669,6 +669,18 @@ function flowPinButton() {
   return pin;
 }
 
+// A short, steady code for an object. The same card and its tile show the same
+// code, so a card on the board is easy to match with its tile in a list.
+export function shortCode(id) {
+  const s = String(id || '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36).toUpperCase().padStart(6, '0').slice(0, 4);
+}
+
 export function renderNote(note, ctx) {
   if (note.chart) return chartEl(note, ctx);
   if (note.excerpt) return excerptEl(note, ctx);
@@ -723,7 +735,11 @@ export function renderNote(note, ctx) {
   badgeNo.className = 'card-no';
   badgeNo.textContent = '#' + ctx.cardNumber(note);
   badgeNo.title = 'Card number ' + ctx.cardNumber(note);
-  badge.append(' ', badgeNo);
+  const code = document.createElement('span');
+  code.className = 'card-code';
+  code.textContent = shortCode(note.id);
+  code.title = 'ID ' + shortCode(note.id);
+  badge.append(' ', badgeNo, ' ', code);
 
   if (isIndex) {
     const kids = ctx.notes

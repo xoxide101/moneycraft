@@ -1112,6 +1112,24 @@ body.sectioning .stage .zoom { display: none; }
   background: var(--c);
   vertical-align: 1px;
 }
+/* A short steady code: a card and its tile show the same one. */
+.card-code {
+  margin-left: 6px;
+  font: 700 8px var(--ui);
+  letter-spacing: 0.08em;
+  color: rgba(0, 0, 0, 0.4);
+  vertical-align: 1px;
+}
+
+.cat-active-id {
+  font: 600 9px var(--ui);
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cfd3da;
+}
+
 /* Where the card lives: shelf, binder, folder, board. */
 .card-place {
   display: block;

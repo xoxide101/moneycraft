@@ -27,6 +27,10 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+Every card, group, tile and board now has a short code, for example 0WZ7. The
+same card and its tile show the same code, so you can pair them across the
+whiteboard and the lists. The Active chip shows the code of the board you are on.
+
 The bottom bar shows **Active** with the name of the board you are on, next to
 Boards.
 

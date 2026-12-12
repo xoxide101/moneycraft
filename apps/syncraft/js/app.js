@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from './model.js?v=14';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries } from './cards.js?v=17';
+import { renderNote, chartSeries, shortCode } from './cards.js?v=18';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -2079,7 +2079,9 @@ function renderCats() {
   // The board you are on, so a list and the whiteboard never feel lost apart.
   const at = CATS.findIndex((cat) => cat.key === 'boards');
   const board = activeInfo().title;
-  items.splice(at + 1, 0, `<span class="cat-active" title="The board you are on"><span class="cat-active-label">Active</span><b>${esc(board)}</b></span>`);
+  const boardId = active.kind === 'page' ? active.pageId : '';
+  const code = boardId ? `<span class="cat-active-id" title="Board ID ${esc(boardId)}">${shortCode(boardId)}</span>` : '';
+  items.splice(at + 1, 0, `<span class="cat-active" title="The board you are on"><span class="cat-active-label">Active</span><b>${esc(board)}</b>${code}</span>`);
   catsEl.innerHTML = '<span class="cats-label">Ladder</span>' + items.join('');
   settleBar(catsEl);
 }
@@ -2774,7 +2776,7 @@ function sectionCardHtml(card) {
       : `<span class="card-place">${esc(card.place)}</span>`;
   }
   return `<div class="section-card${picked}" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
-    <span class="kicker">${fold}${esc(card.kicker)}${sub}${menu}</span>
+    <span class="kicker">${fold}${esc(card.kicker)}<span class="card-code" title="ID ${esc(shortCode(card.id))}">${shortCode(card.id)}</span>${sub}${menu}</span>
     <b>${pick}${esc(truncateTitle(card.title))}</b>
     ${note}
     <span class="meta">${esc(card.meta)}</span>
