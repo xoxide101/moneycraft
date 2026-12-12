@@ -5191,6 +5191,21 @@ function freeSpot(x, y, w, h, ignoreId) {
     }
     if (!fallback) fallback = { x: nx + w / 2, y: ny + h / 2 };
   }
+  // The ring can step over a free spot. Look across the screen too, nearest
+  // to the middle first, so a new card stays in view.
+  if (box && box.right - box.left >= w && box.bottom - box.top >= h) {
+    const xs = [];
+    const ys = [];
+    for (let sx = box.left; sx + w <= box.right; sx += 40) xs.push(sx);
+    for (let sy = box.top; sy + h <= box.bottom; sy += 40) ys.push(sy);
+    xs.sort((a, b) => Math.abs(a + w / 2 - x) - Math.abs(b + w / 2 - x));
+    ys.sort((a, b) => Math.abs(a + h / 2 - y) - Math.abs(b + h / 2 - y));
+    for (const sy of ys) {
+      for (const sx of xs) {
+        if (spotFree(sx, sy, w, h, ignoreId)) return { x: sx + w / 2, y: sy + h / 2 };
+      }
+    }
+  }
   return fallback || { x, y };
 }
 
