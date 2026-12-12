@@ -912,7 +912,7 @@ function workTreeHtml() {
       const opens = row.kind === 'page' ? ' data-card-kind="board"' : row.kind === 'card' ? ' data-card-kind="idea"' : '';
       const openId = row.kind === 'page' || row.kind === 'card' ? ` data-card-id="${esc(row.id)}"` : '';
       return `<div class="tree-row work ${row.kind}" style="--depth:${row.depth}"${opens}${openId} data-tree-kind="${row.kind}" data-tree-id="${esc(row.id)}">
-        <span class="tree-name">${fold}<span class="tree-label">${esc(truncateTitle(row.title))}</span></span>
+        <span class="tree-name">${fold}<span class="tree-label">${esc(truncateTitle(row.title))}</span><span class="tree-code">${shortCode(row.id)}</span></span>
         <span class="tree-why">${title[row.kind] || ''}${row.count ? ' · ' + esc(row.count) : ''}</span>
         <span class="tree-acts">${acts.join('')}</span>
       </div>`;
@@ -1051,7 +1051,7 @@ function treeHtml() {
           : `<button type="button" class="tree-btn" data-tree-pin="${esc(note.id)}>${esc(edge.parentId)}">Pin</button><button type="button" class="tree-btn" data-tree-ignore="${esc(note.id)}>${esc(edge.parentId)}">Ignore</button>`
         : '';
       return `<div class="tree-row${manual ? ' pinned' : ''}" data-card-kind="idea" data-card-id="${esc(note.id)}" style="--depth:${depth};--c:${colorHex(note.color)}">
-        <span class="tree-name">${esc(truncateTitle(displayTitle(note)))}</span>
+        <span class="tree-name">${esc(truncateTitle(displayTitle(note)))}<span class="tree-code">${shortCode(note.id)}</span></span>
         ${why}
         <span class="tree-acts">${acts}</span>
       </div>`;
@@ -2240,6 +2240,7 @@ function sectionBodyHtml(cards, gridClass, emptyText, nested) {
         ${list.map((card) => `
           <button type="button" class="section-row flat" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
             <b>${esc(truncateTitle(card.title))}</b>
+            <span class="row-code">${shortCode(card.id)}</span>
             <span class="row-meta">${esc(card.meta)}</span>
           </button>`).join('')}
       </section>`).join('')}</div>`;
@@ -2322,7 +2323,7 @@ function sheetHtml(cards) {
     <div class="sheet-head">${head('Name', 'name')}${head('Kind', 'kind')}${head('Stage', 'stageKey')}${head('Depth', 'depth')}<span>Parent</span>${head('Strings', 'strings')}<span></span></div>
     ${rows.map((row) => `
       <div class="sheet-row${boardSel.has(row.id) ? ' picked' : ''}" role="button" tabindex="0" data-card-kind="${esc(row.kind)}" data-card-id="${esc(row.id)}" style="--c:${row.color}">
-        <span class="sheet-name">${row.kind === 'board' ? boardPickBox(row.id) : ''}${esc(truncateTitle(row.name))}</span>
+        <span class="sheet-name">${row.kind === 'board' ? boardPickBox(row.id) : ''}${esc(truncateTitle(row.name))}<span class="row-code">${shortCode(row.id)}</span></span>
         <span class="sheet-kind" title="${esc(row.kicker)}">${esc(row.kind)}${row.subs ? ` · ${row.subs} sub` : ''}</span>
         <span class="sheet-stage"${row.stageKey ? ` style="--s:${STAGE_HEX[row.stageKey] || '#e6e2d8'}"` : ''}>${esc(row.stage || '\u2014')}</span>
         <span class="sheet-depth">${row.depth}</span>
@@ -3421,7 +3422,7 @@ function renderOutlineHtml() {
       for (const item of resting) {
         const label = displayTitle(item);
         html += `<div class="row out" data-rest="${esc(item.id)}" title="Click to resume">
-          <span class="ic">⏸</span><span class="name">${esc(label)}</span><span class="form-tag">${item.class === 'index' ? 'Group' : 'Idea'}</span>
+          <span class="ic">⏸</span><span class="name">${esc(label)}</span><span class="row-code">${shortCode(item.id)}</span><span class="form-tag">${item.class === 'index' ? 'Group' : 'Idea'}</span>
           <span class="acts out-acts">
             <button type="button" data-outline-edit="${esc(item.id)}" title="Edit ${item.class === 'index' ? 'group' : 'idea'}" aria-label="Edit ${item.class === 'index' ? 'group' : 'idea'}">✎</button>
             <button type="button" data-outline-copy="${esc(item.id)}" title="Copy ${item.class === 'index' ? 'group' : 'idea'}. Paste with Ctrl+V." aria-label="Copy ${item.class === 'index' ? 'group' : 'idea'}">⧉</button>
@@ -3441,7 +3442,7 @@ function outlineGroupRow(group, depth, seen) {
   const kids = activeNotes().filter((n) => n.parentId === group.id);
   let html = `<div class="row out${here ? ' active' : ''}${group.restedAt ? ' rested' : ''}" data-outline-index="${esc(group.id)}" style="--depth:${depth}" title="Open this group">
     <button class="out-caret ${collapsed ? '' : 'open'}" data-outline-toggle="${esc(group.id)}" aria-label="${collapsed ? 'Show' : 'Hide'} the ideas in this group" title="${collapsed ? 'Show' : 'Hide'} the ideas">▶</button>
-    <span class="ic">▤</span><span class="name">${esc(displayTitle(group))}</span><span class="form-tag">Group</span>
+    <span class="ic">▤</span><span class="name">${esc(displayTitle(group))}</span><span class="row-code">${shortCode(group.id)}</span><span class="form-tag">Group</span>
     <span class="acts out-acts">
       <button type="button" data-outline-edit="${esc(group.id)}" title="Edit group" aria-label="Edit group">✎</button>
       <button type="button" data-outline-copy="${esc(group.id)}" title="Copy group. Paste with Ctrl+V." aria-label="Copy group">⧉</button>
@@ -3472,7 +3473,7 @@ function outlineIdeaRow(idea, depth, openIn, seen) {
   const label = displayTitle(idea);
   const open = openIn ? ` data-open-in="${esc(openIn)}"` : '';
   let html = `<div class="row out${selected.has(idea.id) ? ' active' : ''}${idea.restedAt ? ' rested' : ''}" style="--depth:${depth}" data-outline-note="${esc(idea.id)}"${open}>
-    <span class="ic">▪</span><span class="name">${esc(label)}</span><span class="form-tag">${idea.capture ? esc(idea.capture.type) : 'Idea'}</span>
+    <span class="ic">▪</span><span class="name">${esc(label)}</span><span class="row-code">${shortCode(idea.id)}</span><span class="form-tag">${idea.capture ? esc(idea.capture.type) : 'Idea'}</span>
     <span class="acts out-acts">
       <button type="button" data-outline-edit="${esc(idea.id)}" title="Edit idea" aria-label="Edit idea">✎</button>
       <button type="button" data-outline-copy="${esc(idea.id)}" title="Copy idea. Paste with Ctrl+V." aria-label="Copy idea">⧉</button>
@@ -3534,6 +3535,7 @@ function sectionRow(nb, section, q, depth) {
     html += `<div class="row d${depth + 1} ${on ? 'active' : ''}" data-page-id="${esc(page.id)}" role="treeitem" title="${esc(page.name)}">
       <span class="ic">▤</span>
       <span class="name">${esc(page.name)}</span>
+      <span class="row-code">${shortCode(page.id)}</span>
       <span class="form-tag">Page</span>
       <span class="acts">
         <button data-act="rename-page" data-id="${esc(page.id)}" title="Rename page" aria-label="Rename page">✎</button>
@@ -9620,7 +9622,8 @@ function propsNote(id) {
     note.excerpt ? propRow('Pinned from', esc((note.excerpt.headingPath || 'a document') + ' · ' + String(note.excerpt.quoteText || '').slice(0, 60))) : '',
     propRow('Strings', mine.length ? mine.map((link) => propStringRow(link, id)).join('') : '<span class="prop-quiet">No strings</span>'),
     note.info ? propRow('Info', esc(note.info)) : '',
-    propRow('Id', `<code>${esc(note.id)}</code>`),
+    propRow('Board', `${esc(activeInfo().title)} · <code>${shortCode(active.id === 'inbox' ? 'inbox' : active.pageId)}</code>`),
+    propRow('Id', `<code>${shortCode(note.id)}</code> · ${esc(note.id)}`),
   ].filter(Boolean).join('');
   propsShell(displayTitle(note), 'One object on this board.', back + rows);
 }
@@ -9664,6 +9667,7 @@ function propsBoard() {
   }).join('');
   const rows = [
     propRow('Board', esc(info.title)),
+    propRow('Board ID', active.kind === 'page' ? `<code>${shortCode(active.pageId)}</code> · ${esc(active.pageId)}` : '<span class="prop-quiet">Inbox</span>'),
     propRow('Place', esc(path || 'Inbox')),
     propRow('Holds', cards.length + ' ideas · ' + groups.length + (groups.length === 1 ? ' group' : ' groups') + ' · ' + links.length + (links.length === 1 ? ' string' : ' strings')),
     propRow('Tags', tags.length

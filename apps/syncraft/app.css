@@ -1121,6 +1121,17 @@ body.sectioning .stage .zoom { display: none; }
   vertical-align: 1px;
 }
 
+/* The same short code in every tree, sheet and list row. */
+.row-code,
+.tree-code {
+  margin-left: 6px;
+  font: 700 8px var(--ui);
+  letter-spacing: 0.06em;
+  color: inherit;
+  opacity: 0.55;
+  flex: 0 0 auto;
+}
+
 .cat-active-id {
   font: 600 9px var(--ui);
   letter-spacing: 0.08em;
