@@ -1723,11 +1723,40 @@ body.sectioning .stage .zoom { display: none; }
 
 .note-tag {
   padding: 1px 5px;
+  border: 0;
   border-radius: 999px;
   background: rgba(40, 32, 16, 0.1);
   font: 10px var(--ui);
   color: rgba(40, 32, 16, 0.72);
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.note-tag:hover {
+  background: rgba(40, 32, 16, 0.22);
+}
+
+/* The tag that filters the board. It sits in the middle of the top edge. */
+.tag-filter[hidden] { display: none; }
+
+.tag-filter {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(30, 26, 20, 0.94);
+  color: #f4eee2;
+  font: 12px var(--ui);
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.tag-filter:hover {
+  background: rgba(52, 45, 34, 0.96);
 }
 
 .note-tag.more {

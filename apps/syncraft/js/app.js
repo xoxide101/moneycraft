@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from './model.js?v=14';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries } from './cards.js?v=15';
+import { renderNote, chartSeries } from './cards.js?v=16';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=1';
 import { showcasePage } from './showcase.js?v=4';
@@ -131,6 +131,7 @@ let stringDepth = 'behind';
 let pinsOn = true;
 let dockTop = false;
 let simpleView = false;
+let tagFilter = '';
 let savedZoom = 0;
 let zoomSaveTimer = 0;
 
@@ -1109,6 +1110,7 @@ function applySaved(saved) {
     pinsOn = saved.ui.pins !== false;
     dockTop = saved.ui.dock === 'top';
     simpleView = saved.ui.simple === true;
+    if (typeof saved.ui.tag === 'string') tagFilter = saved.ui.tag.slice(0, 40);
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
@@ -1195,6 +1197,7 @@ function persist() {
       pins: pinsOn,
       dock: dockTop ? 'top' : 'bottom',
       simple: simpleView,
+      tag: tagFilter,
       zoom: Math.round(view.z * 1000) / 1000,
     },
     savedAt: Date.now(),
@@ -1353,7 +1356,47 @@ function activeNotes() {
 
 function shownNotes() {
   const parent = viewParent || null;
-  return activeInfo().notes.filter((n) => (n.parentId || null) === parent);
+  const notes = activeInfo().notes;
+  const base = notes.filter((n) => (n.parentId || null) === parent);
+  if (!tagFilter) return base;
+  const key = tagKey(tagFilter);
+  return base.filter((note) => (note.class === 'index' ? holdsTag(note, key) : hasTag(note, key)));
+}
+
+// Tags filter the board. A click on a tag shows only the cards that carry it,
+// plus the groups that hold one, so the structure stays readable.
+function tagKey(tag) {
+  return String(tag || '').trim().toLowerCase();
+}
+
+function hasTag(note, key) {
+  return cleanTags(note.tags).some((tag) => tag.toLowerCase() === key);
+}
+
+function holdsTag(note, key) {
+  return activeInfo().notes.some((other) =>
+    other.parentId === note.id && (hasTag(other, key) || (other.class === 'index' && holdsTag(other, key))));
+}
+
+function setTagFilter(tag) {
+  const key = String(tag || '').trim().slice(0, 40);
+  const same = tagKey(key) === tagKey(tagFilter);
+  tagFilter = same ? '' : key;
+  persist();
+  renderBoard();
+  toast(tagFilter ? 'Only cards with #' + tagFilter + '.' : 'All cards are back.');
+}
+
+function renderTagFilter(count) {
+  const el = $('tag-filter');
+  if (!el) return;
+  el.hidden = !tagFilter;
+  if (!tagFilter) {
+    el.textContent = '';
+    return;
+  }
+  el.textContent = '#' + tagFilter + ' · ' + count + ' ✕';
+  el.title = 'Clear the tag filter';
 }
 
 function activeLinks() {
@@ -3230,7 +3273,8 @@ function renderBoard() {
   const visible = shownNotes();
   canvas.replaceChildren(...visible.map(noteEl));
   fitBoardNotes(visible);
-  emptyEl.hidden = visible.length !== 0;
+  emptyEl.hidden = visible.length !== 0 || Boolean(tagFilter);
+  renderTagFilter(visible.length);
   applyView();
 }
 
@@ -4745,6 +4789,7 @@ function selectPage(id) {
   selected.clear();
   viewParent = null;
   indexStack = [];
+  tagFilter = '';
   persist();
   renderAll();
   fitSoon();
@@ -7896,8 +7941,15 @@ function finishMarquee() {
   marquee = null;
 }
 
+$('tag-filter')?.addEventListener('click', (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  setTagFilter(tagFilter);
+});
+
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
+  if (event.target.closest('[data-tag]')) return;
   if (tieFrom) {
     const tieEl = event.target.closest('.note');
     const fromId = tieFrom;
@@ -7990,6 +8042,13 @@ canvas.addEventListener('dblclick', (event) => {
 });
 
 canvas.addEventListener('click', (event) => {
+  const tagEl = event.target.closest('[data-tag]');
+  if (tagEl) {
+    event.preventDefault();
+    event.stopPropagation();
+    setTagFilter(tagEl.dataset.tag);
+    return;
+  }
   const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
@@ -8990,6 +9049,7 @@ function agentSnapshot() {
       simple: simpleView,
       strings: stringDepth,
       pins: pinsOn,
+      tag: tagFilter || null,
     },
     counts: {
       cards: notes.length,
@@ -9023,6 +9083,12 @@ function agentSnapshot() {
   };
 }
 
+// A tool sends tags as an array or as one comma-separated line.
+function agentTags(value) {
+  const list = Array.isArray(value) ? value : String(value || '').split(',');
+  return cleanTags(list.map((tag) => String(tag).replace(/^#/, '').trim()).filter(Boolean));
+}
+
 // Small, safe changes. Each one saves and redraws, then answers with the result.
 function agentDispatch(action) {
   const type = String((action && action.type) || '');
@@ -9047,6 +9113,7 @@ function agentDispatch(action) {
       { parentId: viewParent || null },
     );
     made.title = truncateTitle(action.title || contentTitle(made));
+    if (action.tags !== undefined) made.tags = agentTags(action.tags);
     activeNotes().push(made);
     persist();
     renderAll();
@@ -9067,6 +9134,7 @@ function agentDispatch(action) {
     mark();
     if (typeof action.title === 'string') note.title = truncateTitle(action.title);
     if (typeof action.text === 'string') note.text = action.text.slice(0, NOTE_TEXT_MAX);
+    if (action.tags !== undefined) note.tags = agentTags(action.tags);
     if (isColor(action.color)) note.color = action.color;
     persist();
     renderAll();

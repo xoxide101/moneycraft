@@ -247,8 +247,9 @@ the page. Use the small bridge instead:
 - `window.__SYNCRAFT__.dispatch(action)` makes one change and answers
   `{ok: true}` or `{ok: false, error}`.
 
-Actions: `addCard` (`title`, `text`, `x`, `y`, `color`), `moveCard` (`id`, `x`,
-`y`), `setCard` (`id`, `title`, `text`, `color`), `deleteCard` (`id`),
+Actions: `addCard` (`title`, `text`, `x`, `y`, `color`, `tags`), `moveCard`
+(`id`, `x`, `y`), `setCard` (`id`, `title`, `text`, `color`, `tags`),
+`deleteCard` (`id`),
 `openBoard` (`id`), `openSection` (`section`), `undo` and `redo`.
 
 Open `index.html?export=state` (or `?debug=json`) to get the JSON as a plain
@@ -363,7 +364,9 @@ source is gone and still offers Unpin.
 This is the first version. Page text is an idea on a board, not a long document.
 A document card is a short page of fixed lines, not a full word processor: no
 tables, no columns and no page breaks. A line holds up to 400 characters.
-A group holds ideas only. Tags are labels for search, not a filter yet. A OneNote
+A group holds ideas only. A tag filters the board: click a tag on a card to
+see only the cards with it, and the groups that hold one. Click the tag at the
+top edge to go back to all cards. A OneNote
 `.one` notebook file cannot be read; use the HTML export. OneNote pictures stay
 out of the import.
 

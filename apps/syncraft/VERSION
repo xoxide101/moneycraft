@@ -27,6 +27,8 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+A tag now filters the board: click a tag on a card to see only the cards with
+it, plus the groups that hold one. The tag at the top edge clears the filter.
 
 A string takes a colour, a thickness (thread, string, yarn, rope) and a pin:
 little, normal or large. A new string starts with a little white pin. The pin

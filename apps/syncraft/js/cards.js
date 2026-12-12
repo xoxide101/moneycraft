@@ -31,8 +31,11 @@ export function noteTags(note) {
   const row = document.createElement('div');
   row.className = 'note-tags';
   for (const tag of list.slice(0, 3)) {
-    const chip = document.createElement('span');
+    const chip = document.createElement('button');
+    chip.type = 'button';
     chip.className = 'note-tag';
+    chip.dataset.tag = tag;
+    chip.title = 'Show only cards with #' + tag;
     chip.textContent = '#' + tag;
     row.append(chip);
   }
