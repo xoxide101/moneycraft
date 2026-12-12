@@ -1747,6 +1747,37 @@ body.sectioning .stage .zoom { display: none; }
   color: rgba(238, 232, 220, 0.82);
 }
 
+.tag-panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 0 4px;
+  border: 0;
+  background: none;
+  color: rgba(238, 232, 220, 0.6);
+  font: 600 10px var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.tag-panel-toggle:hover { color: rgba(238, 232, 220, 0.9); }
+
+.tag-caret {
+  font-size: 11px;
+  transition: transform 0.15s;
+}
+
+.tag-panel.closed .tag-caret { transform: rotate(-90deg); }
+.tag-panel.closed { max-height: none; }
+.tag-panel.closed .tag-panel-body { display: none; }
+
+.tag-panel-body {
+  display: flex;
+  flex-direction: column;
+}
+
 .tag-head {
   display: flex;
   align-items: center;

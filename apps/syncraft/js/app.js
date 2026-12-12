@@ -133,6 +133,7 @@ let dockTop = false;
 let simpleView = false;
 let tagFilter = '';
 let wordFilter = '';
+let tagsClosed = false;
 let savedZoom = 0;
 let zoomSaveTimer = 0;
 
@@ -1114,6 +1115,7 @@ function applySaved(saved) {
     if (typeof saved.ui.tag === 'string') tagFilter = saved.ui.tag.slice(0, 40);
     if (typeof saved.ui.word === 'string') wordFilter = saved.ui.word.slice(0, 40);
     if (tagFilter) wordFilter = '';
+    tagsClosed = saved.ui.tagsClosed === true;
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
@@ -1202,6 +1204,7 @@ function persist() {
       simple: simpleView,
       tag: tagFilter,
       word: wordFilter,
+      tagsClosed,
       zoom: Math.round(view.z * 1000) / 1000,
     },
     savedAt: Date.now(),
@@ -1502,9 +1505,19 @@ function relatedTags(limit = 8) {
     .map(([tag, count]) => ({ tag: names.get(tag) || tag, count }));
 }
 
+function applyTagsClosed() {
+  const panel = $('tag-panel');
+  const toggle = $('tag-toggle');
+  if (!panel || !toggle) return;
+  panel.classList.toggle('closed', tagsClosed);
+  toggle.setAttribute('aria-expanded', tagsClosed ? 'false' : 'true');
+  toggle.title = tagsClosed ? 'Show tags and keywords' : 'Hide tags and keywords';
+}
+
 function renderTagPanel() {
-  const el = $('tag-panel');
+  const el = $('tag-panel-body');
   if (!el) return;
+  applyTagsClosed();
   const tags = tagTally();
   const words = wordTally();
   const row = (tag, count) => {
@@ -1532,6 +1545,12 @@ function renderTagPanel() {
     '<div class="tag-head">Keywords <span class="tag-note">auto</span></div>' +
     `<div class="tag-rows words">${wordHtml}</div>`;
 }
+
+$('tag-toggle')?.addEventListener('click', () => {
+  tagsClosed = !tagsClosed;
+  persist();
+  applyTagsClosed();
+});
 
 function renderTagFilter(count) {
   const el = $('tag-filter');
@@ -7453,6 +7472,14 @@ function cancelTie() {
 
 function linkMenuItems(target) {
   const links = activeLinks();
+  if (target.kind === 'board') {
+    return [
+      { key: 'idea', label: 'New idea here' },
+      { key: 'props', label: 'Board properties…' },
+      { key: 'fit', label: 'Fit the board' },
+      { key: 'simple', label: simpleView ? 'Full view' : 'Simple view' },
+    ];
+  }
   if (target.kind === 'note') {
     const mine = links.filter((link) => link.from === target.noteId || link.to === target.noteId);
     const note = findActiveNote(target.noteId);
@@ -7767,6 +7794,15 @@ function cutLinksFor(noteId) {
 }
 
 function runLinkMenu(key, target) {
+  if (target.kind === 'board') {
+    if (key === 'idea') addNoteAt(Number(target.x) || boardCenter().x, Number(target.y) || boardCenter().y);
+    else if (key === 'props') openProperties({ kind: 'board' });
+    else if (key === 'fit') {
+      fit();
+      toast('Board fitted to the screen.');
+    } else if (key === 'simple') setSimple(!simpleView, true);
+    return;
+  }
   const links = activeLinks();
   if (key === 'tie' && target.kind === 'note') {
     startTieFrom(target.noteId);
@@ -8276,7 +8312,12 @@ canvas.addEventListener('contextmenu', (event) => {
     return;
   }
   const line = linkAt(event.clientX, event.clientY);
-  if (!line) return;
+  if (!line) {
+    event.preventDefault();
+    const p = toBoard(event.clientX, event.clientY);
+    openLinkMenu(event.clientX, event.clientY, { kind: 'board', x: p.x, y: p.y });
+    return;
+  }
   event.preventDefault();
   selectLink(line.id);
   openLinkMenu(event.clientX, event.clientY, { kind: 'link', linkId: line.id });
@@ -8286,7 +8327,12 @@ canvas.addEventListener('contextmenu', (event) => {
 stage.addEventListener('contextmenu', (event) => {
   if (event.target.closest('.note, .zoom, .object-bar, .empty, .size-panel, #tool-dock, .link-panel, .todo-panel, .context-menu')) return;
   const line = linkAt(event.clientX, event.clientY);
-  if (!line) return;
+  if (!line) {
+    event.preventDefault();
+    const p = toBoard(event.clientX, event.clientY);
+    openLinkMenu(event.clientX, event.clientY, { kind: 'board', x: p.x, y: p.y });
+    return;
+  }
   event.preventDefault();
   selectLink(line.id);
   openLinkMenu(event.clientX, event.clientY, { kind: 'link', linkId: line.id });

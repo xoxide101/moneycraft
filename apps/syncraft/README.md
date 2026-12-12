@@ -384,7 +384,7 @@ top edge to go back to all cards.
 ## Tags, keywords and topics
 
 The panel under the library tree lists every tag on the board, with a count for
-each one. It also lists keywords: words that come back most often in the card
+each one. Its head row folds the panel away when you need the room. It also lists keywords: words that come back most often in the card
 text. A keyword needs no typing. A click on a tag or a keyword shows only the
 matching cards. A group stays when a card inside it matches, at any depth.
 
@@ -410,7 +410,14 @@ shows what the object holds and nothing can change there:
 - the board: its place, the counts, every tag and keyword, and a list of every
   object with its kind, tags and keywords. A click on a row opens that object.
 
-**⋯ → Properties…** opens the same board view. The dialog is read-only. A OneNote
+**⋯ → Properties…** opens the same board view. The dialog is read-only.
+
+A right-click on empty board gives a small menu: **New idea here** (at the
+point you clicked), **Board properties…**, **Fit the board**, and the Simple
+view switch.
+
+The tag panel also has a head row. A click on **Tags and keywords** closes the
+panel to one line. A click again opens it. The choice is saved. A OneNote
 `.one` notebook file cannot be read; use the HTML export. OneNote pictures stay
 out of the import.
 
