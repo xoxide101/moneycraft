@@ -2,10 +2,10 @@ Syncraft v1
 
 Built 2026-12-13.
 
-A phone holds the whole page in the window (build 47). At 420 px and under, the top bar
-scrolls in its own row, the bar's zoom goes away (the dock keeps a zoom), and the stage
-tabs scroll in their row. Before this the page scrolled sideways at 320 and 360 px,
-because the top bar is wider than the screen.
+A phone holds the whole page in the window (builds 47 and 48). At 420 px and under, the
+top bar scrolls in its own row and the stage tabs scroll in their row. Before this the
+page scrolled sideways at 320 and 360 px, because the top bar is wider than the screen.
+The bar keeps its zoom; it is one swipe to the right.
 
 A card can wear a frame (builds 44 to 46). The puzzle border is the first one. Right-click
 the card, then choose `Frame: puzzle edge`. The border is an empty band round the card:

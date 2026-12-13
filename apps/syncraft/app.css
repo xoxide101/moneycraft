@@ -5205,8 +5205,6 @@ colour, so any colour works. */
   .brand-text h1,
   .brand { display: none; }
   .actions { gap: 4px; }
-  /* The dock holds a zoom of its own, so the bar's zoom can go. */
-  .topbar .top-zoom { display: none; }
   /* The bar scrolls in its own row, so the page itself never widens. */
   .topbar { overflow-x: auto; overflow-y: hidden; }
   .topbar::-webkit-scrollbar { height: 0; }
