@@ -2,6 +2,16 @@ Syncraft v1
 
 Built 2026-12-13.
 
+Find across lines (build 65). A search with a space in it now finds the same words
+when a line break or a run of spaces sits between them. Type `winter market` and
+the reader also marks `winter` at the end of one line and `market` at the start of
+the next. Next steps through each match as before.
+
+A card page prints clean (build 65). The check found the text at the edge of the
+sheet, so a small side margin keeps it off the edge. A picture now stops at one
+page height, and a picture, a table or a task line no longer splits over two
+pages. A heading stays with the block under it.
+
 Find, a copy and a card page (build 64). A Word, text or sheet file in the reader
 now has a find row. Type a word and the reader marks each match. Next steps
 through the matches. A `Save a copy` button puts the file on your computer under

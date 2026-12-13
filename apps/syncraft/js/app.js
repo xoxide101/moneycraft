@@ -7658,13 +7658,22 @@ function stepAttachHit(step) {
   if (count) count.textContent = attachHitAt + 1 + ' of ' + attachHits.length;
 }
 
+// A word with a space in it also finds the words when a line break or several
+// spaces sit between them. So "winter market" finds "winter\nmarket".
+function attachFindPattern(needle) {
+  const words = needle.split(/\s+/).filter(Boolean)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return words.length ? new RegExp(words.join('\\s+'), 'gi') : null;
+}
+
 function findInAttach(term) {
   const body = $('attach-body');
   clearAttachHits();
   const next = $('attach-find-next');
   if (next) next.disabled = true;
-  const needle = String(term || '').trim().toLowerCase();
-  if (!body || !needle) {
+  const needle = String(term || '').trim();
+  const pattern = needle ? attachFindPattern(needle) : null;
+  if (!body || !pattern) {
     const count = $('attach-find-count');
     if (count) count.textContent = '';
     return;
@@ -7681,19 +7690,21 @@ function findInAttach(term) {
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
     const text = node.nodeValue;
-    const lower = text.toLowerCase();
-    let at = lower.indexOf(needle);
-    if (at < 0) continue;
+    pattern.lastIndex = 0;
+    let found = pattern.exec(text);
+    if (!found) continue;
     const frag = document.createDocumentFragment();
     let from = 0;
-    for (; at >= 0; at = lower.indexOf(needle, from)) {
-      if (at > from) frag.append(text.slice(from, at));
+    while (found) {
+      if (found.index > from) frag.append(text.slice(from, found.index));
       const mark = document.createElement('mark');
       mark.className = 'attach-hit';
-      mark.textContent = text.slice(at, at + needle.length);
+      mark.textContent = found[0];
       frag.append(mark);
       attachHits.push(mark);
-      from = at + needle.length;
+      from = found.index + found[0].length;
+      if (!found[0].length) pattern.lastIndex += 1;
+      found = pattern.exec(text);
     }
     if (from < text.length) frag.append(text.slice(from));
     node.replaceWith(frag);
@@ -7755,7 +7766,7 @@ figcaption { margin-top: 4px; font-size: 12px; color: #6b6f78; }
 .files { margin: 0; padding-left: 20px; }
 .files .meta { display: block; margin: 0; }
 .print { position: fixed; top: 16px; right: 16px; border: 0; border-radius: 999px; padding: 9px 16px; background: #23262b; color: #fff; font: inherit; cursor: pointer; }
-@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 0; } .print { display: none; } }`;
+@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 0 6mm; } .print { display: none; } figure, table, pre, .tasks li, .files li { break-inside: avoid; } h1, h2 { break-after: avoid; } figure img { max-height: 200mm; } }`;
   window.open(blobPage(title, page, css, false), '_blank', 'noopener');
 }
 
