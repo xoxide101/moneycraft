@@ -174,6 +174,11 @@ folds the library. Up to 620 px every window is full width. `.dialog` now has
 buttons stay in reach. The colour-row rule is now `.topbar .colors`, so the capture
 window keeps its own colours on a phone.
 
+**Build 44.** A puzzle-piece edge for a card: right-click › Add a puzzle edge. Two
+SVG layers (`#puzzle-layer` behind the cards, `#puzzle-top` over them) draw one path:
+a socket on the top and left, a tab on the right and bottom. The path comes from the
+card's live box, so it follows a drag. `note.puzzle` is kept by `cleanNotes`.
+
 ---
 
 ## 5. Try a real clip-art server

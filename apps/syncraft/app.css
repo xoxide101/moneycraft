@@ -2308,6 +2308,15 @@ body.simple #rail { display: none; }
   pointer-events: none;
 }
 
+/* The puzzle edge: the piece is filled behind the card, so its tabs show, and the
+   piece's line is drawn over the card, so its sockets read as cuts. */
+#puzzle-layer { z-index: 0; }
+#puzzle-layer path { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.16)); }
+#puzzle-top { z-index: 2; }
+#puzzle-top path { fill: none; stroke: rgba(28, 30, 36, 0.45); stroke-width: 1.2; stroke-linejoin: round; }
+/* The piece's own line is the card's edge, so the card's border steps aside. */
+.note.puzzle { border-color: transparent; }
+
 .flow-inside {
   z-index: 55;
 }

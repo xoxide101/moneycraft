@@ -749,6 +749,7 @@ export function cleanNotes(list) {
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
       attachments: cleanAttachments(n.attachments),
+      puzzle: n.puzzle === true,
     }));
   const ids = new Set(notes.map((n) => n.id));
   const byId = new Map(notes.map((n) => [n.id, n]));

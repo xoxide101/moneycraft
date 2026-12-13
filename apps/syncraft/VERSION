@@ -2,6 +2,13 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A card can wear a puzzle-piece edge (build 44). Right-click the card, then choose
+`Add a puzzle edge`. The piece has a socket on the top and the left and a tab on the
+right and the bottom, so a card set against another one reads as a piece that fits.
+The piece is filled behind the card and its line is drawn over the card, and the line
+follows the card while it is dragged. `Take off the puzzle edge` puts the card back.
+The choice is saved with the board.
+
 A tablet, slate or phone keeps the space for the work (build 43). Up to 900 px wide
 the library folds away behind `☰` and opens over the board; a press on the board, or
 widening the window, puts it away. The colours come off the top bar and the top bar

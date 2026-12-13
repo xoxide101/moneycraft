@@ -3640,6 +3640,7 @@ function renderBoard() {
   emptyEl.hidden = visible.length !== 0 || Boolean(tagFilter || wordFilter);
   renderTagFilter(visible.length);
   applyView();
+  renderPuzzle();
 }
 
 // The space under a card, down to the next card. A card grows into free space
@@ -5204,12 +5205,90 @@ function wireBoardScroll(axis) {
 for (const axis of ['y', 'x']) wireBoardScroll(axis);
 addEventListener('resize', paintBoardScroll);
 
+/* ------------------------------------------------------------------ puzzle edge */
+// A card can wear a puzzle-piece edge. The piece is drawn behind the card, so its
+// knobs stand out round the card, and two pieces laid together read as one picture.
+const puzzleLayer = $('puzzle-layer');
+const puzzleTop = $('puzzle-top');
+
+// One knob on the middle of a side: out for a tab, in for a socket.
+function puzzleSide(x0, y0, x1, y1, ox, oy, kind, r) {
+  const mx = (x0 + x1) / 2;
+  const my = (y0 + y1) / 2;
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const ux = (x1 - x0) / len;
+  const uy = (y1 - y0) / len;
+  const dir = kind === 'socket' ? -1 : 1;
+  const at = (along, out) => `${(mx + ux * along + ox * out * dir).toFixed(1)} ${(my + uy * along + oy * out * dir).toFixed(1)}`;
+  // A narrow neck and a round head, like a jigsaw piece.
+  const head = r * 0.85;
+  return ` L ${at(-r * 1.2, 0)} L ${at(-head, r * 0.75)}`
+    + ` A ${head.toFixed(1)} ${head.toFixed(1)} 0 1 0 ${at(head, r * 0.75)}`
+    + ` L ${at(r * 1.2, 0)} L ${x1} ${y1}`;
+}
+
+// A piece for the card: a socket on the top and the left, a tab on the right and
+// the bottom, so a card laid against another one fits into it.
+function puzzleShape(box) {
+  const { x, y, w, h } = box;
+  const r = Math.max(8, Math.min(13, Math.min(w, h) * 0.09));
+  return `M ${x} ${y}`
+    + puzzleSide(x, y, x + w, y, 0, -1, 'socket', r)
+    + puzzleSide(x + w, y, x + w, y + h, 1, 0, 'tab', r)
+    + puzzleSide(x + w, y + h, x, y + h, 0, 1, 'tab', r)
+    + puzzleSide(x, y + h, x, y, -1, 0, 'socket', r)
+    + ' Z';
+}
+
+// The box of a card, from the card itself while it moves, so the edge follows a drag.
+function cardBox(note) {
+  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+  const px = (value, fallback) => {
+    const num = parseFloat(value);
+    return Number.isFinite(num) ? num : fallback;
+  };
+  return {
+    x: px(el && el.style.left, note.x),
+    y: px(el && el.style.top, note.y),
+    w: px(el && el.style.width, note.w),
+    h: px(el && el.style.height, note.h),
+  };
+}
+
+function renderPuzzle() {
+  if (!puzzleLayer) return;
+  const back = [];
+  const line = [];
+  for (const note of shownNotes()) {
+    const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+    if (el) el.classList.toggle('puzzle', !!note.puzzle);
+    if (!note.puzzle) continue;
+    const d = puzzleShape(cardBox(note));
+    back.push(`<path d="${d}" fill="${colorHex(note.color) || '#ffd166'}"></path>`);
+    line.push(`<path d="${d}"></path>`);
+  }
+  puzzleLayer.innerHTML = back.join('');
+  if (puzzleTop) puzzleTop.innerHTML = line.join('');
+}
+
+function togglePuzzle(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note) return;
+  mark();
+  note.puzzle = !note.puzzle;
+  persist();
+  renderBoard();
+  toast(note.puzzle ? 'Puzzle edge on. Its knobs stand out round the card.' : 'Puzzle edge off.');
+}
+
 function applyView() {
   canvas.style.transform = `translate(${view.x}px, ${view.y + dockInset()}px) scale(${view.z})`;
   inkLayer.style.transform = canvas.style.transform;
   flowLayer.style.transform = canvas.style.transform;
   flowInside.style.transform = canvas.style.transform;
   pinLayer.style.transform = canvas.style.transform;
+  if (puzzleLayer) puzzleLayer.style.transform = canvas.style.transform;
+  if (puzzleTop) puzzleTop.style.transform = canvas.style.transform;
   $('zoom-label').textContent = Math.round(view.z * 100) + '%';
   paintBoardScroll();
 }
@@ -8250,6 +8329,7 @@ function linkMenuItems(target) {
       note && note.class !== 'index' && !note.list && !note.doc
         ? { key: 'doc', label: 'Make it a document' }
         : null,
+      { key: 'puzzle', label: note && note.puzzle ? 'Take off the puzzle edge' : 'Add a puzzle edge' },
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -8581,6 +8661,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'section' && target.kind === 'note') {
     addDocSection(target.noteId);
+    return;
+  }
+  if (key === 'puzzle' && target.kind === 'note') {
+    togglePuzzle(target.noteId);
     return;
   }
   if (key === 'info') {
@@ -9222,6 +9306,7 @@ window.addEventListener('pointermove', (event) => {
     drag.el.style.width = Math.round(w) + 'px';
     drag.el.style.height = Math.round(h) + 'px';
   }
+  renderPuzzle();
   drawFlowLinesSoon();
 });
 
