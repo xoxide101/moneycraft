@@ -4,9 +4,9 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=18';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=19';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode, picturePlace } from './cards.js?v=25';
+import { renderNote, chartSeries, shortCode, picturePlace } from './cards.js?v=28';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -300,7 +300,6 @@ const editorColorsEl = $('editor-colors');
 const editorTodosEl = $('editor-todos');
 const editorCaptureNote = $('editor-capture-note');
 let captureDraft = null;
-let captureEditId = null;
 let pendingFocusCard = null;
 let editorApi = null;
 let editorNoteId = null;
@@ -6716,7 +6715,7 @@ function openEditor(id, opts = {}) {
   editorStageEl.value = note.stage || 'idea';
   editorTodosEl.value = todosToText(note.todos);
   editorColor = isColor(note.color) ? note.color : 'yellow';
-  renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; scheduleEditorPreview(); });
+  paintEditorColors();
   editorCaptureNote.hidden = !note.capture;
   editorCaptureNote.textContent = note.capture ? `Captured ${note.capture.type}` : '';
   editorAttachments = cleanAttachments(note.attachments);
@@ -6732,11 +6731,17 @@ function openEditor(id, opts = {}) {
     picZoom: Number.isFinite(capture.picZoom) && capture.picZoom > 0 ? capture.picZoom : 1,
     picGrow: Boolean(capture.picGrow),
     picOnly: Boolean(capture.picOnly),
+    alt: String(capture.alt || ''),
   };
   editorPictureDirty = false;
   renderEditorPicture();
+  const chartOpts = (note.chart && note.chart.opts) || {};
   editorChart = note.chart
-    ? { type: note.chart.type || 'bar', data: chartSeries(note).map((item) => ({ label: item.label, value: item.value })) }
+    ? {
+      type: note.chart.type || 'bar',
+      data: chartSeries(note).map((item) => ({ label: item.label, value: item.value })),
+      opts: { values: Boolean(chartOpts.values), grid: Boolean(chartOpts.grid), legend: Boolean(chartOpts.legend), sort: Boolean(chartOpts.sort) },
+    }
     : null;
   renderEditorChart();
   editorDetails = {
@@ -6748,6 +6753,7 @@ function openEditor(id, opts = {}) {
   renderEditorDetails();
   editorInkCleared = false;
   renderEditorInk();
+  resetEditorHistory();
   const heading = $('editor-heading');
   if (heading) {
     const name = String(note.title || '').trim();
@@ -6793,6 +6799,134 @@ let editorInkCleared = false;
 let editorDetails = null;
 let editorPreviewTimer = 0;
 
+/* Undo and redo inside the window. One step is one change the user makes;
+   fast typing in one field joins into a single step. Nothing here touches the
+   card until Save, and Cancel drops every step. */
+let editorStates = [];
+let editorAt = -1;
+let editorStepKind = null;
+let editorStepAt = 0;
+let editorReady = false;
+let editorRestoring = false;
+
+function paintEditorColors() {
+  renderColorPicker(editorColorsEl, editorColor, (color) => {
+    editorColor = color;
+    editorStep('color');
+    scheduleEditorPreview();
+  });
+}
+
+function editorSnapshot() {
+  return {
+    title: editorTitle.value,
+    subcategory: editorSubcategoryEl.value,
+    info: editorInfoEl.value,
+    tags: editorTagsEl.value,
+    stage: editorStageEl.value,
+    todos: editorTodosEl.value,
+    color: editorColor,
+    picture: editorPicture ? { ...editorPicture } : null,
+    pictureDirty: editorPictureDirty,
+    chart: editorChart ? { type: editorChart.type, data: editorChart.data.map((item) => ({ ...item })), opts: { ...editorChart.opts } } : null,
+    details: editorDetails ? { type: editorDetails.type, form: editorDetails.form, link: editorDetails.link ? { ...editorDetails.link } : null, dirty: editorDetails.dirty } : null,
+    inkCleared: editorInkCleared,
+    files: editorAttachments,
+    filesKey: editorAttachments.map((item) => item.id).join(','),
+  };
+}
+
+// The files can hold pictures, so the compare looks at their names, not their data.
+function sameEditorState(a, b) {
+  if (!a || !b) return a === b;
+  const text = (state) => JSON.stringify({ ...state, files: null });
+  return text(a) === text(b);
+}
+
+function resetEditorHistory() {
+  editorStates = [editorSnapshot()];
+  editorAt = 0;
+  editorStepKind = null;
+  editorReady = true;
+  renderEditorHistory();
+}
+
+// Typing in one field joins into a single step. A click is always its own step.
+const EDITOR_JOIN = new Set(['title', 'subcategory', 'info', 'tags', 'todos', 'alt', 'chart-values', 'picture-size', 'picture-drag']);
+
+function commitEditorState(kind) {
+  if (!editorReady || editorRestoring || editorAt < 0) return;
+  const snap = editorSnapshot();
+  if (sameEditorState(snap, editorStates[editorAt])) return;
+  const now = Date.now();
+  const join = EDITOR_JOIN.has(kind) && kind === editorStepKind && now - editorStepAt < 800 && editorAt === editorStates.length - 1;
+  if (join) {
+    editorStates[editorAt] = snap;
+  } else {
+    editorStates = editorStates.slice(0, editorAt + 1);
+    editorStates.push(snap);
+    if (editorStates.length > 60) editorStates.shift();
+    editorAt = editorStates.length - 1;
+  }
+  editorStepKind = kind;
+  editorStepAt = now;
+  renderEditorHistory();
+}
+
+// Called by the parts that draw themselves, so a change is one step.
+function editorStep(kind) {
+  if (editorReady && !editorRestoring) commitEditorState(kind);
+}
+
+function renderEditorHistory() {
+  const undo = $('editor-undo');
+  const redo = $('editor-redo');
+  if (undo) undo.disabled = editorAt <= 0;
+  if (redo) redo.disabled = editorAt < 0 || editorAt >= editorStates.length - 1;
+}
+
+function restoreEditorState(snap) {
+  if (!snap) return;
+  editorRestoring = true;
+  editorTitle.value = snap.title;
+  editorSubcategoryEl.value = snap.subcategory;
+  editorInfoEl.value = snap.info;
+  editorTagsEl.value = snap.tags;
+  editorStageEl.value = snap.stage;
+  editorTodosEl.value = snap.todos;
+  editorColor = snap.color;
+  paintEditorColors();
+  editorPicture = snap.picture ? { ...snap.picture } : null;
+  editorPictureDirty = snap.pictureDirty;
+  editorChart = snap.chart ? { type: snap.chart.type, data: snap.chart.data.map((item) => ({ ...item })), opts: { ...snap.chart.opts } } : null;
+  editorDetails = snap.details ? { ...snap.details, link: snap.details.link ? { ...snap.details.link } : null } : null;
+  editorInkCleared = snap.inkCleared;
+  editorAttachments = [...snap.files];
+  renderEditorAttachments();
+  renderEditorPicture();
+  renderEditorChart();
+  renderEditorDetails();
+  renderEditorInk();
+  refreshEditorPreview();
+  editorRestoring = false;
+}
+
+function undoEditor() {
+  if (editorAt <= 0) return;
+  editorAt -= 1;
+  editorStepKind = null;
+  restoreEditorState(editorStates[editorAt]);
+  renderEditorHistory();
+}
+
+function redoEditor() {
+  if (editorAt < 0 || editorAt >= editorStates.length - 1) return;
+  editorAt += 1;
+  editorStepKind = null;
+  restoreEditorState(editorStates[editorAt]);
+  renderEditorHistory();
+}
+
 // One window, one tab for each kind of thing a card can hold.
 function showEditorTab(name) {
   const wanted = ['text', 'details', 'picture', 'files', 'chart', 'ink'].includes(name) ? name : 'text';
@@ -6830,6 +6964,7 @@ function editorPreviewNote() {
       draft.capture.picZoom = picturePlace(editorPicture).z;
       draft.capture.picGrow = Boolean(editorPicture.picGrow);
       draft.capture.picOnly = Boolean(editorPicture.picOnly);
+      draft.capture.alt = String(editorPicture.alt || '');
     } else if (draft.capture) {
       draft.capture.image = '';
       draft.capture.picGrow = false;
@@ -6841,7 +6976,11 @@ function editorPreviewNote() {
     draft.capture.linkLabel = editorDetails.link ? editorDetails.link.label : '';
   }
   if (editorChart) {
-    draft.chart = { type: editorChart.type, data: editorChart.data.map((item) => ({ label: item.label, value: item.value })) };
+    draft.chart = {
+      type: editorChart.type,
+      data: editorChart.data.map((item) => ({ label: item.label, value: item.value })),
+      opts: { values: Boolean(editorChart.opts && editorChart.opts.values), grid: Boolean(editorChart.opts && editorChart.opts.grid), legend: Boolean(editorChart.opts && editorChart.opts.legend), sort: Boolean(editorChart.opts && editorChart.opts.sort) },
+    };
   } else {
     delete draft.chart;
   }
@@ -6894,6 +7033,7 @@ function renderCardPreview(stage, draft) {
     dragPictureIn(media, () => editorPicture, () => {
       editorPictureDirty = true;
       paintPicture(media, picturePlace(editorPicture));
+      commitEditorState('picture-drag');
     });
   }
 }
@@ -6926,6 +7066,10 @@ function renderEditorPicture() {
   if (place) place.hidden = !has;
   const zoom = $('editor-picture-zoom');
   if (zoom && has) zoom.value = String(Math.round(picturePlace(editorPicture).z * 100));
+  const altRow = $('editor-picture-alt-row');
+  if (altRow) altRow.hidden = !has;
+  const altInput = $('editor-picture-alt');
+  if (altInput && altInput.value !== String(editorPicture.alt || '')) altInput.value = String(editorPicture.alt || '');
   const tab = $('editor-tab-picture');
   if (tab) tab.classList.toggle('has-item', has);
   const grow = $('editor-picture-grow');
@@ -6940,6 +7084,7 @@ function renderEditorPicture() {
     only.textContent = editorPicture.picOnly ? 'Show the whole card again' : 'Show the picture alone';
     only.disabled = !has;
   }
+  editorStep('picture');
   refreshEditorPreview();
 }
 
@@ -6973,12 +7118,17 @@ function renderEditorChart() {
     return;
   }
   $('editor-tab-chart')?.classList.add('has-item');
+  if (!editorChart.opts) editorChart.opts = { values: false, grid: false, legend: false, sort: false };
+  const optRow = [['values', 'Show the numbers'], ['grid', 'Grid lines'], ['legend', 'Labels at the top'], ['sort', 'Sort by value']]
+    .map(([key, text]) => `<label class="chart-opt"><input type="checkbox" data-chart-opt="${key}"${editorChart.opts[key] ? ' checked' : ''}> ${text}</label>`)
+    .join('');
   body.innerHTML = '<label class="field"><span>Chart type</span><select data-chart-type-edit="1">'
     + CHART_TYPES.map((item) => `<option value="${item.v}"${item.v === editorChart.type ? ' selected' : ''}>${item.label}</option>`).join('')
     + '</select></label>'
     + '<label class="field"><span>Values</span><textarea rows="6" spellcheck="false" data-chart-values="1">'
     + esc(chartTextFrom(editorChart.data))
     + '</textarea></label>'
+    + `<div class="chart-opts">${optRow}</div>`
     + '<div class="editor-preview" id="editor-chart-preview"></div>'
     + '<div class="editor-row-btns"><button type="button" class="btn small" data-chart-off="1">Take the chart off</button></div>';
   refreshEditorPreview();
@@ -7000,7 +7150,24 @@ function renderEditorDetails() {
     ladder.value = editorDetails.form;
   }
   renderEditorLinks();
+  renderEditorBacklinks();
   $('editor-tab-details')?.classList.toggle('has-item', Boolean(editorDetails.type));
+  editorStep('details');
+}
+
+// The cards that point at this one. A link to another card works both ways.
+function renderEditorBacklinks() {
+  const box = $('editor-backlinks');
+  if (!box) return;
+  const id = editorNoteId;
+  const list = activeNotes().filter((item) => item.capture && item.capture.linkId === id && item.id !== id);
+  if (!list.length) {
+    box.innerHTML = '<p class="cap-none">No other card links here yet.</p>';
+    return;
+  }
+  box.innerHTML = list.map((item) => `<button type="button" class="cap-result" data-editor-backlink="${esc(item.id)}">
+      <span><b>${esc(displayTitle(item))}</b><small>Links here</small></span><i>${esc(item.capture.type || 'Idea')}</i>
+    </button>`).join('');
 }
 
 function renderEditorLinks() {
@@ -7048,6 +7215,21 @@ function applyEditorDetails(note) {
   note.capture.linkId = editorDetails.link ? editorDetails.link.id : null;
   note.capture.linkLabel = editorDetails.link ? editorDetails.link.label : '';
   note.capture.linkKind = editorDetails.link ? editorDetails.link.kind : '';
+  // A link to another card works both ways: the other card gets a link back.
+  const target = note.capture.linkId;
+  if (target && note.capture.linkKind === 'Idea') {
+    const other = findActiveNote(target) || ((findNoteEverywhere(target) || {}).note || null);
+    if (other && other.id !== note.id && other.class === 'note') {
+      if (!other.capture) {
+        other.capture = { type: 'Note', form: CAPTURE_FORM.Note || 'Idea', linkId: null, linkLabel: '', linkKind: '', fileName: '', mime: '', image: '', alt: '' };
+      }
+      if (other.capture.linkId !== note.id) {
+        other.capture.linkId = note.id;
+        other.capture.linkLabel = truncateTitle(note.title) || 'A card';
+        other.capture.linkKind = 'Idea';
+      }
+    }
+  }
 }
 
 // The ink tab shows the lines on the card. Clear is a draft too, so Cancel
@@ -7068,6 +7250,7 @@ function renderEditorInk() {
   }
   const tab = $('editor-tab-ink');
   if (tab) tab.classList.toggle('has-item', lines > 0 && !editorInkCleared);
+  editorStep('ink');
 }
 
 // Save writes the picture draft onto the card. The card keeps the rest of its
@@ -7101,6 +7284,7 @@ function applyEditorPicture(note) {
     note.capture.picZoom = picturePlace(draft).z;
     note.capture.picGrow = Boolean(draft.picGrow);
     note.capture.picOnly = Boolean(draft.picOnly);
+    note.capture.alt = String(draft.alt || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   } else if (note.capture) {
     note.capture.image = '';
     note.capture.fileName = '';
@@ -7110,6 +7294,7 @@ function applyEditorPicture(note) {
     note.capture.picZoom = 1;
     note.capture.picGrow = false;
     note.capture.picOnly = false;
+    note.capture.alt = '';
   }
 }
 
@@ -7215,16 +7400,18 @@ async function addAttachmentFiles(files) {
       toast('This file could not be read.');
       continue;
     }
-    editorAttachments.push({
+    // A new list keeps the old one whole for undo.
+    editorAttachments = [...editorAttachments, {
       id: 'att-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
       name: file.name.slice(0, 120),
       type: file.type || '',
       size: file.size,
       data,
-    });
+    }];
   }
   renderEditorAttachments();
   setAttachOpen(true);
+  commitEditorState('files');
 }
 
 function discardNewEditorNote() {
@@ -7309,9 +7496,11 @@ function saveEditor(closeAfter = true) {
   applyEditorPicture(note);
   applyEditorDetails(note);
   if (editorChart) {
+    const opts = editorChart.opts || {};
     note.chart = {
       type: CHART_TYPES.some((item) => item.v === editorChart.type) ? editorChart.type : 'bar',
       data: (Array.isArray(editorChart.data) ? editorChart.data : []).slice(0, 12).map((item) => ({ label: String(item.label || 'Item').slice(0, 24), value: Number(item.value) || 0 })),
+      opts: { values: Boolean(opts.values), grid: Boolean(opts.grid), legend: Boolean(opts.legend), sort: Boolean(opts.sort) },
     };
   } else if (note.chart) {
     delete note.chart;
@@ -7364,6 +7553,10 @@ editorDialog.addEventListener('close', () => {
   editorChart = null;
   editorDetails = null;
   editorInkCleared = false;
+  editorStates = [];
+  editorAt = -1;
+  editorStepKind = null;
+  editorReady = false;
   clearTimeout(editorPreviewTimer);
   editorPreviewTimer = 0;
   editorMount.replaceChildren();
@@ -7396,8 +7589,9 @@ $('editor-attach-list')?.addEventListener('click', (event) => {
   }
   const remove = event.target.closest('[data-attach-remove]');
   if (remove) {
-    editorAttachments.splice(Number(remove.dataset.attachRemove), 1);
+    editorAttachments = editorAttachments.filter((item, at) => at !== Number(remove.dataset.attachRemove));
     renderEditorAttachments();
+    commitEditorState('files');
   }
 });
 $('attach-close')?.addEventListener('click', () => $('attach-dialog').close());
@@ -7406,7 +7600,27 @@ $('attach-window')?.addEventListener('click', openAttachmentWindow);
 $('editor-save').addEventListener('click', () => { if (saveEditor()) closeEditor(); });
 
 // The preview follows the title as it is typed, and the window size.
-$('editor-title')?.addEventListener('input', () => scheduleEditorPreview());
+$('editor-title')?.addEventListener('input', () => { commitEditorState('title'); scheduleEditorPreview(); });
+
+// Undo and redo: the buttons, and Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y.
+$('editor-undo')?.addEventListener('click', undoEditor);
+$('editor-redo')?.addEventListener('click', redoEditor);
+editorDialog.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  const key = String(event.key || '').toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  // The rich text editor keeps its own steps for the text of the card.
+  if (event.target.closest && event.target.closest('#editor-mount')) return;
+  event.preventDefault();
+  if (key === 'y' || event.shiftKey) redoEditor();
+  else undoEditor();
+});
+
+// The plain fields keep a step each.
+for (const [fieldId, kind] of [['editor-subcategory', 'subcategory'], ['editor-info', 'info'], ['editor-tags', 'tags'], ['editor-todos', 'todos']]) {
+  $(fieldId)?.addEventListener('input', () => commitEditorState(kind));
+}
+$('editor-stage')?.addEventListener('change', () => commitEditorState('stage'));
 window.addEventListener('resize', () => { if (editorDialog.open) refreshEditorPreview(); });
 
 // The tab strip: Text, Picture, Files, Chart. Each tab shows what you can edit.
@@ -7433,6 +7647,7 @@ $('editor-picture-input')?.addEventListener('change', async (event) => {
   editorPicture.picGrow = false;
   editorPicture.picOnly = false;
   editorPictureDirty = true;
+  commitEditorState('picture');
   renderEditorPicture();
 });
 $('editor-picture-web')?.addEventListener('click', async () => {
@@ -7453,6 +7668,7 @@ $('editor-picture-web')?.addEventListener('click', async () => {
   editorPicture.picGrow = false;
   editorPicture.picOnly = false;
   editorPictureDirty = true;
+  commitEditorState('picture');
   renderEditorPicture();
 });
 $('editor-picture-off')?.addEventListener('click', () => {
@@ -7472,6 +7688,7 @@ $('editor-picture-zoom')?.addEventListener('input', (event) => {
   if (!editorPicture || !editorPicture.image) return;
   editorPicture.picZoom = Math.max(1, Math.min(4, (Number(event.target.value) || 100) / 100));
   editorPictureDirty = true;
+  commitEditorState('picture-size');
   scheduleEditorPreview();
 });
 $('editor-picture-centre')?.addEventListener('click', () => {
@@ -7480,6 +7697,7 @@ $('editor-picture-centre')?.addEventListener('click', () => {
   editorPicture.picY = 50;
   editorPicture.picZoom = 1;
   editorPictureDirty = true;
+  commitEditorState('picture');
   renderEditorPicture();
 });
 $('editor-picture-grow')?.addEventListener('click', () => {
@@ -7512,11 +7730,18 @@ $('editor-picture-as-file')?.addEventListener('click', () => {
   showEditorTab('files');
   requestAnimationFrame(() => $('editor-attach-input')?.click());
 });
+$('editor-picture-alt')?.addEventListener('input', (event) => {
+  if (!editorPicture) return;
+  editorPicture.alt = String(event.target.value || '').slice(0, 200);
+  editorPictureDirty = true;
+  commitEditorState('alt');
+  scheduleEditorPreview();
+});
 
 // The chart tab works on a draft too. A card can gain or lose its chart here.
 $('editor-pane-chart')?.addEventListener('click', (event) => {
   if (event.target.closest('[data-chart-add]')) {
-    editorChart = { type: 'bar', data: [{ label: 'Plan', value: 3 }, { label: 'Build', value: 6 }, { label: 'Test', value: 4 }] };
+    editorChart = { type: 'bar', data: [{ label: 'Plan', value: 3 }, { label: 'Build', value: 6 }, { label: 'Test', value: 4 }], opts: { values: false, grid: false, legend: false, sort: false } };
     renderEditorChart();
     return;
   }
@@ -7529,17 +7754,34 @@ $('editor-pane-chart')?.addEventListener('input', (event) => {
   const values = event.target.closest('[data-chart-values]');
   if (!values || !editorChart) return;
   editorChart.data = parseChartText(values.value);
+  commitEditorState('chart-values');
   scheduleEditorPreview();
 });
 $('editor-pane-chart')?.addEventListener('change', (event) => {
+  const opt = event.target.closest('[data-chart-opt]');
+  if (opt && editorChart) {
+    if (!editorChart.opts) editorChart.opts = { values: false, grid: false, legend: false, sort: false };
+    editorChart.opts[opt.dataset.chartOpt] = opt.checked;
+    commitEditorState('chart-opt');
+    refreshEditorPreview();
+    return;
+  }
   const type = event.target.closest('[data-chart-type-edit]');
   if (!type || !editorChart) return;
   editorChart.type = CHART_TYPES.some((item) => item.v === type.value) ? type.value : 'bar';
+  commitEditorState('chart-type');
   refreshEditorPreview();
 });
 
 // The details tab: the type chips, the ladder step and the link search.
 $('editor-pane-details')?.addEventListener('click', (event) => {
+  const back = event.target.closest('[data-editor-backlink]');
+  if (back) {
+    // Leaving this window drops the drafts, as Cancel does.
+    closeEditor();
+    setTimeout(() => openCaptureCard(back.dataset.editorBacklink), 140);
+    return;
+  }
   if (!editorDetails) return;
   const chip = event.target.closest('[data-editor-type]');
   if (chip) {
@@ -7574,6 +7816,7 @@ $('editor-pane-details')?.addEventListener('change', (event) => {
   if (event.target.id !== 'editor-ladder' || !editorDetails) return;
   editorDetails.form = event.target.value;
   editorDetails.dirty = true;
+  commitEditorState('details');
   refreshEditorPreview();
 });
 
@@ -7799,18 +8042,16 @@ function renderCaptureResults() {
   captureResultsEl.innerHTML = html;
 }
 
-function openCaptureDialog(draft, editId = null) {
+function openCaptureDialog(draft) {
   if (!draft) return;
   const text = String(draft.text || '').trim();
   const fileName = String(draft.fileName || '');
   const image = String(draft.image || '');
-  // A card that is already on the board keeps its dialog, even with nothing in it yet.
-  if (!editId && !text && !fileName && !image) {
+  if (!text && !fileName && !image) {
     toast('Nothing to add.');
     return;
   }
   if (captureDialog.open) captureDialog.close();
-  captureEditId = editId || null;
   const type = CAPTURE_TYPES.includes(draft.type) ? draft.type : 'Note';
   captureDraft = {
     text,
@@ -7833,50 +8074,14 @@ function openCaptureDialog(draft, editId = null) {
   captureSubcategoryEl.value = captureDraft.subcategory;
   captureInfoEl.value = captureDraft.info;
   renderColorPicker(captureColorsEl, captureDraft.color, (color) => { captureDraft.color = color; });
-  captureHeading.textContent = captureEditId ? 'Edit what it is' : 'Add what you have';
-  captureAddBtn.textContent = captureEditId ? 'Save details' : 'Add it';
+  captureHeading.textContent = 'Add what you have';
+  captureAddBtn.textContent = 'Add it';
   captureSearchEl.value = '';
   captureStageEl.value = captureDraft.form;
   renderCaptureChips();
   renderCapturePreview();
   renderCaptureResults();
   captureDialog.showModal();
-}
-
-function saveCaptureEdit() {
-  const note = findActiveNote(captureEditId);
-  if (!note || !note.capture || !captureDraft) return false;
-  const { type, form, link } = captureDraft;
-  const beforeCapture = { type: note.capture.type, form: note.capture.form, linkId: note.capture.linkId, linkLabel: note.capture.linkLabel, linkKind: note.capture.linkKind, image: note.capture.image, fileName: note.capture.fileName, mime: note.capture.mime, picX: note.capture.picX, picY: note.capture.picY, picZoom: note.capture.picZoom };
-  const beforeNote = { title: note.title, subcategory: note.subcategory, info: note.info, color: note.color };
-  mark();
-  note.capture.type = type;
-  note.capture.form = form;
-  note.capture.linkId = link ? link.id : null;
-  note.capture.linkLabel = link ? link.label : '';
-  note.capture.linkKind = link ? link.kind : '';
-  note.capture.image = captureDraft.image || '';
-  note.capture.fileName = captureDraft.fileName || '';
-  note.capture.mime = captureDraft.mime || '';
-  note.capture.picX = picturePlace(captureDraft).x;
-  note.capture.picY = picturePlace(captureDraft).y;
-  note.capture.picZoom = picturePlace(captureDraft).z;
-  note.title = truncateTitle(captureTitleEl.value.trim());
-  note.subcategory = truncateTitle(captureSubcategoryEl.value) || 'General';
-  note.info = String(captureInfoEl.value || '').trim().slice(0, 2000);
-  note.color = isColor(captureDraft.color) ? captureDraft.color : note.color;
-  if (!persist()) {
-    Object.assign(note.capture, beforeCapture);
-    note.title = beforeNote.title;
-    note.subcategory = beforeNote.subcategory;
-    note.info = beforeNote.info;
-    note.color = beforeNote.color;
-    return false;
-  }
-  renderAll();
-  selectNote(note.id);
-  toast('Capture details saved.');
-  return true;
 }
 
 function baseLinkDetails(text) {
@@ -8638,7 +8843,6 @@ async function captureFromClipboard() {
 
 function commitCapture() {
   if (!captureDraft) return false;
-  if (captureEditId) return saveCaptureEdit();
   const { type, form, link } = captureDraft;
   const title = truncateTitle(captureTitleEl.value.trim());
   const subcategory = truncateTitle(captureSubcategoryEl.value) || 'General';
@@ -11178,12 +11382,10 @@ captureResultsEl.addEventListener('click', (event) => {
 
 $('capture-add').addEventListener('click', () => {
   if (!captureDraft) return;
-  const ok = captureEditId ? saveCaptureEdit() : commitCapture();
-  if (ok) captureDialog.close();
+  if (commitCapture()) captureDialog.close();
 });
 
 captureDialog.addEventListener('close', () => {
-  captureEditId = null;
   captureHeading.textContent = 'Add what you have';
   captureAddBtn.textContent = 'Add it';
 });

@@ -2,6 +2,24 @@ Syncraft v1
 
 Built 2026-12-13.
 
+Undo and Redo work in the card window (build 61). One click is one step. Fast typing
+in one field is one step. Ctrl+Z and Ctrl+Shift+Z do the same. Cancel drops every
+step; Save keeps them.
+
+The chart has four choices (build 61): show the numbers, grid lines, labels at the
+top and sort by value. The drawing now fills the room on the card, so no part of it
+is cut off.
+
+A link to another card works both ways. When you link card A to card B, B gets a
+link back to A. The Details tab lists the cards that link here; a click opens that
+card and drops the drafts, as Cancel does.
+
+A picture has a description for a screen reader (build 61). It sits on the Picture
+tab and becomes the text of the image.
+
+The old capture edit code is gone: its edit branch, its save function and its two
+labels.
+
 A chart has six more shapes (build 60): Line steps, Bubbles, Stems, Funnel, Pyramid
 and Radar. The chart window shows every shape in the card preview, so you see the
 change before Save.

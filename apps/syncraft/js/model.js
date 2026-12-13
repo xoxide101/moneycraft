@@ -281,7 +281,10 @@ export function cleanChart(raw) {
     .filter((item) => item && typeof item === 'object')
     .slice(0, 12)
     .map((item) => ({ label: String(item.label == null ? '' : item.label).slice(0, 24), value: Number(item.value) || 0 }));
-  return { type, data };
+  const opts = raw.opts && typeof raw.opts === 'object' ? raw.opts : {};
+  // Four choices for how the drawing looks. All off is the plain chart.
+  const clean = { values: Boolean(opts.values), grid: Boolean(opts.grid), legend: Boolean(opts.legend), sort: Boolean(opts.sort) };
+  return { type, data, opts: clean };
 }
 
 export function cleanDoc(raw) {
@@ -639,6 +642,7 @@ export function cleanCapture(raw) {
     picZoom: clampPlace(raw.picZoom, 1, 1, 4),
     picGrow: Boolean(raw.picGrow),
     picOnly: Boolean(raw.picOnly),
+    alt: raw.alt ? String(raw.alt).replace(/\s+/g, ' ').trim().slice(0, 200) : '',
   };
 }
 

@@ -3677,6 +3677,13 @@ body.sectioning .stage .object-bar { display: none; }
 .clip-empty { margin: 4px 0; font-size: 11px; color: #9aa0aa; }
 .editor-dialog menu { flex: 0 0 auto; }
 
+/* Undo and redo sit at the left of the window foot; Save stays at the right. */
+.editor-dialog menu #editor-undo { margin-right: auto; }
+
+/* The four choices for how a chart looks. */
+.chart-opts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 8px; }
+.chart-opt { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dim); }
+
 /* One window for a card, with one tab for each kind of thing it can hold. */
 .editor-tabs {
   flex: 0 0 auto;
@@ -4472,7 +4479,7 @@ body.flow .list-anchor {
   overflow: hidden;
 }
 
-.chart-body svg { max-width: 100%; }
+.chart-body svg { max-width: 100%; max-height: 100%; }
 .chart-files { margin-left: auto; font: 10px var(--ui); color: var(--dim); }
 
 .chart-bar {

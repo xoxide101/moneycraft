@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=167" />
+    <link rel="stylesheet" href="./app.css?v=169" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -425,6 +425,11 @@
             <input id="editor-link-search" type="search" placeholder="Search boards, groups, ideas…" autocomplete="off" />
           </label>
           <div id="editor-link-results" class="capture-results"></div>
+          <div class="editor-pane-block">
+            <h4>Cards that link here</h4>
+            <p class="muted">A link to another card works both ways. This card also gets a link back.</p>
+            <div id="editor-backlinks" class="capture-results"></div>
+          </div>
         </section>
 
         <section class="editor-pane" id="editor-pane-picture" data-editor-pane="picture" role="tabpanel" aria-labelledby="editor-tab-picture" hidden>
@@ -445,6 +450,10 @@
             </label>
             <button type="button" class="btn outline" id="editor-picture-centre">Centre it</button>
           </div>
+          <label class="field" id="editor-picture-alt-row" hidden>
+            <span>Describe the picture (for a screen reader)</span>
+            <input id="editor-picture-alt" type="text" maxlength="200" autocomplete="off" placeholder="A cork board on a desk" />
+          </label>
           <div class="editor-picture-acts">
             <button type="button" class="btn small" id="editor-picture-grow">Grow the card for the picture</button>
             <button type="button" class="btn small" id="editor-picture-grow-off">Keep the picture small again</button>
@@ -499,6 +508,8 @@
         </section>
 
         <menu>
+          <button class="btn" type="button" id="editor-undo" disabled title="Undo the last change in this window (Ctrl+Z)">↶ Undo</button>
+          <button class="btn" type="button" id="editor-redo" disabled title="Redo the change (Ctrl+Shift+Z)">↷ Redo</button>
           <button class="btn" type="button" id="editor-cancel">Cancel</button>
           <button class="btn primary" type="button" id="editor-save">Save</button>
         </menu>
@@ -761,6 +772,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=178"></script>
+    <script type="module" src="./js/app.js?v=182"></script>
   </body>
 </html>

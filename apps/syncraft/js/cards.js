@@ -2,7 +2,7 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=18';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=19';
 import { SVG_NS, strokeEl } from './ink.js?v=2';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -531,19 +531,35 @@ export function shadeColor(hex, percent) {
 
 export function chartSvg(note, width, height) {
   const type = (note.chart && note.chart.type) || 'bar';
-  const data = chartSeries(note);
+  const opts = (note.chart && note.chart.opts) || {};
+  const series = chartSeries(note);
+  // Sorting puts the largest value first, so the eye reads it first.
+  const data = opts.sort
+    ? [...series].sort((a, b) => Math.max(0, Number(b.value) || 0) - Math.max(0, Number(a.value) || 0))
+    : series;
   const W = Math.max(140, width - 14);
   const H = Math.max(90, height - 46);
-  const pad = { l: 12, r: 12, t: 14, b: 22 };
+  const hasLegend = Boolean(opts.legend);
+  // A legend takes a strip at the top, so the drawing starts lower.
+  const pad = { l: 12, r: 12, t: hasLegend ? 27 : 14, b: 22 };
   const innerW = Math.max(20, W - pad.l - pad.r);
   const innerH = Math.max(20, H - pad.t - pad.b);
   const max = Math.max(1, ...data.map((item) => Math.max(0, Number(item.value) || 0)));
   const parts = [];
   const colour = (i) => CHART_COLORS[i % CHART_COLORS.length];
   const label = (text, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="8" fill="#6b6b6b">${esc(String(text).slice(0, 7))}</text>`;
+  // A number next to a bar or a point.
+  const numText = (value, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="7" fill="#6b6b6b">${String(Math.round((Number(value) || 0) * 10) / 10)}</text>`;
+  const cartesian = ['bar', 'bar3d', 'hbar', 'line', 'area', 'step', 'bubble', 'lollipop', 'scatter'].includes(type);
+  if (opts.grid && cartesian) {
+    for (const part of [0.25, 0.5, 0.75, 1]) {
+      const y = pad.t + innerH * (1 - part);
+      parts.push(`<line x1="${pad.l}" y1="${y}" x2="${pad.l + innerW}" y2="${y}" stroke="#ece5d3" stroke-dasharray="2 3"/>`);
+    }
+  }
   if (type === 'pie' || type === 'donut' || type === 'pie3d') {
-    const cx = W / 2;
-    const cy = H / 2 + 4;
+    const cx = pad.l + innerW / 2;
+    const cy = pad.t + innerH / 2 + 4;
     const r = Math.min(innerW, innerH) / 2;
     const inner = type === 'donut' ? r * 0.52 : 0;
     const tilt = type === 'pie3d' ? 0.62 : 1;
@@ -553,6 +569,7 @@ export function chartSvg(note, width, height) {
     data.forEach((item, i) => {
       const frac = Math.max(0, Number(item.value) || 0) / total;
       const a1 = a0 + frac * Math.PI * 2;
+      const mid = (a0 + a1) / 2;
       if (frac <= 0) { a0 = a1; return; }
       const at = (rad, ang) => [Math.cos(ang) * rad, Math.sin(ang) * rad];
       const [x0, y0] = at(r, a0);
@@ -567,6 +584,10 @@ export function chartSvg(note, width, height) {
         d = `M 0 0 L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
       }
       parts.push(`<path d="${d}" fill="${colour(i)}" stroke="#fffdf7" stroke-width="1"/>`);
+      if (opts.values && frac >= 0.08) {
+        const at2 = r * (inner ? 0.76 : 0.62);
+        parts.push(`<text x="${Math.cos(mid) * at2}" y="${Math.sin(mid) * at2 + 2.5}" text-anchor="middle" font-size="7" fill="#fffdf7">${Math.round(frac * 100)}%</text>`);
+      }
       a0 = a1;
     });
     parts.push('</g>');
@@ -585,6 +606,7 @@ export function chartSvg(note, width, height) {
         parts.push(`<path d="M ${x + bw} ${y} l ${depth} ${-depth} v ${bh} l ${-depth} ${depth} z" fill="${shadeColor(colour(i), -28)}"/>`);
       }
       parts.push(label(item.label, x + bw / 2, pad.t + innerH + 12));
+      if (opts.values) parts.push(numText(value, x + bw / 2, y - 3));
     });
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
   } else if (type === 'hbar') {
@@ -596,6 +618,7 @@ export function chartSvg(note, width, height) {
       const y = pad.t + i * gap + (gap - bh) / 2;
       parts.push(`<rect x="${pad.l}" y="${y}" width="${bw}" height="${bh}" fill="${colour(i)}"/>`);
       parts.push(`<text x="${pad.l + 2}" y="${y + bh + 8}" font-size="7" fill="#6b6b6b">${esc(String(item.label).slice(0, 10))}</text>`);
+      if (opts.values) parts.push(numText(value, pad.l + bw + 8, y + bh / 2 + 2.5));
     });
   } else if (type === 'line' || type === 'area') {
     const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
@@ -606,6 +629,7 @@ export function chartSvg(note, width, height) {
     parts.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${colour(0)}" stroke-width="2"/>`);
     pts.forEach((p, i) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${colour(0)}"/>`));
     data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
+    if (opts.values) pts.forEach((p, i) => parts.push(numText(data[i].value, p[0], p[1] - 5)));
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
   } else if (type === 'step') {
     const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
@@ -614,6 +638,7 @@ export function chartSvg(note, width, height) {
     parts.push(`<path d="${d}" fill="none" stroke="${colour(0)}" stroke-width="2"/>`);
     pts.forEach((p) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.4" fill="${colour(0)}"/>`));
     data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
+    if (opts.values) pts.forEach((p, i) => parts.push(numText(data[i].value, p[0], p[1] - 5)));
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
   } else if (type === 'bubble') {
     const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
@@ -624,6 +649,7 @@ export function chartSvg(note, width, height) {
       const r = 3 + Math.sqrt(value / max) * 10;
       parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${colour(i)}" fill-opacity="0.55" stroke="${colour(i)}"/>`);
       parts.push(label(item.label, x, pad.t + innerH + 12));
+      if (opts.values) parts.push(numText(value, x, y - r - 3));
     });
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
   } else if (type === 'lollipop') {
@@ -636,6 +662,7 @@ export function chartSvg(note, width, height) {
       parts.push(`<line x1="${x}" y1="${pad.t + innerH}" x2="${x}" y2="${y}" stroke="${colour(i)}" stroke-width="2"/>`);
       parts.push(`<circle cx="${x}" cy="${y}" r="4" fill="${colour(i)}"/>`);
       parts.push(label(item.label, x, pad.t + innerH + 12));
+      if (opts.values) parts.push(numText(value, x, y - 8));
     });
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
   } else if (type === 'funnel' || type === 'pyramid') {
@@ -654,8 +681,8 @@ export function chartSvg(note, width, height) {
       above = bottom;
     });
   } else if (type === 'radar') {
-    const cx = W / 2;
-    const cy = H / 2 + 2;
+    const cx = pad.l + innerW / 2;
+    const cy = pad.t + innerH / 2 + 2;
     const r = Math.min(innerW, innerH) / 2 - 2;
     const n = Math.max(3, data.length);
     const at = (i, share) => {
@@ -681,8 +708,20 @@ export function chartSvg(note, width, height) {
       const x = pad.l + i * step;
       const y = pad.t + innerH - (value / max) * innerH;
       parts.push(`<circle cx="${x}" cy="${y}" r="${Math.max(2.5, 2.5 + (value / max) * 4)}" fill="${colour(i)}" opacity="0.85"/>`);
+      if (opts.values) parts.push(numText(value, x, y - 7));
     });
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  }
+  if (hasLegend && data.length) {
+    const cols = Math.min(data.length, 4);
+    const more = data.length - cols;
+    const share = innerW / cols;
+    for (let i = 0; i < cols; i += 1) {
+      const x = pad.l + i * share;
+      const name = String(data[i].label).slice(0, 9) + (more > 0 && i === cols - 1 ? ' +' + more : '');
+      parts.push(`<rect x="${x}" y="7" width="6" height="6" rx="1" fill="${colour(i)}"/>`);
+      parts.push(`<text x="${x + 9}" y="13" font-size="7" fill="#6b6b6b">${esc(name)}</text>`);
+    }
   }
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(type)} chart">${parts.join('')}</svg>`;
 }
@@ -709,7 +748,9 @@ export function chartEl(note, ctx) {
 
   const body = document.createElement('div');
   body.className = 'chart-body';
-  body.innerHTML = chartSvg(note, note.w, note.h);
+  // The drawing fills the room left by the title, the picture and the bar.
+  const chartH = Math.max(110, note.h - (shot ? Math.round(note.h * 0.38) : 0) - (title ? 20 : 0) - 36);
+  body.innerHTML = chartSvg(note, note.w, chartH);
 
   // A chart card can hold a picture too. It sits at the top, above the drawing.
   let media = null;
@@ -723,7 +764,7 @@ export function chartEl(note, ctx) {
     media.title = 'Right-click the card to move or crop the picture';
     const img = document.createElement('img');
     img.src = note.capture.image;
-    img.alt = note.capture.fileName || 'Picture on the card';
+    img.alt = String(note.capture.alt || note.capture.fileName || 'Picture on the card').slice(0, 200);
     media.append(img);
   }
 
@@ -905,7 +946,7 @@ export function renderNote(note, ctx) {
     media.title = 'Right-click the card to move or crop the picture';
     const img = document.createElement('img');
     img.src = capture.image;
-    img.alt = capture.fileName || 'Captured image';
+    img.alt = String(capture.alt || capture.fileName || 'Captured image').slice(0, 200);
     media.append(img);
     el.append(media);
   }
