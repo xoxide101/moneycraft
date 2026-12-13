@@ -151,6 +151,12 @@ right-click menu carry the inserts. The app's list of board documents is now the
 `Board doc` button in the editor bar, so it does not clash with the editor's own
 `Document` button.
 
+**Build 40.** The board has a scroll bar down its right edge and one along its bottom
+edge, at all times. `#board-scroll-y` and `#board-scroll-x` are drawn in the page (not
+the browser's own bars), so they show on every system. A drag moves the board, a click
+on the track pages it, and the thumbs follow the zoom and the pan. They hide in the
+section views.
+
 ---
 
 ## 5. Try a real clip-art server

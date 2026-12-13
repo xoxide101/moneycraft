@@ -1803,6 +1803,38 @@ body.sectioning .stage .zoom { display: none; }
 .stage.panning { cursor: grabbing; }
 .stage.space { cursor: grab; }
 
+/* The board's scroll bars. They show at all times and sit outside the tool bar,
+   which keeps 14px of free space at the right and the bottom edge. */
+.board-scroll {
+  position: absolute;
+  z-index: 71;
+  background: rgba(26, 28, 33, 0.07);
+  border-radius: 7px;
+  touch-action: none;
+}
+
+.board-scroll.y { top: 0; right: 0; bottom: 14px; width: 14px; }
+.board-scroll.x { left: 0; right: 14px; bottom: 0; height: 14px; }
+
+.board-thumb {
+  position: absolute;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  background: rgba(26, 28, 33, 0.42);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.board-scroll.y .board-thumb { left: 2px; right: 2px; height: 30px; }
+.board-scroll.x .board-thumb { top: 2px; bottom: 2px; width: 30px; }
+.board-scroll:hover { background: rgba(26, 28, 33, 0.14); }
+.board-scroll:hover .board-thumb,
+.board-scroll.dragging .board-thumb { background: rgba(26, 28, 33, 0.66); }
+.board-scroll.dragging { cursor: grabbing; }
+/* Everything fits: the bar stays, and the thumb fills it. */
+.board-scroll.full .board-thumb { background: rgba(26, 28, 33, 0.2); border-color: rgba(255, 255, 255, 0.18); }
+/* The list, sheet and other whole-board views scroll themselves. */
+body.sectioning .board-scroll { display: none; }
+
 .marquee {
   position: absolute;
   z-index: 45;

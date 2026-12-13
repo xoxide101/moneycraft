@@ -1783,6 +1783,7 @@ function renderAll() {
   renderTopColors();
   paintSwatches();
   saveOpenView();
+  paintBoardScroll();
 }
 
 function renderCrumbs() {
@@ -5050,6 +5051,107 @@ function inkEnd(event) {
   persist();
 }
 
+/* -------------------------------------------------------- board scroll bars */
+// The board pans and zooms. These two bars sit at the right and the bottom edge
+// of the board and always show, so the board can also be dragged or paged by hand.
+const BOARD_PAD = 260;
+const BOARD_THUMB_MIN = 30;
+const boardBar = (axis) => document.getElementById(axis === 'y' ? 'board-scroll-y' : 'board-scroll-x');
+
+function boardScrollMetrics(axis) {
+  const bar = boardBar(axis);
+  if (!bar || !stage.clientWidth || !stage.clientHeight) return null;
+  const notes = shownNotes();
+  const b = notes.length ? boardBounds(notes) : null;
+  const vis = Math.max(1, (axis === 'y' ? stage.clientHeight : stage.clientWidth) / view.z);
+  const size = b ? (axis === 'y' ? b.h : b.w) + BOARD_PAD * 2 : vis;
+  const start = b ? (axis === 'y' ? b.y : b.x) - BOARD_PAD : 0;
+  const here = axis === 'y' ? -(view.y + dockInset()) / view.z : -view.x / view.z;
+  const maxTravel = Math.max(0, size - vis);
+  const track = axis === 'y' ? bar.clientHeight : bar.clientWidth;
+  if (!track) return null;
+  const thumb = Math.max(BOARD_THUMB_MIN, Math.min(track, Math.round(track * (vis / size))));
+  const room = Math.max(0, track - thumb);
+  const offset = Math.max(0, Math.min(maxTravel, here - start));
+  return {
+    bar, track, thumb, room, vis, offset, maxTravel, start,
+    pos: maxTravel ? (offset / maxTravel) * room : 0,
+  };
+}
+
+function paintBoardScroll() {
+  for (const axis of ['y', 'x']) {
+    const m = boardScrollMetrics(axis);
+    if (!m) continue;
+    const thumb = m.bar.firstElementChild;
+    if (!thumb) continue;
+    if (axis === 'y') {
+      thumb.style.height = m.thumb + 'px';
+      thumb.style.top = Math.round(m.pos) + 'px';
+    } else {
+      thumb.style.width = m.thumb + 'px';
+      thumb.style.left = Math.round(m.pos) + 'px';
+    }
+    m.bar.classList.toggle('full', m.maxTravel < 1);
+    m.bar.setAttribute('aria-valuemax', String(Math.round(m.maxTravel)));
+    m.bar.setAttribute('aria-valuenow', String(Math.round(m.offset)));
+  }
+}
+
+// A drag or a click moves the board, so the bars and the board never disagree.
+function setBoardScroll(axis, offset) {
+  const m = boardScrollMetrics(axis);
+  if (!m) return;
+  const world = m.start + Math.max(0, Math.min(m.maxTravel, offset));
+  if (axis === 'y') view.y = -world * view.z - dockInset();
+  else view.x = -world * view.z;
+  applyView();
+}
+
+function wireBoardScroll(axis) {
+  const bar = boardBar(axis);
+  if (!bar) return;
+  const thumb = bar.firstElementChild;
+  if (!thumb) return;
+  let drag = null;
+  // The bars sit on the board: a press on them must not pan or clear the selection.
+  for (const name of ['click', 'mousedown', 'dblclick']) bar.addEventListener(name, (event) => event.stopPropagation());
+  thumb.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const m = boardScrollMetrics(axis);
+    if (!m) return;
+    drag = { from: axis === 'y' ? event.clientY : event.clientX, offset: m.offset };
+    try { thumb.setPointerCapture(event.pointerId); } catch { /* no capture */ }
+    bar.classList.add('dragging');
+  });
+  thumb.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const m = boardScrollMetrics(axis);
+    if (!m || !m.room) return;
+    const moved = (axis === 'y' ? event.clientY : event.clientX) - drag.from;
+    setBoardScroll(axis, drag.offset + (moved / m.room) * m.maxTravel);
+  });
+  const end = () => { drag = null; bar.classList.remove('dragging'); };
+  thumb.addEventListener('pointerup', end);
+  thumb.addEventListener('pointercancel', end);
+  // A click on the track pages the board one screen.
+  bar.addEventListener('pointerdown', (event) => {
+    if (event.target === thumb) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const m = boardScrollMetrics(axis);
+    if (!m) return;
+    const rect = bar.getBoundingClientRect();
+    const at = axis === 'y' ? event.clientY - rect.top : event.clientX - rect.left;
+    if (at >= m.pos && at <= m.pos + m.thumb) return;
+    setBoardScroll(axis, m.offset + (at < m.pos ? -1 : 1) * m.vis * 0.85);
+  });
+}
+
+for (const axis of ['y', 'x']) wireBoardScroll(axis);
+addEventListener('resize', paintBoardScroll);
+
 function applyView() {
   canvas.style.transform = `translate(${view.x}px, ${view.y + dockInset()}px) scale(${view.z})`;
   inkLayer.style.transform = canvas.style.transform;
@@ -5057,6 +5159,7 @@ function applyView() {
   flowInside.style.transform = canvas.style.transform;
   pinLayer.style.transform = canvas.style.transform;
   $('zoom-label').textContent = Math.round(view.z * 100) + '%';
+  paintBoardScroll();
 }
 
 /* --------------------------------------------------------------- selection */

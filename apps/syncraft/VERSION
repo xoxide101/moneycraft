@@ -2,6 +2,11 @@ Syncraft v1
 
 Built 2026-12-13.
 
+The board has scroll bars at all times (build 40): one down the right edge and one along
+the bottom edge. Drag a thumb to move the board, or click the track to move one screen.
+The thumbs follow the zoom and the drag-to-move, and they sit outside the tool bar. The
+bars hide in the list, sheet and other whole-board views, which scroll themselves.
+
 The note window is wider and taller (build 39): up to 1220 px wide and 1000 px high, so
 the text box has the room. The Insert row above the text is gone, because the editor
 has its own inserts. Picture, Clip art, Document, Table, Link, Symbols, Emoji, Date
