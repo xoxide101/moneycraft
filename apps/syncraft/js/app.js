@@ -328,6 +328,9 @@ let indexStack = [];
 let openViewSaved = '';
 let openViewTimer = 0;
 let sectionView = null;
+// The shelf, binder and folder a list sits in. Empty means the whole library.
+// The last step is the one the list shows the inside of.
+let sectionPath = [];
 // The last list the person opened. The Tiles button goes back to it, so the
 // list and the whiteboard are one click apart from anywhere.
 let lastSection = null;
@@ -1616,7 +1619,8 @@ function showTiles() {
     toast('Open a list first, then Tiles brings it back.');
     return;
   }
-  openSection(lastSection);
+  // The list comes back at the same place in the ladder.
+  openSection(lastSection, null, sectionPath);
 }
 
 $('mode-switch')?.addEventListener('click', () => {
@@ -1790,12 +1794,24 @@ function renderAll() {
   paintBoardScroll();
 }
 
+// A click on a step of the path goes back to that step's inside.
+crumbsEl.addEventListener('click', (event) => {
+  const step = event.target.closest('[data-crumb-step]');
+  if (!step || !sectionView) return;
+  const path = sectionPath.slice(0, Number(step.dataset.crumbStep) + 1);
+  openSection(sectionKeyForPath(path), null, path);
+});
+
 function renderCrumbs() {
   if (sectionView) {
     const form = formFor(sectionView);
     const tab = form ? { label: form.name, color: form.color } : CATS.find((t) => t.key === sectionView);
+    // The shelf, binder and folder above this list. Each one goes back to it.
+    const chain = sectionPath.map((step, i) =>
+      `<button type="button" class="crumb-up" data-crumb-step="${i}" title="Go to ${esc(step.name)}">${esc(step.name)}<span class="sep">/</span></button>`
+    ).join('');
     crumbsEl.classList.remove('inside');
-    crumbsEl.innerHTML = `<span class="crumb-page"><span class="dot" style="background:${tab ? tab.color : '#ffd166'}"></span><b>${tab ? tab.label : 'Section'}</b></span>`;
+    crumbsEl.innerHTML = chain + `<span class="crumb-page"><span class="dot" style="background:${tab ? tab.color : '#ffd166'}"></span><b>${tab ? tab.label : 'Section'}</b></span>`;
     return;
   }
   let html = '';
@@ -2127,9 +2143,10 @@ function settleBar(bar) {
   updateBarArrows();
 }
 
-function openSection(key, focusId = null) {
+function openSection(key, focusId = null, path = []) {
   sectionView = key;
   lastSection = key;
+  sectionPath = Array.isArray(path) ? path.slice() : [];
   // The bookshelf view belongs to the Shelves step. Other steps use the grid.
   if (key !== 'shelves' && sectionMode === 'bookshelf') sectionMode = 'board';
   pendingFocusCard = focusId;
@@ -2212,8 +2229,9 @@ function renderSection() {
     applyFocusCard();
     return;
   }
+  const scope = sectionPath.length ? sectionPath[sectionPath.length - 1] : null;
   const pickBar = sectionView === 'boards' && boardPick ? boardPickBarHtml() : '';
-  sectionViewEl.innerHTML = head + pickBar + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView), sectionView === 'boards');
+  sectionViewEl.innerHTML = head + (scope ? sectionScopeHtml(scope) : '') + pickBar + sectionBodyHtml(cards, gridClass, sectionEmpty(sectionView), sectionView === 'boards');
   applyFocusCard();
 }
 
@@ -2231,7 +2249,9 @@ function sectionBodyHtml(cards, gridClass, emptyText, nested) {
       </div>`).join('')}</div>`;
   }
   if (sectionMode === 'bookshelf' && sectionView === 'shelves') return bookshelfHtml();
-  if (sectionMode === 'board' && (sectionView === 'folders' || sectionView === 'binders')) {
+  // Inside a shelf or a binder the head card is already on screen, so the list
+  // shows the cards alone, with no group head above them.
+  if (sectionMode === 'board' && !sectionPath.length && (sectionView === 'folders' || sectionView === 'binders')) {
     return groupedCardsHtml(cards, gridClass);
   }
   if (sectionMode === 'sheet') return sheetHtml(cards);
@@ -2605,6 +2625,7 @@ function placeOf(pageId) {
 }
 
 function sectionCards(key) {
+  const scope = sectionPath.length ? sectionPath[sectionPath.length - 1] : null;
   if (key === 'workbench') {
     return FORMS.map((form) => {
       const count = formCards(form).length;
@@ -2634,7 +2655,10 @@ function sectionCards(key) {
     });
   }
   if (key === 'binders') {
-    return data.notebooks.map((nb) => {
+    const list = scope && scope.kind === 'shelf'
+      ? data.notebooks.filter((nb) => nb.binderId === scope.id)
+      : data.notebooks;
+    return list.map((nb) => {
       const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
       const pages = nb.sections.reduce((sum, sec) => sum + sec.pages.length, 0);
       return {
@@ -2650,6 +2674,7 @@ function sectionCards(key) {
   if (key === 'folders') {
     const out = [];
     for (const nb of data.notebooks) {
+      if (scope && scope.kind === 'binder' && nb.id !== scope.id) continue;
       const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
       for (const sec of nb.sections) {
         out.push({
@@ -2674,8 +2699,26 @@ function sectionCards(key) {
       color: '#9aa0aa',
     };
     // Every board, with its sub-boards under it. A closed board hides its whole
-    // branch, but the fold state and the count stay the same.
-    const rows = boardRows(allPages(), data.binders, boardClosed).map((row) => {
+    // branch, but the fold state and the count stay the same. Inside a folder,
+    // the list holds that folder's boards and their sub-boards only.
+    let treeRows = boardRows(allPages(), data.binders, boardClosed);
+    if (scope && scope.kind === 'folder') {
+      const rootIds = new Set(allPages().filter((entry) => entry.section.id === scope.id).map((entry) => entry.page.id));
+      const insideScope = (row) => {
+        let page = row.page;
+        const seen = new Set();
+        while (page) {
+          if (seen.has(page.id)) return false;
+          seen.add(page.id);
+          if (rootIds.has(page.id)) return true;
+          const parent = page.parentId ? findPage(page.parentId) : null;
+          page = parent ? parent.page : null;
+        }
+        return false;
+      };
+      treeRows = treeRows.filter(insideScope);
+    }
+    const rows = treeRows.map((row) => {
       const ideas = row.page.notes.filter((n) => n.class === 'note').length;
       return {
         kind: 'board',
@@ -2692,7 +2735,7 @@ function sectionCards(key) {
         sub: row.page.id,
       };
     });
-    return [inbox, ...rows];
+    return scope && scope.kind === 'folder' ? rows : [inbox, ...rows];
   }
   if (key === 'groups') {
     const info = activeInfo();
@@ -2801,6 +2844,10 @@ function sectionCardHtml(card) {
   const drag = card.kind === 'board' || card.kind === 'folder' || card.kind === 'binder' ? ' draggable="true"' : '';
   const picked = card.kind === 'board' && boardSel.has(card.id) ? ' picked' : '';
   const note = card.note ? `<span class="shelf-note">${esc(card.note)}</span>` : '';
+  // A shelf, a binder and a folder open the step below, so the card says so.
+  const hint = card.kind === 'shelf' ? 'Open this shelf to see its binders'
+    : card.kind === 'binder' ? 'Open this binder to see its folders'
+      : card.kind === 'folder' ? 'Open this folder to see its boards' : '';
   // The shelf, binder, folder and board of the card. A card that sits on
   // another board also opens that board in one click.
   const here = active.kind === 'page' ? active.pageId : active.kind === 'inbox' ? 'inbox' : null;
@@ -2814,7 +2861,7 @@ function sectionCardHtml(card) {
   // A card tile also says where the card is used, even when that is nowhere.
   const usable = card.kind === 'capture' || card.kind === 'loose' || card.kind === 'group' || card.kind === 'resting';
   const used = usable ? usageOf(card.id) : '';
-  return `<div class="section-card${picked}" role="button" tabindex="0"${drag} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
+  return `<div class="section-card${picked}" role="button" tabindex="0"${drag}${hint ? ` title="${hint}"` : ''} data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color}">
     <span class="kicker">${fold}${esc(card.kicker)}<span class="card-code" title="ID ${esc(shortCode(card.id))}">${shortCode(card.id)}</span>${sub}${menu}</span>
     <b>${pick}${esc(truncateTitle(card.title))}</b>
     ${note}
@@ -2828,9 +2875,11 @@ function sectionCardHtml(card) {
 // its target in the same view.
 function groupedCardsHtml(cards, gridClass) {
   const byId = new Map(cards.map((card) => [card.id, card]));
+  const scope = sectionPath.length ? sectionPath[sectionPath.length - 1] : null;
   const groups = [];
   if (sectionView === 'folders') {
     for (const nb of data.notebooks) {
+      if (scope && scope.kind === 'binder' && nb.id !== scope.id) continue;
       const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
       groups.push({
         head: {
@@ -2846,6 +2895,7 @@ function groupedCardsHtml(cards, gridClass) {
     }
   } else {
     for (const shelf of data.binders) {
+      if (scope && scope.kind === 'shelf' && shelf.id !== scope.id) continue;
       const binders = data.notebooks.filter((nb) => nb.binderId === shelf.id);
       groups.push({
         head: {
@@ -2860,8 +2910,10 @@ function groupedCardsHtml(cards, gridClass) {
         cards: binders.map((nb) => byId.get(nb.id)).filter(Boolean),
       });
     }
-    const loose = data.notebooks.filter((nb) => !nb.binderId).map((nb) => byId.get(nb.id)).filter(Boolean);
-    if (loose.length) groups.push({ head: null, cards: loose });
+    if (!scope) {
+      const loose = data.notebooks.filter((nb) => !nb.binderId).map((nb) => byId.get(nb.id)).filter(Boolean);
+      if (loose.length) groups.push({ head: null, cards: loose });
+    }
   }
   return `<div class="card-groups">${groups.map(({ head, cards: list }) => `
     <section class="card-group">
@@ -2898,6 +2950,17 @@ function boardGridHtml(cards, gridClass) {
     return !(parent && parent !== card.id && byId.has(parent));
   });
   return `<div class="${gridClass} board-grid">${roots.map(draw).join('')}</div>`;
+}
+
+// The way up from a scoped list. The button names the step above, or the whole
+// level when there is no step above.
+function sectionScopeHtml(scope) {
+  const up = sectionPath.length > 1 ? sectionPath[sectionPath.length - 2] : null;
+  const label = up ? up.name : scope.kind === 'shelf' ? 'All shelves' : scope.kind === 'binder' ? 'All binders' : 'All folders';
+  return `<div class="section-scope">
+    <button type="button" class="section-up" data-section-up="1">\u2190 ${esc(label)}</button>
+    <span class="section-in">Inside <b>${esc(scope.name)}</b> \u00b7 ${esc(scope.kind)}</span>
+  </div>`;
 }
 
 function sectionBlurb(key) {
@@ -2961,16 +3024,59 @@ function openCard(kind, id) {
     resumeRest(id);
     return;
   }
-  let page = null;
-  if (kind === 'folder') page = firstPageForSection(id);
-  else if (kind === 'binder') page = firstPageForNotebook(id);
-  else if (kind === 'shelf') page = firstPageForShelf(id);
-  if (!page) {
-    toast(`This ${kind} has no boards yet.`);
+  if (kind === 'shelf' || kind === 'binder' || kind === 'folder') {
+    openInside(kind, id);
+  }
+}
+
+// The chain from the shelf down to a folder, as the person clicks it. A binder
+// carries its shelf, and a folder carries its binder and its shelf.
+function scopePathFor(kind, id) {
+  if (kind === 'shelf') {
+    const shelf = data.binders.find((b) => b.id === id);
+    return shelf ? { key: 'binders', path: [{ kind: 'shelf', id: shelf.id, name: shelf.name }] } : null;
+  }
+  if (kind === 'binder') {
+    const nb = data.notebooks.find((n) => n.id === id);
+    if (!nb) return null;
+    const path = [];
+    const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+    if (shelf) path.push({ kind: 'shelf', id: shelf.id, name: shelf.name });
+    path.push({ kind: 'binder', id: nb.id, name: nb.name });
+    return { key: 'folders', path };
+  }
+  if (kind === 'folder') {
+    for (const nb of data.notebooks) {
+      const sec = nb.sections.find((s) => s.id === id);
+      if (!sec) continue;
+      const path = [];
+      const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+      if (shelf) path.push({ kind: 'shelf', id: shelf.id, name: shelf.name });
+      path.push({ kind: 'binder', id: nb.id, name: nb.name }, { kind: 'folder', id: sec.id, name: sec.name });
+      return { key: 'boards', path };
+    }
+  }
+  return null;
+}
+
+// The list that holds the inside of the last step of a path.
+function sectionKeyForPath(path) {
+  const last = path[path.length - 1];
+  if (!last) return 'shelves';
+  if (last.kind === 'shelf') return 'binders';
+  if (last.kind === 'binder') return 'folders';
+  return 'boards';
+}
+
+// One click goes inside a shelf, a binder or a folder. The list shows the next
+// step down, and the head and the top bar show the way back up.
+function openInside(kind, id) {
+  const next = scopePathFor(kind, id);
+  if (!next) {
+    toast(`This ${kind} is gone.`);
     return;
   }
-  sectionView = null;
-  selectPage(page.id);
+  openSection(next.key, null, next.path);
 }
 
 function findNoteEverywhere(id) {
@@ -12364,6 +12470,12 @@ window.addEventListener('resize', closeTreeMenu);
 window.addEventListener('resize', closeBoardMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const upBtn = event.target.closest('[data-section-up]');
+  if (upBtn) {
+    const path = sectionPath.slice(0, -1);
+    openSection(sectionKeyForPath(path), null, path);
+    return;
+  }
   const pickModeBtn = event.target.closest('[data-board-pick-mode]');
   if (pickModeBtn) {
     boardPick = !boardPick;

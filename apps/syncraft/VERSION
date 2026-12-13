@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-13.
 
+The bottom bar now goes inside the work (build 56). Open `Shelves`, then click a shelf:
+the list shows its binders. Click a binder: the list shows its folders. Click a folder:
+the list shows its boards, and a click on a board opens it. The top bar shows the shelf,
+binder and folder above the list, and a click on any of them goes back to that step. The
+list head has a back button for the step above. So the same list works from the larger
+item to the smaller one, and from the smaller one back to the larger one. The bottom bar
+starts a list at the whole library again.
+
 A phone holds the whole page in the window (builds 47 and 48). At 420 px and under, the
 top bar scrolls in its own row and the stage tabs scroll in their row. Before this the
 page scrolled sideways at 320 and 360 px, because the top bar is wider than the screen.

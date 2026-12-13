@@ -100,6 +100,9 @@ button, input, select { font-family: var(--ui); }
 .crumbs b { color: var(--ink); font-weight: 600; }
 .crumbs .sep { padding: 0 6px; color: #656a73; }
 .crumbs .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
+/* A step above the list: a shelf, a binder or a folder. A click goes back. */
+.crumb-up { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.crumb-up:hover { color: var(--ink); text-decoration: underline; }
 
 .actions {
   display: flex;
@@ -952,6 +955,28 @@ body.sectioning .stage .zoom { display: none; }
   line-height: 1.5;
   color: #5f5a4f;
 }
+
+/* The way up from a list inside a shelf, a binder or a folder. */
+.section-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 980px;
+  margin: -8px auto 14px;
+}
+.section-up {
+  padding: 5px 9px;
+  font: 600 11px var(--ui);
+  color: #2a2418;
+  background: #fffdf7;
+  border: 1px solid #d9cfba;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.section-up:hover { background: #fff; }
+.section-in { font-size: 11px; color: #7d7668; }
+.section-in b { color: #3a352c; font-weight: 600; }
 
 .section-grid {
   max-width: 980px;
@@ -5220,7 +5245,8 @@ colour, so any colour works. */
 }
 
 @media (max-width: 860px) {
-  .crumbs .crumb-anc { display: none; }
+  .crumbs .crumb-anc,
+  .crumbs .crumb-up { display: none; }
   .crumbs .crumb-here:not(.crumb-last) { display: none; }
 }
 
