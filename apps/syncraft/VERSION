@@ -36,6 +36,11 @@ the clip-art server data the same way every Craft app does: /api/info, /api/item
 and /api/categories. Menu -> Clip-art server... sets the address. The picker also
 shows My pictures and the pictures kept in this browser.
 
+The note window is modal, so nothing outside it works while it is open. The
+clip-art window and the shared editor's small windows (table size, symbols,
+background, asks) now move inside it, so their buttons and keys work. Esc closes
+the clip-art window only. The clip-art window uses the app's colours.
+
 The note dialog now has an **Insert** row above the text box: Picture…, Clip art…,
 Document…, Table and Link…. The toolbar buttons read as words too.
 

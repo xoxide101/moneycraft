@@ -3500,6 +3500,23 @@ body.sectioning .stage .object-bar { display: none; }
 .editor-insert .editor-bar-label { margin-right: 4px; }
 
 /* The clip-art picker and the copy-a-document picker. */
+/* The shared clip-art window (js/vendor/clipart-picker.js) asks for these names;
+   give it the app's own colours so it matches the rest of the screen. */
+.craft-clip {
+  --panel: var(--chrome-2);
+  --panel-2: var(--chrome-3);
+  --fg: var(--ink);
+  --line: #343840;
+  --accent: #ffd166;
+  font-family: var(--ui);
+}
+
+.craft-clip [role="dialog"] { box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); }
+.craft-clip .btn { font-family: var(--ui); }
+.craft-clip [data-q],
+.craft-clip [data-cat] { font-family: var(--ui); }
+.craft-clip [data-grid] button img { image-rendering: auto; }
+
 .clip-veil { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); z-index: 60; }
 
 .clip-pop {

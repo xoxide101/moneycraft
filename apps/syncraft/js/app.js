@@ -5898,6 +5898,53 @@ async function openClipartServer() {
   }
 }
 
+// The note window is modal: the rest of the page does nothing while it is open.
+// The clip-art window opens on the page, so move it into the note window.
+// Then its buttons, search box and Esc key work.
+function keepClipartInNoteWindow() {
+  const picker = window.CraftClipartPicker;
+  if (!picker || !picker.open || picker.inNoteWindow) return;
+  const open = picker.open;
+  picker.open = function openInsideNoteWindow(options) {
+    const back = open.apply(this, arguments);
+    const overlay = document.querySelector('.craft-clip');
+    if (overlay && editorDialog.open) {
+      editorDialog.append(overlay);
+      overlay.querySelector('[data-q]')?.focus();
+      // Esc closes the clip-art window only, not the note behind it.
+      overlay.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          overlay.remove();
+        },
+        true
+      );
+    }
+    return back;
+  };
+  picker.inNoteWindow = true;
+}
+
+keepClipartInNoteWindow();
+
+// The shared editor puts its small windows (table size, symbols, background) on
+// the page. The note window is modal, so move them inside it as they appear.
+new MutationObserver((list) => {
+  if (!editorDialog || !editorDialog.open) return;
+  for (const record of list) {
+    for (const node of record.addedNodes) {
+      if (node.nodeType !== 1 || !node.classList.contains('cre-pop')) continue;
+      if (node.parentElement === editorDialog) continue;
+      const host = node.parentElement;
+      // An ask has a dark cover round it: move the cover, so the whole asks works.
+      editorDialog.append(host && host !== document.body && !host.classList.contains('cre-pop') ? host : node);
+    }
+  }
+}).observe(document.body, { childList: true });
+
 // The cursor in the note. A button in the dialog takes the click, so the place
 // in the text is kept here and put back before anything goes in.
 let editorRange = null;
