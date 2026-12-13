@@ -5219,11 +5219,12 @@ function frameThickness(w, h) {
   return Math.max(12, Math.min(30, Math.round(Math.min(w, h) * 0.11)));
 }
 
-// One piece in the middle of a side: a knob out for a tab, a dent in for a socket.
-// Both are the same size, so a knob fills a dent when two cards join. The head is a
-// circle that meets the side with a narrow neck, like the piece of a jigsaw: the neck
-// is narrower than the head.
+// One piece in the middle of a side: a knob out for a tab, a dent in for a socket, or a
+// plain line for the outer edge of a picture. The knob and the dent are the same size,
+// so a knob fills a dent when two cards join. The head is a circle that meets the side
+// with a narrow neck, like the piece of a jigsaw: the neck is narrower than the head.
 function frameSide(x0, y0, x1, y1, ox, oy, kind, nw, r) {
+  if (kind === 'flat') return ` L ${x1} ${y1}`;
   const mx = (x0 + x1) / 2;
   const my = (y0 + y1) / 2;
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
@@ -5231,17 +5232,19 @@ function frameSide(x0, y0, x1, y1, ox, oy, kind, nw, r) {
   const uy = (y1 - y0) / len;
   const dir = kind === 'socket' ? -1 : 1;
   const at = (along, out) => `${(mx + ux * along + ox * out * dir).toFixed(1)} ${(my + uy * along + oy * out * dir).toFixed(1)}`;
+  // Sweep 1 curves the piece out of the band (a tab); sweep 0 curves it in (a socket).
+  const sweep = kind === 'socket' ? 0 : 1;
   return ` L ${at(-nw, 0)}`
-    + ` A ${r.toFixed(1)} ${r.toFixed(1)} 0 1 1 ${at(nw, 0)}`
+    + ` A ${r.toFixed(1)} ${r.toFixed(1)} 0 1 ${sweep} ${at(nw, 0)}`
     + ` L ${x1} ${y1}`;
 }
 
-// The frame of a card: an empty band round the card with one piece in the middle of
-// each side, the same on all four. A mitre runs from each cut corner to the card's
-// corner, so the band reads as a frame. Both lines are drawn and nothing is filled, so
-// the band is see-through and no part of it sits on the card.
-// sides: 'tab' (a knob out) or 'socket' (a dent in), one per side. All tabs by default.
-function frameShape(box, sides = {}) {
+// The band round a card: an empty band with one piece in the middle of each side, and a
+// mitre from each cut corner to the card's corner. Both lines are drawn and nothing is
+// filled, so the band is see-through and no part of it sits on the card.
+// sides: 'tab' (a knob out), 'socket' (a dent in) or 'flat' (a straight edge), one a
+// side. All tabs by default.
+function framePath(box, sides = {}) {
   const { x, y, w, h } = box;
   const t = frameThickness(w, h);
   // The head is a circle just outside the band, so it stands out by 0.86 t and its base
@@ -5254,25 +5257,48 @@ function frameShape(box, sides = {}) {
   const y0 = y - t;
   const x1 = x + w + t;
   const y1 = y + h + t;
-  const kind = (side) => (sides[side] === 'socket' ? 'socket' : 'tab');
+  const kind = (side) => (sides[side] === 'socket' ? 'socket' : sides[side] === 'flat' ? 'flat' : 'tab');
+  // A corner is cut only where two pieces meet it; a straight outer edge keeps its
+  // square corner, as the border of a picture does.
+  const cut = (a, b) => (kind(a) === 'flat' || kind(b) === 'flat' ? 0 : c);
+  const tl = cut('top', 'left');
+  const tr = cut('top', 'right');
+  const br = cut('bottom', 'right');
+  const bl = cut('bottom', 'left');
   // The outer line: one piece in the middle of every side.
-  const outer = `M ${x0 + c} ${y0}`
-    + frameSide(x0 + c, y0, x1 - c, y0, 0, -1, kind('top'), hn, hr)
-    + ` L ${x1} ${y0 + c}`
-    + frameSide(x1, y0 + c, x1, y1 - c, 1, 0, kind('right'), hn, hr)
-    + ` L ${x1 - c} ${y1}`
-    + frameSide(x1 - c, y1, x0 + c, y1, 0, 1, kind('bottom'), hn, hr)
-    + ` L ${x0} ${y1 - c}`
-    + frameSide(x0, y1 - c, x0, y0 + c, -1, 0, kind('left'), hn, hr)
+  const outer = `M ${x0 + tl} ${y0}`
+    + frameSide(x0 + tl, y0, x1 - tr, y0, 0, -1, kind('top'), hn, hr)
+    + ` L ${x1} ${y0 + tr}`
+    + frameSide(x1, y0 + tr, x1, y1 - br, 1, 0, kind('right'), hn, hr)
+    + ` L ${x1 - br} ${y1}`
+    + frameSide(x1 - br, y1, x0 + bl, y1, 0, 1, kind('bottom'), hn, hr)
+    + ` L ${x0} ${y1 - bl}`
+    + frameSide(x0, y1 - bl, x0, y0 + tl, -1, 0, kind('left'), hn, hr)
     + ' Z';
   // The inner line is the card's own edge, so the band shows its thickness.
   const inner = `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h} L ${x} ${y + h} Z`;
-  // A mitre in each corner, from the cut to the card, like the joint of a frame.
-  const half = c / 2;
-  const mite = [[x0 + half, y0 + half], [x1 - half, y0 + half], [x1 - half, y1 - half], [x0 + half, y1 - half]]
-    .map(([mx, my], i) => ` M ${mx} ${my} L ${[x, x + w, x + w, x][i]} ${[y, y, y + h, y + h][i]}`)
+  // A mitre in each cut corner, from the cut to the card, like the joint of a frame.
+  const mite = [[tl, x0 + tl / 2, y0 + tl / 2, x, y], [tr, x1 - tr / 2, y0 + tr / 2, x + w, y],
+    [br, x1 - br / 2, y1 - br / 2, x + w, y + h], [bl, x0 + bl / 2, y1 - bl / 2, x, y + h]]
+    .filter(([d]) => d > 0)
+    .map(([, mx, my, cx, cy]) => ` M ${mx} ${my} L ${cx} ${cy}`)
     .join('');
   return `${outer} ${inner}${mite}`;
+}
+
+// The inside piece of a picture: a piece on every side, so it always works in the middle.
+function frameShape(box, seams = {}) {
+  return framePath(box, seams.sides || {});
+}
+
+// The border piece of a picture: a piece on every side that touches another card, and a
+// straight edge on every side that touches nothing. Fill the picture and the outside is
+// straight, so the group reads as one complete picture.
+function frameBorderShape(box, seams = {}) {
+  const sides = seams.sides || {};
+  const joined = seams.joined || {};
+  const pick = (side) => (joined[side] ? sides[side] || 'tab' : 'flat');
+  return framePath(box, { top: pick('top'), right: pick('right'), bottom: pick('bottom'), left: pick('left') });
 }
 
 // The box of a card, from the card itself while it moves, so a frame follows a drag.
@@ -5291,7 +5317,8 @@ function cardBox(note) {
 }
 
 const FRAMES = {
-  puzzle: { name: 'Puzzle edge', shape: frameShape },
+  puzzle: { name: 'Inside piece', shape: frameShape },
+  border: { name: 'Border piece', shape: frameBorderShape },
 };
 
 function frameOf(note) {
@@ -5331,10 +5358,13 @@ function snapPieces(note) {
   return null;
 }
 
-// The sides of a card that face a joined card. The card on the left or the top shows a
-// dent on that side, so the knob of its neighbour shows through it and the two lock.
+// The sides of a card that face a joined card, and what each shows: a dent where this
+// card is on the left or the top, so the knob of its neighbour fills it, and a knob
+// where it is on the right or below. `joined` names the sides that touch another card,
+// so a border piece knows its inner sides.
 function frameSeams(note, box) {
   const sides = {};
+  const joined = {};
   const near = (a, b) => Math.abs(a - b) <= 30;
   const t = frameThickness(box.w, box.h);
   for (const other of framePartners(note)) {
@@ -5342,10 +5372,12 @@ function frameSeams(note, box) {
     const gap = t + frameThickness(ob.w, ob.h);
     const row = near(box.y + box.h / 2, ob.y + ob.h / 2);
     const col = near(box.x + box.w / 2, ob.x + ob.w / 2);
-    if (row && near(box.x, ob.x + ob.w + gap)) sides.left = 'socket';
-    if (col && near(box.y, ob.y + ob.h + gap)) sides.top = 'socket';
+    if (row && near(box.x, ob.x + ob.w + gap)) { sides.left = 'socket'; joined.left = true; }
+    if (row && near(box.x + box.w + gap, ob.x)) { sides.right = 'tab'; joined.right = true; }
+    if (col && near(box.y, ob.y + ob.h + gap)) { sides.top = 'socket'; joined.top = true; }
+    if (col && near(box.y + box.h + gap, ob.y)) { sides.bottom = 'tab'; joined.bottom = true; }
   }
-  return sides;
+  return { sides, joined };
 }
 
 function renderFrames() {
@@ -5378,7 +5410,8 @@ function setFrame(noteId, frame) {
   }
   persist();
   renderBoard();
-  toast(next ? FRAMES[next].name + ' on.' : 'Frame off.');
+  const hint = next === 'border' ? ' Sides that touch no piece are straight.' : '';
+  toast(next ? FRAMES[next].name + ' on.' + hint : 'Frame off.');
 }
 
 function applyView() {
@@ -8429,7 +8462,8 @@ function linkMenuItems(target) {
       note && note.class !== 'index' && !note.list && !note.doc
         ? { key: 'doc', label: 'Make it a document' }
         : null,
-      { key: 'frame-puzzle', label: (note && note.frame === 'puzzle' ? '✓ ' : '') + 'Frame: puzzle edge' },
+      { key: 'frame-puzzle', label: (note && note.frame === 'puzzle' ? '✓ ' : '') + 'Frame: inside piece' },
+      { key: 'frame-border', label: (note && note.frame === 'border' ? '✓ ' : '') + 'Frame: border piece' },
       { key: 'frame-none', label: 'Take off the frame', off: !(note && note.frame) },
       { key: 'frame-unsnap', label: 'Unsnap from the piece', off: !(note && note.frame && (note.frameGroup || framePartners(note).length)) },
       { key: 'thread', label: 'Show this thread' },
@@ -8779,10 +8813,11 @@ function runLinkMenu(key, target) {
     }
     return;
   }
-  if (target.kind === 'note' && (key === 'frame-puzzle' || key === 'frame-none')) {
+  if (target.kind === 'note' && (key === 'frame-puzzle' || key === 'frame-border' || key === 'frame-none')) {
     const note = findActiveNote(target.noteId);
-    const off = key === 'frame-none' || (note && note.frame === 'puzzle');
-    setFrame(target.noteId, off ? null : key.replace('frame-', ''));
+    const pick = key.replace('frame-', '');
+    const off = key === 'frame-none' || (note && note.frame === pick);
+    setFrame(target.noteId, off ? null : pick);
     return;
   }
   if (key === 'info') {

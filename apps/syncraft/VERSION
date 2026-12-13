@@ -7,8 +7,13 @@ top bar scrolls in its own row and the stage tabs scroll in their row. Before th
 page scrolled sideways at 320 and 360 px, because the top bar is wider than the screen.
 The bar keeps its zoom; it is one swipe to the right.
 
-A card can wear a frame (builds 44 to 49). The puzzle border is the first one. Right-click
-the card, then choose `Frame: puzzle edge`. The border is an empty band round the card:
+A card can wear a frame (builds 44 to 51). A puzzle is a set of pieces, so there are
+two. Right-click the card, then choose `Frame: inside piece` for a piece that works in
+the middle of a picture, or `Frame: border piece` for an outer piece. An inside piece
+has a knob or a dent on every side. A border piece has a piece on every side that
+touches another card, and a straight edge on every side that touches nothing, so a
+filled group has a straight outside and reads as one complete picture. A border piece
+on its own touches nothing yet, so all of its sides are straight. The band is an empty band round the card:
 it is 12 to 30 wide, and it grows with the card. Every side is the same (build 49): the
 corners are cut on the slant with a mitre line in each one, and a round knob stands out
 in the middle of each side. The knob has a narrow neck and a wide round head (build 50),

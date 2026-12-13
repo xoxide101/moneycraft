@@ -209,6 +209,21 @@ out `0.86t`, and a dent goes in the same depth, so a dent stays in the band and 
 cuts the card. The head is one arc (`A … 0 1 1`), so it stays round at every size.
 Reference pictures: a jigsaw piece and a page of pieces, each with this head and neck.
 
+**Build 51.** A puzzle is a set of pieces, not one piece. `FRAMES` holds two: `puzzle`
+(`Inside piece`) puts a piece on every side, so it always works in the middle of a
+picture; `border` (`Border piece`) puts a piece on every side that touches another card
+and a straight edge on every side that touches nothing. Both call `framePath(box,
+sides)`, where a side is `tab`, `socket` or `flat`. A corner is cut only where two
+pieces meet it, so a straight outer edge keeps a square corner and its mitre goes away.
+`frameSeams` now returns `{ sides, joined }`: `sides` says what each seam shows (a dent
+on the left or the top, a knob on the right or below), and `joined` names the sides that
+touch another card. Fill a group of border pieces and the outside is straight, so the
+group reads as one complete picture. A border piece on its own is a plain band, because
+it touches nothing yet; the toast says so. The right-click menu lists both pieces.
+A socket is a real dent now: `frameSide` draws a tab with arc sweep 1 and a socket with
+sweep 0, so the knob of one card and the dent of the next sit on the same circle. In
+build 50 a socket drew a second knob, and a joined pair showed two knobs side by side.
+
 Every window was checked at 360 px: all thirteen are `100vw` at 620 px and under, none
 overflows, and the page does not widen (`pageWidth` 360).
 

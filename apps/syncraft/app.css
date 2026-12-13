@@ -2315,7 +2315,8 @@ body.simple #rail { display: none; }
 #frame-top { z-index: 2; }
 #frame-top path { fill: none; stroke: rgba(28, 30, 36, 0.45); stroke-width: 1.2; stroke-linejoin: round; }
 /* The frame's own line is the card's edge, so the card's border steps aside. */
-.note[data-frame="puzzle"] { border-color: transparent; }
+.note[data-frame="puzzle"],
+.note[data-frame="border"] { border-color: transparent; }
 
 .flow-inside {
   z-index: 55;

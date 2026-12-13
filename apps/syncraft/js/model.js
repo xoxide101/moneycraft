@@ -749,7 +749,7 @@ export function cleanNotes(list) {
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
       attachments: cleanAttachments(n.attachments),
-      frame: n.frame === 'puzzle' || n.puzzle === true ? 'puzzle' : null,
+      frame: n.frame === 'puzzle' || n.frame === 'border' ? n.frame : n.puzzle === true ? 'puzzle' : null,
       frameGroup: n.frameGroup ? String(n.frameGroup) : null,
     }));
   const ids = new Set(notes.map((n) => n.id));
