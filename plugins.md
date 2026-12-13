@@ -184,6 +184,10 @@ Two framed cards that touch snap together: the left or top card hosts the other
 (`note.frameGroup`), and a drag or a resize of one carries the other. The model drops a
 snap whose host is gone.
 
+**Build 47.** At 420 px and under the top bar rows scroll (`.topbar`, `.tabs-bar`), and
+`.topbar .top-zoom` hides, because the dock has its own zoom. Before this the page
+scrolled sideways at 320 and 360 px wide.
+
 **Build 46.** The frame is a page-style border: an empty band round the card, 12 to 30
 wide (`frameThickness`, 11% of the card's short side). Its two lines are the card's edge
 and the outer line, with cut corners and one knob a side, so the band is see-through and
