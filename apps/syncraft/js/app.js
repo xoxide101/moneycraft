@@ -7355,15 +7355,6 @@ function attachmentAt(i) {
   return editorAttachments[Number(i)] || null;
 }
 
-function dataUrlToBlob(dataUrl) {
-  const parts = String(dataUrl).split(',');
-  const mime = (parts[0].match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
-  const bin = atob(parts[1] || '');
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
-}
-
 /* ------------------------------------------------------ embedded viewers */
 
 // A file on a card opens in a reader for its kind: a picture, a PDF page, a
@@ -7373,11 +7364,13 @@ let attachView = null;
 let attachToken = 0;
 let attachPdfUrl = '';
 
-function releaseAttachUrl() {
-  if (!attachPdfUrl) return;
-  const url = attachPdfUrl;
-  attachPdfUrl = '';
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+// A page opened from here stays open while this tab lives. The oldest pages are
+// let go when there are many, so the memory does not grow without end.
+const pageUrls = [];
+function keepPageUrl(url) {
+  pageUrls.push(url);
+  while (pageUrls.length > 24) URL.revokeObjectURL(pageUrls.shift());
+  return url;
 }
 
 function fileKindOf(item) {
@@ -7516,7 +7509,7 @@ img { max-width: 100%; height: auto; border-radius: 6px; }
 object { width: 100%; height: 78vh; border: 0; }
 svg { max-width: 100%; height: auto; }
 </style></head><body><div class="paper"><h1>${esc(title)}</h1>${content}</div></body></html>`;
-  return URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  return keepPageUrl(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
 }
 
 async function buildAttachView(item) {
@@ -7526,7 +7519,7 @@ async function buildAttachView(item) {
     return { title: item.name, kind: 'Picture · ' + size, openable: true, content: `<img src="${item.data}" alt="${esc(item.name)}" />` };
   }
   if (kind === 'pdf') {
-    attachPdfUrl = URL.createObjectURL(new Blob([dataUrlBytes(item.data)], { type: 'application/pdf' }));
+    attachPdfUrl = keepPageUrl(URL.createObjectURL(new Blob([dataUrlBytes(item.data)], { type: 'application/pdf' })));
     return {
       title: item.name,
       kind: 'PDF · ' + size,
@@ -7577,7 +7570,7 @@ async function showAttachment(item) {
   if (!dialog || !item) return;
   attachToken += 1;
   const token = attachToken;
-  releaseAttachUrl();
+  attachPdfUrl = '';
   attachView = null;
   $('attach-title').textContent = item.name;
   const kindLine = $('attach-kind');
@@ -7602,7 +7595,6 @@ function openAttachmentWindow() {
   if (!attachView) return;
   const target = attachView.url || blobPage(attachView.title, attachView.content);
   window.open(target, '_blank', 'noopener');
-  if (!attachView.url) setTimeout(() => URL.revokeObjectURL(target), 60000);
 }
 
 async function addAttachmentFiles(files) {
@@ -9143,45 +9135,8 @@ function pickDocFile() {
 
 // A .docx file is a zip. Read word/document.xml and keep its text.
 async function docxText(file) {
-  if (typeof DecompressionStream !== 'function') return '';
-  const buf = new Uint8Array(await file.arrayBuffer());
-  const view = new DataView(buf.buffer);
-  let end = -1;
-  for (let i = buf.length - 22; i >= 0 && i >= buf.length - 66000; i -= 1) {
-    if (view.getUint32(i, true) === 0x06054b50) {
-      end = i;
-      break;
-    }
-  }
-  if (end < 0) return '';
-  const total = view.getUint16(end + 10, true);
-  let at = view.getUint32(end + 16, true);
-  for (let n = 0; n < total && at + 46 <= buf.length; n += 1) {
-    if (view.getUint32(at, true) !== 0x02014b50) break;
-    const method = view.getUint16(at + 10, true);
-    const big = view.getUint32(at + 20, true);
-    const small = view.getUint32(at + 24, true);
-    const size = big === 0xffffffff ? small : big;
-    const nameLen = view.getUint16(at + 28, true);
-    const extraLen = view.getUint16(at + 30, true);
-    const commentLen = view.getUint16(at + 32, true);
-    const localAt = view.getUint32(at + 42, true);
-    const name = new TextDecoder().decode(buf.subarray(at + 46, at + 46 + nameLen));
-    if (name === 'word/document.xml') {
-      const localName = view.getUint16(localAt + 26, true);
-      const localExtra = view.getUint16(localAt + 28, true);
-      const start = localAt + 30 + localName + localExtra;
-      const data = buf.subarray(start, start + size);
-      if (method === 0) return wordText(new TextDecoder().decode(data));
-      if (method === 8) {
-        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-        return wordText(await new Response(stream).text());
-      }
-      return '';
-    }
-    at += 46 + nameLen + extraLen + commentLen;
-  }
-  return '';
+  const entries = await zipReadText(file, (name) => name === 'word/document.xml');
+  return entries['word/document.xml'] ? wordText(entries['word/document.xml']) : '';
 }
 
 async function readDocFile(file) {

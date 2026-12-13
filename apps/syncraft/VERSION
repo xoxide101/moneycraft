@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-13.
 
+One zip reader (build 63). The Word reader and the Excel reader now share one
+function, so a .docx and a .xlsx are read the same way. The old copy of the zip
+code is gone.
+
+A page opened from the app stays open (build 63). Before, the link to a page was
+cut after one minute, so a page left open stopped working. The app now keeps the
+last 24 pages and lets the oldest go.
+
 An embedded file opens in a reader for its kind (build 62): a picture, a PDF page,
 a sheet from a CSV or Excel file, a short Word page, or a block of text. The window
 is wide, so a row of numbers is easy to read. `Open as its own page` puts the same
