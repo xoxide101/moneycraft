@@ -6332,34 +6332,19 @@ document.querySelector('.editor-insert')?.addEventListener('click', async (event
   const btn = event.target.closest('[data-insert]');
   if (!btn) return;
   const what = btn.dataset.insert;
-  if (what === 'picture') {
-    $('editor-picture-input')?.click();
-  } else if (what === 'clipart') {
-    // The shared picker: the clip-art server, this browser and My pictures.
-    const picker = window.CraftClipartPicker;
-    if (!picker || !picker.open) {
-      toast('Clip art is not loaded on this page.');
-      return;
-    }
-    picker.open({
-      app: 'Syncraft',
-      svg: false,
-      onPick: async (pic) => {
-        const blob = pic.png || pic.file;
-        if (!blob) return;
-        const data = await blobToDataUrl(blob);
-        if (data) insertInEditor(`<img src="${data}" alt="${esc(pic.name || 'clip art')}" style="max-width:100%">`);
-      },
-    });
-  } else if (what === 'document') {
-    // The picker puts the text in where the cursor was.
+  if (what === 'document') {
+    // This app's own list: a document from this board, or a picture from this note.
     openDocPicker({ backSel: () => focusEditorBox(), changed: () => {} });
-  } else if (what === 'table') {
-    insertInEditor('<table border="1" style="border-collapse:collapse"><tbody><tr><td>&nbsp;</td><td>&nbsp;</td></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p></p>');
-  } else if (what === 'link') {
-    const url = await askName('Link', 'https://', 'The web address:');
-    if (url) insertInEditor(`<a href="${esc(url)}">${esc(url)}</a>`);
+    return;
   }
+  // Picture, clip art, table and link use the editor's own inserts. So the pill,
+  // the bar, the menu row and the right-click menu all do the same thing.
+  if (!editorApi || !editorApi.insert) {
+    toast('The editor is not open.');
+    return;
+  }
+  focusEditorBox();
+  editorApi.insert(what);
 });
 $('editor-picture-input')?.addEventListener('change', async (event) => {
   const file = event.target.files && event.target.files[0];

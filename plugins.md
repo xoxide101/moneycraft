@@ -138,6 +138,13 @@ picker. It uses `js/vendor/clipart-picker.js` as it is.
 `craft-docs.js`. Local edits left: the store prefix in the colour tool, and
 `barcode: false` at `CraftEditor.mount()` (this app ships no barcode engine).
 
+**Done again (build 38, master `77b9e14`).** Syncraft takes the new `craft-editor.js`
+(menu row, Auto or 2–6 even rows, one object strip for pictures, clip art, tables and
+files, `api.insert()`). The note's Insert row now calls `editorApi.insert()` for
+Picture, Clip art, Table and Link; Document still opens SynCraft's own list. The
+local edits are unchanged: the store prefix in the colour tool, `barcode: false` in
+`app.js`. `craft-editor.js` itself has no local change.
+
 ---
 
 ## 5. Try a real clip-art server

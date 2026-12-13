@@ -1,8 +1,19 @@
 Syncraft v1
 
-Built 2026-12-12.
+Built 2026-12-13.
 
-The shared editor is now the new master from PluginsCraft (v2), with the clip-art
+The shared editor is the PluginsCraft master again (build 38). It has a menu row above
+the tools: File, Edit, View, Insert, Format, Table, Help. Every tool has a name
+there, even a tool switched off on the bar. `☰` › Rows sets Auto, or 2 to 6 rows
+that line up at both edges. One strip works on a picture, clip art, a table or a
+📎 file: where it sits (left, centred, right, wrap, in the line), its size as a
+share of the note (Fit, Fit − 10%, ¾, ½, ⅓, ¼, its own size, your own %, − and +,
+or drag the corner), its description and delete. The Insert row above the text now
+calls the editor's own inserts, so Picture, Clip art, Table and Link do the same
+thing from the pill, the bar, the menu row and the right-click menu. Document
+still opens this app's own list.
+
+The editor master before it (v2) has the clip-art
 picker and the colour tool beside it, and the new `craft-docs.js` (documents in and
 out). The bar is a row of rounded groups; it never grows wider than its box, and the
 app's own CSS can no longer stretch its buttons. `☰` at the end of the bar picks the
@@ -44,9 +55,11 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
-The shared editor file (js/vendor/craft-editor.js) now carries a local change: the
-insert buttons read Picture and Clip art, and the Barcode button is gone. A new
-copy of that vendor file must get the same change back.
+The shared editor file (js/vendor/craft-editor.js) is the PluginsCraft master with
+no local change. Syncraft passes `barcode: false` to `CraftEditor.mount()`, because
+this app ships no barcode engine; a new copy of that file needs no edit. The colour
+tool keeps one local change: it reads `data-store-prefix="syncraft."` from its
+script tag, so its palettes stay in this app. `node check-vendor.mjs` checks both.
 
 The clip-art window is the shared picker (js/vendor/clipart-picker.js). It reads
 the clip-art server data the same way every Craft app does: /api/info, /api/items
