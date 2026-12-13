@@ -184,6 +184,11 @@ Two framed cards that touch snap together: the left or top card hosts the other
 (`note.frameGroup`), and a drag or a resize of one carries the other. The model drops a
 snap whose host is gone.
 
+**Build 46.** The frame is a page-style border: an empty band round the card, 12 to 30
+wide (`frameThickness`, 11% of the card's short side). Its two lines are the card's edge
+and the outer line, with cut corners and one knob a side, so the band is see-through and
+nothing covers the card. Two bands that meet leave a gap of both widths.
+
 ---
 
 ## 5. Try a real clip-art server

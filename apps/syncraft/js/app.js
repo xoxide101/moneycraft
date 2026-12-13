@@ -5212,8 +5212,14 @@ addEventListener('resize', paintBoardScroll);
 const frameLayer = $('frame-layer');
 const frameTop = $('frame-top');
 
+// A frame is a band of this thickness round the card. It grows with the card, like a
+// page border, and it sits outside, so no part of it covers the card.
+function frameThickness(w, h) {
+  return Math.max(12, Math.min(30, Math.round(Math.min(w, h) * 0.11)));
+}
+
 // One knob on the middle of a side: out for a tab, in for a socket.
-function puzzleSide(x0, y0, x1, y1, ox, oy, kind, r) {
+function frameSide(x0, y0, x1, y1, ox, oy, kind, r) {
   const mx = (x0 + x1) / 2;
   const my = (y0 + y1) / 2;
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
@@ -5228,17 +5234,31 @@ function puzzleSide(x0, y0, x1, y1, ox, oy, kind, r) {
     + ` L ${at(r * 1.2, 0)} L ${x1} ${y1}`;
 }
 
-// A piece for the card: a socket on the top and the left, a tab on the right and
-// the bottom, so a card laid against another one fits into it.
-function puzzleShape(box) {
+// The frame of a card: an empty band round the card with a knob in the middle of each
+// side. Both lines of the band are drawn, so the band is see-through and nothing sits
+// on the card.
+function frameShape(box) {
   const { x, y, w, h } = box;
-  const r = Math.max(8, Math.min(13, Math.min(w, h) * 0.09));
-  return `M ${x} ${y}`
-    + puzzleSide(x, y, x + w, y, 0, -1, 'socket', r)
-    + puzzleSide(x + w, y, x + w, y + h, 1, 0, 'tab', r)
-    + puzzleSide(x + w, y + h, x, y + h, 0, 1, 'tab', r)
-    + puzzleSide(x, y + h, x, y, -1, 0, 'socket', r)
+  const t = frameThickness(w, h);
+  const k = Math.round(t * 0.6);
+  const c = Math.round(t * 0.5);   // the corners are cut on the slant, like a frame
+  const x0 = x - t;
+  const y0 = y - t;
+  const x1 = x + w + t;
+  const y1 = y + h + t;
+  // The outer line: a socket on the top and the left, a tab on the right and the bottom.
+  const outer = `M ${x0 + c} ${y0}`
+    + frameSide(x0 + c, y0, x1 - c, y0, 0, -1, 'socket', k)
+    + ` L ${x1} ${y0 + c}`
+    + frameSide(x1, y0 + c, x1, y1 - c, 1, 0, 'tab', k)
+    + ` L ${x1 - c} ${y1}`
+    + frameSide(x1 - c, y1, x0 + c, y1, 0, 1, 'tab', k)
+    + ` L ${x0} ${y1 - c}`
+    + frameSide(x0, y1 - c, x0, y0 + c, -1, 0, 'socket', k)
     + ' Z';
+  // The inner line is the card's own edge, so the band shows its thickness.
+  const inner = `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h} L ${x} ${y + h} Z`;
+  return `${outer} ${inner}`;
 }
 
 // The box of a card, from the card itself while it moves, so a frame follows a drag.
@@ -5257,7 +5277,7 @@ function cardBox(note) {
 }
 
 const FRAMES = {
-  puzzle: { name: 'Puzzle edge', shape: puzzleShape },
+  puzzle: { name: 'Puzzle edge', shape: frameShape },
 };
 
 function frameOf(note) {
@@ -5273,20 +5293,21 @@ function framePartners(note) {
 
 // Two framed cards that touch share one piece: the left or top card is the host.
 function snapPieces(note) {
-  const near = (a, b) => Math.abs(a - b) <= 18;
+  const near = (a, b) => Math.abs(a - b) <= 30;
+  const gapOf = (a, b) => frameThickness(a.w, a.h) + frameThickness(b.w, b.h);
   const cx = (n) => n.x + n.w / 2;
   const cy = (n) => n.y + n.h / 2;
   for (const other of activeNotes()) {
     if (other.id === note.id || !frameOf(other) || other.frameGroup) continue;
-    if (near(note.x, other.x + other.w) && near(cy(note), cy(other))) {
-      note.x = other.x + other.w;
+    if (near(note.x, other.x + other.w + gapOf(note, other)) && near(cy(note), cy(other))) {
+      note.x = other.x + other.w + gapOf(note, other);
       note.y = Math.round(other.y + (other.h - note.h) / 2);
       other.frameGroup = other.frameGroup || note.id;
       note.frameGroup = null;
       return other;
     }
-    if (near(note.y, other.y + other.h) && near(cx(note), cx(other))) {
-      note.y = other.y + other.h;
+    if (near(note.y, other.y + other.h + gapOf(note, other)) && near(cx(note), cx(other))) {
+      note.y = other.y + other.h + gapOf(note, other);
       note.x = Math.round(other.x + (other.w - note.w) / 2);
       other.frameGroup = note.id;
       note.frameGroup = null;
@@ -5298,7 +5319,6 @@ function snapPieces(note) {
 
 function renderFrames() {
   if (!frameLayer) return;
-  const back = [];
   const line = [];
   for (const note of shownNotes()) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
@@ -5306,10 +5326,9 @@ function renderFrames() {
     if (el) el.dataset.frame = frame || '';
     if (!frame) continue;
     const d = FRAMES[frame].shape(cardBox(note));
-    back.push(`<path d="${d}" fill="${colorHex(note.color) || '#ffd166'}"></path>`);
     line.push(`<path d="${d}"></path>`);
   }
-  frameLayer.innerHTML = back.join('');
+  frameLayer.innerHTML = '';
   if (frameTop) frameTop.innerHTML = line.join('');
 }
 

@@ -2,10 +2,12 @@ Syncraft v1
 
 Built 2026-12-13.
 
-A card can wear a frame (builds 44 and 45). The puzzle edge is the first one. Right-click
-the card, then choose `Frame: puzzle edge`. The piece has a socket on the top and the
-left and a tab on the right and the bottom. The card's own border steps aside, and the
-piece's shape and line are the card's edge.
+A card can wear a frame (builds 44 to 46). The puzzle border is the first one. Right-click
+the card, then choose `Frame: puzzle edge`. The border is an empty band round the card:
+it is 12 to 30 wide, and it grows with the card. The corners are cut on the slant, and
+each side has a knob in its middle: a socket on the top and the left, a tab on the right
+and the bottom. Both lines of the band are drawn, so the band is see-through. The card's
+own border steps aside, and no part of the frame covers the card or its text.
 
 Set two pieces edge to edge and drop one near the other: they snap together. Then one
 card moves as one piece with the other, and a resize of one sizes both. `Unsnap from the
