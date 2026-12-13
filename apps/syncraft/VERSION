@@ -33,6 +33,21 @@ The card keeps the crop when it moves, and the board keeps it after a reload.
 `Keep the picture small again` puts the picture back at the top of the card. The corner
 handles still change the size.
 
+A picture can come from the web (build 55). Right-click a card and choose `Picture from
+a web address…`, or use `From a web address…` in the picture window. Paste an address
+that starts with `https://`. The browser loads the picture when the card shows, so this
+picture needs a network.
+
+A picture card can show only its picture (build 55). Right-click it and choose `Show the
+picture alone`. The words, the badge and the tape go away, and the picture fills the
+card. `Show the whole card again` brings them back. In the crop window, a drag on the
+lower right corner changes the picture size, and the size slider follows.
+
+The pen can draw on a card (build 55). Right-click a card and choose `Draw on this card`.
+Draw inside the card; the lines stay on the card, move with it, and are saved with the
+board. `Clear the ink on this card` takes them off, and Undo brings them back. `Rub out`
+removes one line at a time while the card pen is on.
+
 A drawing can change after it is drawn (build 54). Click a line to pick it: the bar then
 shows its colour and its thickness, and a change to either one changes that line. The
 new `⌫` button turns on rub out. Drag over the lines you want to remove; a press on Esc,

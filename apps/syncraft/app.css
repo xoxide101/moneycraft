@@ -3689,7 +3689,7 @@ body.sectioning .stage .object-bar { display: none; }
 .capture-preview img { display: block; max-width: 100%; max-height: 130px; border-radius: 6px; object-fit: contain; }
 
 /* The crop window: the picture fills it, and a drag moves the picture. */
-.capture-frame { width: 100%; height: 150px; overflow: hidden; border-radius: 6px; background: #101115; cursor: grab; touch-action: none; }
+.capture-frame { position: relative; width: 100%; height: 150px; overflow: hidden; border-radius: 6px; background: #101115; cursor: grab; touch-action: none; }
 .capture-frame:active { cursor: grabbing; }
 .capture-frame img {
   display: block;
@@ -3701,6 +3701,20 @@ body.sectioning .stage .object-bar { display: none; }
   object-position: var(--pic-x, 50%) var(--pic-y, 50%);
   transform: scale(var(--pic-z, 1));
   transform-origin: var(--pic-x, 50%) var(--pic-y, 50%);
+}
+/* The corner grip on the crop window changes the picture size. */
+.capture-grip {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 16px;
+  height: 16px;
+  border-right: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.45);
+  cursor: nwse-resize;
+  touch-action: none;
 }
 .capture-place { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 10px; }
 .capture-place[hidden] { display: none; }
@@ -3787,6 +3801,37 @@ body.sectioning .stage .object-bar { display: none; }
 .note.pic-grow .capture-media { flex: 1 1 auto; min-height: 0; display: flex; }
 .note.pic-grow .capture-media img { max-height: none; height: 100%; }
 .note.has-media .note-text { padding-top: 6px; }
+
+/* A picture card can show only its picture. The card stays easy to pick, move
+   and resize. */
+.note.pic-only { background: #101115; }
+.note.pic-only .note-tape,
+.note.pic-only .class-badge,
+.note.pic-only .rest-mark,
+.note.pic-only .note-title,
+.note.pic-only .note-sub,
+.note.pic-only .note-info,
+.note.pic-only .note-tags,
+.note.pic-only .note-text,
+.note.pic-only .note-todos,
+.note.pic-only .note-attach,
+.note.pic-only .capture-meta { display: none; }
+.note.pic-only .capture-media { flex: 1 1 auto; min-height: 0; margin: 6px; display: flex; }
+.note.pic-only .capture-media img { width: 100%; max-height: none; height: 100%; }
+
+/* Ink that belongs to a card. The lines sit inside the card, above its text. */
+.card-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.card-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+/* The card the pen draws on wears a blue dashed outline. */
+.note.ink-target { outline: 2px dashed #1f7ae0; outline-offset: 3px; }
 
 .capture-meta {
   flex: 0 0 auto;

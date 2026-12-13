@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=156" />
+    <link rel="stylesheet" href="./app.css?v=157" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -303,12 +303,13 @@
         <div id="capture-preview" class="capture-preview"></div>
         <div class="capture-picture">
           <button type="button" class="btn outline" id="capture-picture-pick">Choose a picture…</button>
+          <button type="button" class="btn outline" id="capture-picture-web">From a web address…</button>
           <button type="button" class="btn outline" id="capture-picture-off" hidden>Take the picture off</button>
         </div>
         <div class="capture-place" id="capture-place" hidden>
           <label class="capture-zoom">
             <span>Picture size</span>
-            <input id="capture-picture-zoom" type="range" min="100" max="300" step="5" value="100" />
+            <input id="capture-picture-zoom" type="range" min="100" max="400" step="5" value="100" />
           </label>
           <button type="button" class="btn outline" id="capture-picture-centre">Centre it</button>
         </div>
@@ -667,6 +668,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=165"></script>
+    <script type="module" src="./js/app.js?v=167"></script>
   </body>
 </html>

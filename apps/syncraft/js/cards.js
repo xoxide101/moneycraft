@@ -2,7 +2,8 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=16';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=17';
+import { SVG_NS, strokeEl } from './ink.js?v=2';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -688,7 +689,7 @@ export function renderNote(note, ctx) {
   const isLoose = Boolean(note.loose);
   const capture = note.capture || null;
   const el = document.createElement('article');
-  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (capture && capture.image && capture.picGrow ? ' pic-grow' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (capture && capture.image && capture.picGrow ? ' pic-grow' : '') + (capture && capture.image && capture.picOnly ? ' pic-only' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '') + (ctx.inkTarget === note.id ? ' ink-target' : '');
   el.dataset.id = note.id;
   el.dataset.class = note.class;
   el.dataset.color = note.color;
@@ -862,6 +863,15 @@ export function renderNote(note, ctx) {
     actions.append(edit);
     meta.append(actions);
     el.append(meta);
+  }
+  if (Array.isArray(note.ink) && note.ink.length) {
+    // Ink that belongs to this card. The points are measured from the card's
+    // top left corner, so the drawing moves with the card.
+    const ink = document.createElementNS(SVG_NS, 'svg');
+    ink.setAttribute('class', 'card-ink');
+    ink.setAttribute('aria-hidden', 'true');
+    ink.append(...note.ink.map(strokeEl));
+    el.append(ink);
   }
   el.append(flowPinButton(), ...resizeHandles());
   return el;

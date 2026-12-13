@@ -621,9 +621,10 @@ export function cleanCapture(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const type = CAPTURE_TYPES.includes(raw.type) ? raw.type : 'Note';
   const rawImage = typeof raw.image === 'string' ? raw.image : '';
+  const webImage = /^https?:\/\/[^\s"'<>]{1,2000}$/i.test(rawImage) ? rawImage : '';
   const image = rawImage.startsWith('data:image/') && rawImage.length <= 1800000
     ? rawImage
-    : /^img\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i.test(rawImage) ? rawImage : '';
+    : /^img\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i.test(rawImage) ? rawImage : webImage;
   return {
     type,
     form: FORM_NAMES.includes(raw.form) ? raw.form : CAPTURE_FORM[type],
@@ -637,6 +638,7 @@ export function cleanCapture(raw) {
     picY: clampPlace(raw.picY, 50, 0, 100),
     picZoom: clampPlace(raw.picZoom, 1, 1, 4),
     picGrow: Boolean(raw.picGrow),
+    picOnly: Boolean(raw.picOnly),
   };
 }
 
@@ -777,6 +779,7 @@ export function cleanNotes(list) {
       h: Math.min(700, Math.max(70, number(n.h, 150))),
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
+      ink: cleanInk(n.ink),
       attachments: cleanAttachments(n.attachments),
       frame: n.frame === 'puzzle' || n.frame === 'border' ? n.frame : n.puzzle === true ? 'puzzle' : null,
       frameGroup: n.frameGroup ? String(n.frameGroup) : null,

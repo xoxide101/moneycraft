@@ -4,9 +4,9 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=16';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=17';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode } from './cards.js?v=19';
+import { renderNote, chartSeries, shortCode, picturePlace } from './cards.js?v=20';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -335,6 +335,8 @@ let newColor = 'yellow';
 let view = { x: 70, y: 70, z: 1 };
 let penOn = false;
 let penColor = '#1f2228';
+// The card the pen draws on. Empty means the pen draws on the board.
+let cardInkId = null;
 let inkDraw = null;
 let flowOn = false;
 let todoOpen = false;
@@ -4024,7 +4026,9 @@ function changePickedInk(patch) {
 }
 
 function setPen(on) {
+  const wasCard = Boolean(cardInkId);
   penOn = !!on;
+  if (!penOn) cardInkId = null;
   if (penOn) setEraser(false, true);
   inkToggle.classList.toggle('on', penOn);
   inkToggle.setAttribute('aria-pressed', penOn ? 'true' : 'false');
@@ -4034,6 +4038,8 @@ function setPen(on) {
     selected.clear();
     renderAll();
     toast('Pen on. Draw on the board. Press Esc to stop.');
+  } else if (wasCard) {
+    renderBoard();
   }
 }
 
@@ -5075,7 +5081,8 @@ let rubStart = false;
 
 function setEraser(on, quiet = false) {
   eraserOn = !!on;
-  if (eraserOn && penOn) setPen(false);
+  // On a card the pen stays on, so the rub out reaches the card's own lines.
+  if (eraserOn && penOn && !cardInkId) setPen(false);
   const button = $('ink-erase');
   if (button) {
     button.classList.toggle('on', eraserOn);
@@ -5086,6 +5093,10 @@ function setEraser(on, quiet = false) {
 }
 
 function rubInkAt(event) {
+  if (cardInkId) {
+    rubCardInkAt(event);
+    return;
+  }
   const board = activeBoard();
   if (!board || !Array.isArray(board.ink) || !board.ink.length) return;
   const index = inkAt(event.clientX, event.clientY);
@@ -5105,7 +5116,38 @@ function endRub() {
   persist();
   renderInk();
   renderChrome();
+  if (cardInkId) renderBoard();
   toast('Line removed. Undo brings it back.');
+}
+
+// Rub out a line that belongs to a card. The point is measured from the card.
+function rubCardInkAt(event) {
+  const card = findActiveNote(cardInkId);
+  if (!card || !Array.isArray(card.ink) || !card.ink.length) return;
+  const [bx, by] = boardPoint(event);
+  const x = bx - card.x;
+  const y = by - card.y;
+  const limit = 9 / Math.max(0.3, view.z);
+  let best = null;
+  card.ink.forEach((stroke, index) => {
+    const points = stroke.points || [];
+    if (points.length === 1) {
+      const d = segmentDistance([x, y], points[0], points[0]);
+      if (d <= limit && (!best || d < best.d)) best = { index, d };
+      return;
+    }
+    for (let i = 1; i < points.length; i += 1) {
+      const d = segmentDistance([x, y], points[i - 1], points[i]);
+      if (d <= limit && (!best || d < best.d)) best = { index, d };
+    }
+  });
+  if (!best) return;
+  if (!rubStart) {
+    rubStart = true;
+    mark();
+  }
+  card.ink.splice(best.index, 1);
+  renderBoard();
 }
 
 function inkStart(event) {
@@ -5117,6 +5159,19 @@ function inkStart(event) {
   if (!penOn) return;
   const board = activeBoard();
   if (!board) return;
+  const card = cardInkId ? findActiveNote(cardInkId) : null;
+  if (cardInkId && !card) {
+    cardInkId = null;
+    renderBoard();
+    return;
+  }
+  if (card) {
+    const [x, y] = boardPoint(event);
+    if (x < card.x || x > card.x + card.w || y < card.y || y > card.y + card.h) {
+      toast('Draw inside the card.');
+      return;
+    }
+  }
   event.preventDefault();
   event.stopPropagation();
   try { inkLayer.setPointerCapture(event.pointerId); } catch { /* a made-up event has no pointer */ }
@@ -5124,7 +5179,7 @@ function inkStart(event) {
   const stroke = { color: penColor, width: 3, points: [point] };
   const path = strokeEl(stroke);
   inkLayer.append(path);
-  inkDraw = { pointerId: event.pointerId, board, stroke, path };
+  inkDraw = { pointerId: event.pointerId, board, stroke, path, card };
 }
 
 function inkMove(event) {
@@ -5143,11 +5198,37 @@ function inkMove(event) {
 
 function inkEnd(event) {
   if (!inkDraw || event.pointerId !== inkDraw.pointerId) return;
-  const { board, stroke, path } = inkDraw;
+  const { board, stroke, path, card } = inkDraw;
   inkDraw = null;
   try { inkLayer.releasePointerCapture(event.pointerId); } catch { /* no capture */ }
   if (stroke.points.length < 2) {
     path.remove();
+    return;
+  }
+  if (card) {
+    // The drawing belongs to the card. Keep its points inside the card, so the
+    // line stays on it after a move or a resize.
+    const points = stroke.points.map((p) => [
+      Math.round(Math.max(0, Math.min(card.w, p[0] - card.x)) * 10) / 10,
+      Math.round(Math.max(0, Math.min(card.h, p[1] - card.y)) * 10) / 10,
+    ]);
+    const total = (Array.isArray(card.ink) ? card.ink : []).reduce((sum, item) => sum + (item.points || []).length, 0);
+    if (total + points.length > 8000) {
+      path.remove();
+      renderInk();
+      toast('This card has enough ink. Clear it to draw more.');
+      return;
+    }
+    mark();
+    if (!Array.isArray(card.ink)) card.ink = [];
+    card.ink.push({ color: stroke.color, width: stroke.width, points });
+    if (!persist()) {
+      card.ink.pop();
+      renderInk();
+      return;
+    }
+    renderBoard();
+    renderInk();
     return;
   }
   mark();
@@ -6888,17 +6969,6 @@ function renderCaptureChips() {
   }).join('');
 }
 
-// Where the picture sits in its card, and how large it shows. 50/50 is the
-// middle, and a size of 1 fills the card.
-function picturePlace(capture) {
-  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
-  return {
-    x: Math.max(0, Math.min(100, num(capture && capture.picX, 50))),
-    y: Math.max(0, Math.min(100, num(capture && capture.picY, 50))),
-    z: Math.max(1, Math.min(4, num(capture && capture.picZoom, 1))),
-  };
-}
-
 function paintPicture(el, place) {
   el.style.setProperty('--pic-x', place.x + '%');
   el.style.setProperty('--pic-y', place.y + '%');
@@ -6933,6 +7003,37 @@ function dragPictureIn(frame) {
   });
 }
 
+// A corner grip on the crop window zooms the picture. A drag away from the
+// middle makes it larger, and a drag toward the middle makes it smaller.
+function zoomPictureGrip(frame, grip) {
+  grip.addEventListener('pointerdown', (event) => {
+    if (!captureDraft || !captureDraft.image || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = frame.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const startDist = Math.max(10, Math.hypot(event.clientX - cx, event.clientY - cy));
+    const from = picturePlace(captureDraft).z;
+    const move = (e) => {
+      if (!captureDraft) return;
+      const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
+      captureDraft.picZoom = Math.max(1, Math.min(4, Math.round(from * (dist / startDist) * 100) / 100));
+      paintPicture(frame, picturePlace(captureDraft));
+      const zoom = $('capture-picture-zoom');
+      if (zoom) zoom.value = String(Math.round(captureDraft.picZoom * 100));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+}
+
 function renderCapturePreview() {
   capturePreviewEl.replaceChildren();
   if (!captureDraft) return;
@@ -6945,7 +7046,12 @@ function renderCapturePreview() {
     img.alt = captureDraft.fileName || 'Captured image';
     paintPicture(frame, picturePlace(captureDraft));
     frame.append(img);
+    const grip = document.createElement('span');
+    grip.className = 'capture-grip';
+    grip.title = 'Drag this corner to zoom the picture';
+    frame.append(grip);
     dragPictureIn(frame);
+    zoomPictureGrip(frame, grip);
     capturePreviewEl.append(frame);
   }
   if (captureDraft.fileName) {
@@ -8711,6 +8817,10 @@ function linkMenuItems(target) {
       note && note.capture && note.capture.image ? { key: 'picture-grow', label: 'Grow the card for the picture' } : null,
       note && note.capture && note.capture.image && note.capture.picGrow ? { key: 'picture-grow-off', label: 'Keep the picture small again' } : null,
       note && note.capture && note.capture.image ? { key: 'picture-off', label: 'Take the picture off' } : null,
+      note && note.class !== 'index' ? { key: 'picture-web', label: 'Picture from a web address…' } : null,
+      note && note.capture && note.capture.image ? { key: 'picture-only', label: note.capture.picOnly ? 'Show the whole card again' : 'Show the picture alone' } : null,
+      note && note.class !== 'index' ? { key: 'card-ink', label: cardInkId === note.id ? 'Stop drawing on this card' : 'Draw on this card' } : null,
+      note && note.class !== 'index' && note.ink && note.ink.length ? { key: 'card-ink-clear', label: 'Clear the ink on this card' } : null,
       note && note.chart ? { key: 'chart-data', label: 'Change the chart data…' } : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
@@ -9083,6 +9193,34 @@ function runLinkMenu(key, target) {
       persist();
       renderBoard();
       toast('The picture sits at the top of the card again.');
+    }
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture-web') {
+    webPictureCard(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture-only') {
+    togglePictureOnly(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'card-ink') {
+    const note = findActiveNote(target.noteId);
+    if (note) {
+      if (cardInkId === note.id) stopCardInk();
+      else startCardInk(note);
+    }
+    return;
+  }
+  if (target.kind === 'note' && key === 'card-ink-clear') {
+    const note = findActiveNote(target.noteId);
+    if (note && Array.isArray(note.ink) && note.ink.length) {
+      mark();
+      note.ink = [];
+      persist();
+      renderBoard();
+      selectNote(note.id);
+      toast('The ink is off this card. Undo brings it back.');
     }
     return;
   }
@@ -10459,6 +10597,26 @@ $('capture-picture-input').addEventListener('change', async (event) => {
   if (!captureTitleEl.value.trim()) captureTitleEl.value = truncateTitle(file.name.replace(/\.[a-z0-9]+$/i, ''));
   renderCapturePreview();
 });
+$('capture-picture-web').addEventListener('click', async () => {
+  if (!captureDraft) return;
+  const value = await askName('Picture from a web address', '', 'Paste the address of the picture. It must start with https://');
+  if (value == null) return;
+  const url = webPictureUrl(value);
+  if (!url) {
+    toast('That is not a web address for a picture.');
+    return;
+  }
+  captureDraft.image = url;
+  captureDraft.fileName = pictureNameFromUrl(url);
+  captureDraft.mime = '';
+  captureDraft.size = 0;
+  captureDraft.picX = 50;
+  captureDraft.picY = 50;
+  captureDraft.picZoom = 1;
+  if (!captureTitleEl.value.trim()) captureTitleEl.value = truncateTitle(pictureNameFromUrl(url));
+  renderCapturePreview();
+});
+
 capturePictureOff.addEventListener('click', () => {
   if (!captureDraft) return;
   captureDraft.image = '';
@@ -10505,6 +10663,7 @@ function takePictureOff(note) {
   note.capture.picY = 50;
   note.capture.picZoom = 1;
   note.capture.picGrow = false;
+  note.capture.picOnly = false;
   persist();
   renderBoard();
   toast('The picture is off the card.');
@@ -10533,6 +10692,97 @@ function growCardForPicture(note) {
   };
   img.onerror = () => toast('The shape of this picture could not be read.');
   img.src = note.capture.image;
+}
+
+// The address of a picture on the web. A bare host gets https:// in front.
+function webPictureUrl(value) {
+  let url = String(value || '').trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  if (url.length > 2000) return '';
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
+function pictureNameFromUrl(url) {
+  try {
+    const name = decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '');
+    return truncateTitle(name) || 'Web picture';
+  } catch {
+    return 'Web picture';
+  }
+}
+
+// A card can take a picture from a web address. The browser loads it when the
+// card shows, so the board needs a network for this picture.
+async function webPictureCard(note) {
+  if (!note) return;
+  const value = await askName('Picture from a web address', '', 'Paste the address of the picture. It must start with https://');
+  if (value == null) return;
+  const url = webPictureUrl(value);
+  if (!url) {
+    toast('That is not a web address for a picture.');
+    return;
+  }
+  mark();
+  if (!note.capture) {
+    note.capture = {
+      type: 'Image',
+      form: CAPTURE_FORM.Image || 'Sketch',
+      linkId: null,
+      linkLabel: '',
+      linkKind: '',
+      fileName: '',
+      mime: '',
+      image: '',
+    };
+  }
+  note.capture.image = url;
+  note.capture.fileName = pictureNameFromUrl(url);
+  note.capture.mime = '';
+  note.capture.picX = 50;
+  note.capture.picY = 50;
+  note.capture.picZoom = 1;
+  note.capture.picGrow = false;
+  note.capture.picOnly = false;
+  if (!persist()) return;
+  renderBoard();
+  selectNote(note.id);
+  toast('The picture came from the web. It needs a network to show.');
+}
+
+// A picture card can hide its words and show only the picture.
+function togglePictureOnly(note) {
+  if (!note || !note.capture || !note.capture.image) return;
+  mark();
+  note.capture.picOnly = !note.capture.picOnly;
+  if (!persist()) return;
+  renderBoard();
+  selectNote(note.id);
+  toast(note.capture.picOnly ? 'The card shows only the picture.' : 'The whole card shows again.');
+}
+
+// The pen can draw on one card. The lines belong to the card, so they move with
+// it and they stay when the pen goes off.
+function startCardInk(note) {
+  if (!note || note.class === 'index') return;
+  cardInkId = note.id;
+  if (!penOn) setPen(true);
+  else renderBoard();
+  toast('Draw on card ' + numberLabel(note.id) + '. Press Esc to stop.');
+}
+
+function stopCardInk() {
+  if (!cardInkId) return;
+  cardInkId = null;
+  setPen(false);
+  renderBoard();
+  toast('The pen is off the card.');
 }
 
 $('card-picture-input').addEventListener('change', async (event) => {
@@ -12504,6 +12754,7 @@ function noteEl(note) {
     cardNumber,
     sanitizeRich,
     excerptSource,
+    inkTarget: cardInkId,
     displayTitle,
     inlineNode,
     formatDate,
