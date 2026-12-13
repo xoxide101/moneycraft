@@ -157,6 +157,12 @@ the browser's own bars), so they show on every system. A drag moves the board, a
 on the track pages it, and the thumbs follow the zoom and the pan. They hide in the
 section views.
 
+**Build 41 (editor master `bd261df`).** The editor's File menu is no longer blank:
+Syncraft mounts the `file` group too and gives the editor `onSave`, so File › Save and
+Ctrl+S save the note and leave the window open. The Edit menu now has Find and Find and
+replace. The draft is kept once for this app (no `draftKey`), so one long note cannot
+fill this browser's storage with 35 copies.
+
 ---
 
 ## 5. Try a real clip-art server

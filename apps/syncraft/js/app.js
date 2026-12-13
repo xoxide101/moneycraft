@@ -6121,10 +6121,16 @@ function openEditor(id) {
   setAttachOpen(false);
   editorApi = window.CraftEditor.mount(editorMount, {
     html: note.html ? sanitizeRich(note.html) : textToHtml(note.text),
-    groups: ['style', 'font', 'paragraph', 'insert', 'table', 'history'],
+    groups: ['file', 'style', 'font', 'paragraph', 'insert', 'table', 'history'],
     height: '',
     pictureMax: 400000,
     app: 'Syncraft',
+    // File > Save (and Ctrl+S) saves the note and keeps the window open.
+    saveText: 'Save the note',
+    savedText: 'Note saved.',
+    onSave: async () => {
+      if (!saveEditor(false)) throw new Error('the note was not saved');
+    },
     scripts: { symbols: [], barcode: [] },
     // No barcode engine ships with this app, so no Barcode button.
     barcode: false,
@@ -6269,7 +6275,7 @@ function discardNewEditorNote() {
   editorWasNew = false;
 }
 
-function saveEditor() {
+function saveEditor(closeAfter = true) {
   const note = findActiveNote(editorNoteId);
   if (!note || !editorApi) {
     closeEditor();
@@ -6352,7 +6358,7 @@ function saveEditor() {
     renderAll();
   }
   selectNote(note.id);
-  closeEditor();
+  if (closeAfter) closeEditor();
   toast('Note saved.');
   return true;
 }

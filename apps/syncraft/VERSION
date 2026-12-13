@@ -2,6 +2,12 @@ Syncraft v1
 
 Built 2026-12-13.
 
+The editor's File menu works now (build 41). It holds New, Open (this computer), Save,
+Save as (a download), Export, Print or PDF, Mail it, Share, Properties and Recover the
+last draft. Save and Ctrl+S save the note and keep the note window open. The Edit menu
+adds Find (Ctrl+F) and Find and replace (Ctrl+H). The bar has the File tools too, and
+the draft is kept in this browser as you type.
+
 The board has scroll bars at all times (build 40): one down the right edge and one along
 the bottom edge. Drag a thumb to move the board, or click the track to move one screen.
 The thumbs follow the zoom and the drag-to-move, and they sit outside the tool bar. The
