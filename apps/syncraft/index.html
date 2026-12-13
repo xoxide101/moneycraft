@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=162" />
+    <link rel="stylesheet" href="./app.css?v=163" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -356,7 +356,7 @@
         <div class="editor-head">
           <div>
             <span class="editor-kicker">One window for this card</span>
-            <h2>Edit the card</h2>
+            <h2 id="editor-heading">Edit the card</h2>
           </div>
           <span id="editor-capture-note" class="editor-capture-note" hidden>Captured item</span>
         </div>
@@ -365,6 +365,7 @@
           <button class="editor-tab" type="button" role="tab" id="editor-tab-picture" data-editor-tab="picture" aria-selected="false" aria-controls="editor-pane-picture">Picture</button>
           <button class="editor-tab" type="button" role="tab" id="editor-tab-files" data-editor-tab="files" aria-selected="false" aria-controls="editor-pane-files">Files</button>
           <button class="editor-tab" type="button" role="tab" id="editor-tab-chart" data-editor-tab="chart" aria-selected="false" aria-controls="editor-pane-chart">Chart</button>
+          <button class="editor-tab" type="button" role="tab" id="editor-tab-ink" data-editor-tab="ink" aria-selected="false" aria-controls="editor-pane-ink">Ink</button>
         </div>
 
         <section class="editor-pane" id="editor-pane-text" data-editor-pane="text" role="tabpanel" aria-labelledby="editor-tab-text">
@@ -454,6 +455,7 @@
             </div>
             <div id="editor-attach-list" class="editor-attach-list"></div>
           </section>
+          <p class="muted editor-drop-hint">Drop a file here, or use Add a file. A file stays under 400 KB.</p>
         </section>
 
         <section class="editor-pane" id="editor-pane-chart" data-editor-pane="chart" role="tabpanel" aria-labelledby="editor-tab-chart" hidden>
@@ -462,6 +464,18 @@
             <p class="muted">One line for each value: a name, a space, then a number.</p>
           </div>
           <div id="editor-chart-body"></div>
+        </section>
+
+        <section class="editor-pane" id="editor-pane-ink" data-editor-pane="ink" role="tabpanel" aria-labelledby="editor-tab-ink" hidden>
+          <div class="editor-pane-head">
+            <h3>Ink on the card</h3>
+            <p class="muted">The lines you drew on this card move and save with it.</p>
+          </div>
+          <p class="editor-ink-count" id="editor-ink-count">No lines on this card.</p>
+          <div class="editor-row-btns">
+            <button type="button" class="btn small" id="editor-ink-clear">Clear the ink</button>
+          </div>
+          <p class="muted editor-hint">To draw, right-click the card and choose Draw on this card. Clear takes effect when you save.</p>
         </section>
 
         <menu>
@@ -727,6 +741,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=171"></script>
+    <script type="module" src="./js/app.js?v=172"></script>
   </body>
 </html>

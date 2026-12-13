@@ -622,7 +622,8 @@ export function chartSvg(note, width, height) {
 
 export function chartEl(note, ctx) {
   const el = document.createElement('article');
-  el.className = 'note chart' + (note.capture && note.capture.image ? ' has-media' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
+  const shot = Boolean(note.capture && note.capture.image);
+  el.className = 'note chart' + (shot ? ' has-media' : '') + (shot && note.capture.picGrow ? ' pic-grow' : '') + (shot && note.capture.picOnly ? ' pic-only' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
   el.dataset.id = note.id;
   el.dataset.class = note.class;
   el.style.left = note.x + 'px';
@@ -630,6 +631,14 @@ export function chartEl(note, ctx) {
   el.style.width = note.w + 'px';
   el.style.height = note.h + 'px';
   el.style.setProperty('--tilt', '0deg');
+
+  // A chart card can hold a title too, so the Text tab has something to show.
+  let title = null;
+  if (String(note.title || '').trim()) {
+    title = document.createElement('div');
+    title.className = 'chart-title';
+    title.textContent = note.title;
+  }
 
   const body = document.createElement('div');
   body.className = 'chart-body';
@@ -678,7 +687,7 @@ export function chartEl(note, ctx) {
     bar.append(files);
   }
 
-  el.append(...(media ? [media] : []), body, bar, ...resizeHandles());
+  el.append(...(title ? [title] : []), ...(media ? [media] : []), body, bar, ...resizeHandles());
   return el;
 }
 

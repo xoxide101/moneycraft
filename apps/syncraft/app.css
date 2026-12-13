@@ -3700,6 +3700,17 @@ body.sectioning .stage .object-bar { display: none; }
 
 .editor-tab:hover { color: var(--ink); background: #2b2f36; }
 .editor-tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+/* A small gold dot says the card holds this kind of thing. */
+.editor-tab.has-item::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
 
 .editor-pane {
   flex: 1 1 auto;
@@ -3715,6 +3726,10 @@ body.sectioning .stage .object-bar { display: none; }
 .editor-pane-head p { margin: 0; font-size: 11px; }
 .editor-pane .capture-preview { max-height: 190px; }
 .editor-pane .editor-attach { margin-top: 0; }
+.editor-pane.drag-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
+.editor-drop-hint { margin: 0; font-size: 11px; }
+.editor-picture-meta { margin: 0; font: 11px var(--ui); color: var(--dim); }
+.editor-ink-count { margin: 0; font-size: 12px; }
 .editor-picture-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .editor-pane-block {
@@ -4432,6 +4447,11 @@ body.flow .list-anchor {
 
 /* A picture on a chart card sits in a band above the drawing. */
 .note.chart.has-media .capture-media { flex: 0 0 auto; height: 38%; margin: 0; }
+.chart-title { flex: 0 0 auto; padding: 0 2px; overflow: hidden; font: 600 11px var(--ui); text-overflow: ellipsis; white-space: nowrap; }
+.note.chart.pic-only .chart-title,
+.note.chart.pic-only .chart-body,
+.note.chart.pic-only .chart-bar { display: none; }
+.note.chart.pic-only .capture-media { flex: 1 1 auto; height: auto; }
 
 .chart-body {
   flex: 1 1 auto;

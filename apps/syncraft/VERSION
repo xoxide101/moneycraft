@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-13.
 
+The card window has five tabs now (build 58). `Ink` shows the lines on the card and
+can clear them; Clear waits for Save, and Cancel keeps the lines. The window head shows
+the title of the card. The tabs take Left, Right, Home and End from the keyboard. The
+Picture tab shows the name and the pixel size of the picture. The Files tab takes a drop
+of a file. A small gold dot on a tab says the card holds that kind of thing. The right-
+click menu on a card keeps only what the window does not do: strings, frames, lists,
+documents and the pen. Text, picture, files, chart and ink are in the window.
+
 A double-click on a card opens one window with four tabs (build 57): Text, Picture, Files
 and Chart. The Text tab holds the words, the stage, the tags, the to-do list, the colour
 and the rich text. The Picture tab puts a picture on the card, from this computer or from

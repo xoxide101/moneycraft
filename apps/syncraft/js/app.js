@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=17';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode, picturePlace, chartSvg } from './cards.js?v=22';
+import { renderNote, chartSeries, shortCode, picturePlace, chartSvg } from './cards.js?v=23';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -6739,6 +6739,13 @@ function openEditor(id, opts = {}) {
     ? { type: note.chart.type || 'bar', data: chartSeries(note).map((item) => ({ label: item.label, value: item.value })) }
     : null;
   renderEditorChart();
+  editorInkCleared = false;
+  renderEditorInk();
+  const heading = $('editor-heading');
+  if (heading) {
+    const name = String(note.title || '').trim();
+    heading.textContent = name ? 'Edit \u201c' + (name.length > 48 ? name.slice(0, 48) + '\u2026' : name) + '\u201d' : 'Edit the card';
+  }
   showEditorTab(opts.tab || 'text');
   editorApi = window.CraftEditor.mount(editorMount, {
     html: note.html ? sanitizeRich(note.html) : textToHtml(note.text),
@@ -6774,10 +6781,11 @@ function openEditor(id, opts = {}) {
 let editorPicture = null;
 let editorPictureDirty = false;
 let editorChart = null;
+let editorInkCleared = false;
 
 // One window, one tab for each kind of thing a card can hold.
 function showEditorTab(name) {
-  const wanted = ['text', 'picture', 'files', 'chart'].includes(name) ? name : 'text';
+  const wanted = ['text', 'picture', 'files', 'chart', 'ink'].includes(name) ? name : 'text';
   for (const btn of editorDialog.querySelectorAll('[data-editor-tab]')) {
     const on = btn.dataset.editorTab === wanted;
     btn.classList.toggle('on', on);
@@ -6811,6 +6819,15 @@ function renderEditorPicture() {
     dragPictureIn(frame, () => editorPicture, () => { editorPictureDirty = true; });
     zoomPictureGrip(frame, grip, () => editorPicture, $('editor-picture-zoom'), () => { editorPictureDirty = true; });
     preview.append(frame);
+    const meta = document.createElement('p');
+    meta.className = 'editor-picture-meta';
+    const describe = () => {
+      const size = img.naturalWidth ? ' \u00b7 ' + img.naturalWidth + ' \u00d7 ' + img.naturalHeight + ' px' : '';
+      meta.textContent = (editorPicture.fileName || 'Picture from the web') + size;
+    };
+    describe();
+    img.addEventListener('load', describe);
+    preview.append(meta);
   } else {
     preview.textContent = 'This card has no picture.';
   }
@@ -6822,6 +6839,8 @@ function renderEditorPicture() {
   if (place) place.hidden = !has;
   const zoom = $('editor-picture-zoom');
   if (zoom && has) zoom.value = String(Math.round(picturePlace(editorPicture).z * 100));
+  const tab = $('editor-tab-picture');
+  if (tab) tab.classList.toggle('has-item', has);
   const grow = $('editor-picture-grow');
   if (grow) {
     grow.textContent = editorPicture.picGrow ? '✓ Grow the card for the picture' : 'Grow the card for the picture';
@@ -6866,8 +6885,10 @@ function renderEditorChart() {
   if (!editorChart) {
     body.innerHTML = '<p class="muted">This card has no chart.</p>'
       + '<div class="editor-row-btns"><button type="button" class="btn" data-chart-add="1">Add a chart</button></div>';
+    $('editor-tab-chart')?.classList.remove('has-item');
     return;
   }
+  $('editor-tab-chart')?.classList.add('has-item');
   body.innerHTML = '<label class="field"><span>Chart type</span><select data-chart-type-edit="1">'
     + CHART_TYPES.map((item) => `<option value="${item.v}"${item.v === editorChart.type ? ' selected' : ''}>${item.label}</option>`).join('')
     + '</select></label>'
@@ -6877,6 +6898,26 @@ function renderEditorChart() {
     + '<div class="editor-chart-preview" id="editor-chart-preview"></div>'
     + '<div class="editor-row-btns"><button type="button" class="btn small" data-chart-off="1">Take the chart off</button></div>';
   renderChartPreview();
+}
+
+// The ink tab shows the lines on the card. Clear is a draft too, so Cancel
+// brings the lines back.
+function renderEditorInk() {
+  const note = findActiveNote(editorNoteId);
+  const lines = note && Array.isArray(note.ink) ? note.ink.length : 0;
+  const label = $('editor-ink-count');
+  if (label) {
+    if (editorInkCleared && lines) label.textContent = 'The ' + lines + (lines === 1 ? ' line goes' : ' lines go') + ' when you save.';
+    else if (lines) label.textContent = lines + (lines === 1 ? ' line on this card.' : ' lines on this card.');
+    else label.textContent = 'No lines on this card.';
+  }
+  const clear = $('editor-ink-clear');
+  if (clear) {
+    clear.textContent = editorInkCleared ? 'Keep the ink' : 'Clear the ink';
+    clear.disabled = !lines && !editorInkCleared;
+  }
+  const tab = $('editor-tab-ink');
+  if (tab) tab.classList.toggle('has-item', lines > 0 && !editorInkCleared);
 }
 
 // Save writes the picture draft onto the card. The card keeps the rest of its
@@ -7071,7 +7112,8 @@ function saveEditor(closeAfter = true) {
     return false;
   }
   const html = sanitizeRich(rawHtml) || textToHtml(text);
-  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || editorAttachments.length || (editorPicture && editorPicture.image) || editorChart || /<(img|table|hr)\b/i.test(html);
+  const inkLeft = Array.isArray(note.ink) && note.ink.length && !editorInkCleared;
+  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || editorAttachments.length || (editorPicture && editorPicture.image) || editorChart || inkLeft || /<(img|table|hr)\b/i.test(html);
   if (!hasBody && !note.capture) {
     mark();
     const notes = activeNotes();
@@ -7089,7 +7131,7 @@ function saveEditor(closeAfter = true) {
     toast('Empty note removed.');
     return true;
   }
-  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments, h: note.h, capture: note.capture ? JSON.parse(JSON.stringify(note.capture)) : null, chart: note.chart ? JSON.parse(JSON.stringify(note.chart)) : null };
+  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments, h: note.h, ink: Array.isArray(note.ink) ? JSON.parse(JSON.stringify(note.ink)) : null, capture: note.capture ? JSON.parse(JSON.stringify(note.capture)) : null, chart: note.chart ? JSON.parse(JSON.stringify(note.chart)) : null };
   const wasDone = new Map(cleanTodos(note.todos).map((task) => [task.text, task.done]));
   mark();
   note.text = text;
@@ -7113,6 +7155,7 @@ function saveEditor(closeAfter = true) {
   for (const task of note.todos) if (!task.done && wasDone.get(task.text)) task.done = true;
   note.color = isColor(editorColor) ? editorColor : note.color;
   note.attachments = editorAttachments.map((item) => ({ ...item }));
+  if (editorInkCleared) note.ink = [];
   applyEditorPicture(note);
   if (editorChart) {
     note.chart = {
@@ -7133,6 +7176,8 @@ function saveEditor(closeAfter = true) {
     note.color = before.color;
     note.stage = before.stage;
     note.attachments = before.attachments;
+    if (before.ink) note.ink = before.ink;
+    else delete note.ink;
     if (before.capture) note.capture = before.capture;
     else delete note.capture;
     if (before.chart) note.chart = before.chart;
@@ -7166,6 +7211,7 @@ editorDialog.addEventListener('close', () => {
   editorPicture = null;
   editorPictureDirty = false;
   editorChart = null;
+  editorInkCleared = false;
   editorMount.replaceChildren();
 });
 // The attached files list: add, view, open in a new window, remove.
@@ -7332,6 +7378,45 @@ $('editor-pane-chart')?.addEventListener('change', (event) => {
   if (!type || !editorChart) return;
   editorChart.type = CHART_TYPES.some((item) => item.v === type.value) ? type.value : 'bar';
   renderChartPreview();
+});
+
+// The ink tab: Clear is a draft too, so Cancel brings the lines back.
+$('editor-ink-clear')?.addEventListener('click', () => {
+  editorInkCleared = !editorInkCleared;
+  renderEditorInk();
+});
+
+// The tab strip works from the keyboard too: Left, Right, Home and End.
+editorDialog.querySelector('.editor-tabs')?.addEventListener('keydown', (event) => {
+  const order = ['text', 'picture', 'files', 'chart', 'ink'];
+  const at = order.indexOf(event.target.dataset ? event.target.dataset.editorTab : '');
+  if (at < 0) return;
+  let next = null;
+  if (event.key === 'ArrowRight') next = (at + 1) % order.length;
+  else if (event.key === 'ArrowLeft') next = (at + order.length - 1) % order.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = order.length - 1;
+  if (next == null) return;
+  event.preventDefault();
+  showEditorTab(order[next]);
+  editorDialog.querySelector('[data-editor-tab="' + order[next] + '"]')?.focus();
+});
+
+// The files tab takes a drop: the same list as Add a file.
+const filesPane = $('editor-pane-files');
+filesPane?.addEventListener('dragover', (event) => {
+  if (!event.dataTransfer || ![...event.dataTransfer.types].includes('Files')) return;
+  event.preventDefault();
+  filesPane.classList.add('drag-over');
+});
+filesPane?.addEventListener('dragleave', (event) => {
+  if (!filesPane.contains(event.relatedTarget)) filesPane.classList.remove('drag-over');
+});
+filesPane?.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  filesPane.classList.remove('drag-over');
+  const files = event.dataTransfer && event.dataTransfer.files;
+  if (files && files.length) await addAttachmentFiles(files);
 });
 $('editor-cancel').addEventListener('click', closeEditor);
 $('editor-form').addEventListener('submit', (event) => event.preventDefault());
@@ -9229,20 +9314,13 @@ function linkMenuItems(target) {
       { key: 'frame-unsnap', label: 'Unsnap from the piece', off: !(note && note.frame && (note.frameGroup || framePartners(note).length)) },
       selected.size > 1 ? { key: 'frame-picked', label: 'Frame the selection (' + selected.size + ' cards)' } : null,
       selected.size > 1 ? { key: 'frame-picked-off', label: 'Take off the selection frame', off: !framesHoldingPicked().length } : null,
-      note ? { key: 'picture', label: note.capture && note.capture.image ? 'Change the picture…' : 'Add a picture…' } : null,
-      note && note.capture && note.capture.image ? { key: 'picture-place', label: 'Move or crop the picture…' } : null,
-      note && note.capture && note.capture.image ? { key: 'picture-grow', label: 'Grow the card for the picture' } : null,
-      note && note.capture && note.capture.image && note.capture.picGrow ? { key: 'picture-grow-off', label: 'Keep the picture small again' } : null,
-      note && note.capture && note.capture.image ? { key: 'picture-off', label: 'Take the picture off' } : null,
-      note && note.class !== 'index' ? { key: 'picture-web', label: 'Picture from a web address…' } : null,
-      note && note.capture && note.capture.image ? { key: 'picture-only', label: note.capture.picOnly ? 'Show the whole card again' : 'Show the picture alone' } : null,
+      // The double-click window edits the text, the picture, the files, the
+      // chart and the ink. The menu keeps only what the window does not do.
+      note && note.class !== 'index' ? { key: 'window', label: 'Open the card window…' } : null,
       note && note.class !== 'index' ? { key: 'card-ink', label: cardInkId === note.id ? 'Stop drawing on this card' : 'Draw on this card' } : null,
-      note && note.class !== 'index' && note.ink && note.ink.length ? { key: 'card-ink-clear', label: 'Clear the ink on this card' } : null,
-      note && note.chart ? { key: 'chart-data', label: 'Change the chart data…' } : null,
       { key: 'thread', label: 'Show this thread' },
-      { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
-    ].filter(Boolean).filter((item) => item.key !== 'props' || (note && note.class !== 'index'));
+    ].filter(Boolean);
   }
   const link = links.find((item) => item.id === target.linkId);
   if (!link) return [];
@@ -9586,40 +9664,9 @@ function runLinkMenu(key, target) {
     }
     return;
   }
-  if (target.kind === 'note' && key === 'picture') {
-    pickCardPicture(findActiveNote(target.noteId));
-    return;
-  }
-  if (target.kind === 'note' && key === 'picture-off') {
-    takePictureOff(findActiveNote(target.noteId));
-    return;
-  }
-  if (target.kind === 'note' && key === 'picture-place') {
+  if (target.kind === 'note' && key === 'window') {
     const note = findActiveNote(target.noteId);
-    if (note) openEditor(note.id, { tab: 'picture' });
-    return;
-  }
-  if (target.kind === 'note' && key === 'picture-grow') {
-    growCardForPicture(findActiveNote(target.noteId));
-    return;
-  }
-  if (target.kind === 'note' && key === 'picture-grow-off') {
-    const note = findActiveNote(target.noteId);
-    if (note && note.capture) {
-      mark();
-      note.capture.picGrow = false;
-      persist();
-      renderBoard();
-      toast('The picture sits at the top of the card again.');
-    }
-    return;
-  }
-  if (target.kind === 'note' && key === 'picture-web') {
-    webPictureCard(findActiveNote(target.noteId));
-    return;
-  }
-  if (target.kind === 'note' && key === 'picture-only') {
-    togglePictureOnly(findActiveNote(target.noteId));
+    if (note) openEditor(note.id);
     return;
   }
   if (target.kind === 'note' && key === 'card-ink') {
@@ -9640,10 +9687,6 @@ function runLinkMenu(key, target) {
       selectNote(note.id);
       toast('The ink is off this card. Undo brings it back.');
     }
-    return;
-  }
-  if (target.kind === 'note' && key === 'chart-data') {
-    editChartData(findActiveNote(target.noteId));
     return;
   }
   if (target.kind === 'note' && key === 'frame-picked') {
