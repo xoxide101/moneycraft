@@ -202,6 +202,13 @@ each cut corner to the card's corner. `frameShape(box, sides)` takes one kind a 
 knobs by default. `frameSeams` gives a card a dent on the side that faces a joined card
 on its left or above it, so the knob of that card fills the dent and the pieces lock.
 
+**Build 50.** The knob is the shape of a jigsaw piece: a wide round head on a narrow
+neck. It is a circle of radius `0.48t` whose centre sits `0.38t` outside the band, so it
+meets the side line at `±0.29t`: the head is `0.96t` wide and the neck `0.58t`. It stands
+out `0.86t`, and a dent goes in the same depth, so a dent stays in the band and never
+cuts the card. The head is one arc (`A … 0 1 1`), so it stays round at every size.
+Reference pictures: a jigsaw piece and a page of pieces, each with this head and neck.
+
 Every window was checked at 360 px: all thirteen are `100vw` at 620 px and under, none
 overflows, and the page does not widen (`pageWidth` 360).
 

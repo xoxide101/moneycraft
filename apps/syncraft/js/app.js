@@ -5220,9 +5220,10 @@ function frameThickness(w, h) {
 }
 
 // One piece in the middle of a side: a knob out for a tab, a dent in for a socket.
-// Both are the same size, so a knob fills a dent when two cards join. The head is two
-// smooth curves, so it stays round at any size.
-function frameSide(x0, y0, x1, y1, ox, oy, kind, w, hk) {
+// Both are the same size, so a knob fills a dent when two cards join. The head is a
+// circle that meets the side with a narrow neck, like the piece of a jigsaw: the neck
+// is narrower than the head.
+function frameSide(x0, y0, x1, y1, ox, oy, kind, nw, r) {
   const mx = (x0 + x1) / 2;
   const my = (y0 + y1) / 2;
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
@@ -5230,10 +5231,8 @@ function frameSide(x0, y0, x1, y1, ox, oy, kind, w, hk) {
   const uy = (y1 - y0) / len;
   const dir = kind === 'socket' ? -1 : 1;
   const at = (along, out) => `${(mx + ux * along + ox * out * dir).toFixed(1)} ${(my + uy * along + oy * out * dir).toFixed(1)}`;
-  const k = 0.5523;   // the curve of a quarter circle
-  return ` L ${at(-w, 0)}`
-    + ` C ${at(-w, hk * k)} ${at(-w * k, hk)} ${at(0, hk)}`
-    + ` C ${at(w * k, hk)} ${at(w, hk * k)} ${at(w, 0)}`
+  return ` L ${at(-nw, 0)}`
+    + ` A ${r.toFixed(1)} ${r.toFixed(1)} 0 1 1 ${at(nw, 0)}`
     + ` L ${x1} ${y1}`;
 }
 
@@ -5245,10 +5244,11 @@ function frameSide(x0, y0, x1, y1, ox, oy, kind, w, hk) {
 function frameShape(box, sides = {}) {
   const { x, y, w, h } = box;
   const t = frameThickness(w, h);
-  // A knob: half its width, and how far it stands out. A dent is the same size, and it
-  // stays inside the band, so it never cuts the card's edge.
-  const kw = Math.round(t * 0.55);
-  const kh = Math.round(t * 0.7);
+  // The head is a circle just outside the band, so it stands out by 0.86 t and its base
+  // is 0.59 t wide: a narrow neck and a wide head. A dent is the same size and stays
+  // inside the band, so it never cuts the card's edge.
+  const hr = t * 0.48;                                       // the head radius
+  const hn = Math.sqrt(hr * hr - (t * 0.38) * (t * 0.38));    // half the narrow neck
   const c = Math.round(t * 0.7);   // the corners are cut on the slant, like a frame
   const x0 = x - t;
   const y0 = y - t;
@@ -5257,13 +5257,13 @@ function frameShape(box, sides = {}) {
   const kind = (side) => (sides[side] === 'socket' ? 'socket' : 'tab');
   // The outer line: one piece in the middle of every side.
   const outer = `M ${x0 + c} ${y0}`
-    + frameSide(x0 + c, y0, x1 - c, y0, 0, -1, kind('top'), kw, kh)
+    + frameSide(x0 + c, y0, x1 - c, y0, 0, -1, kind('top'), hn, hr)
     + ` L ${x1} ${y0 + c}`
-    + frameSide(x1, y0 + c, x1, y1 - c, 1, 0, kind('right'), kw, kh)
+    + frameSide(x1, y0 + c, x1, y1 - c, 1, 0, kind('right'), hn, hr)
     + ` L ${x1 - c} ${y1}`
-    + frameSide(x1 - c, y1, x0 + c, y1, 0, 1, kind('bottom'), kw, kh)
+    + frameSide(x1 - c, y1, x0 + c, y1, 0, 1, kind('bottom'), hn, hr)
     + ` L ${x0} ${y1 - c}`
-    + frameSide(x0, y1 - c, x0, y0 + c, -1, 0, kind('left'), kw, kh)
+    + frameSide(x0, y1 - c, x0, y0 + c, -1, 0, kind('left'), hn, hr)
     + ' Z';
   // The inner line is the card's own edge, so the band shows its thickness.
   const inner = `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h} L ${x} ${y + h} Z`;
