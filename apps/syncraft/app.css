@@ -3728,7 +3728,24 @@ body.sectioning .stage .object-bar { display: none; }
 .editor-pane .editor-attach { margin-top: 0; }
 .editor-pane.drag-over { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
 .editor-drop-hint { margin: 0; font-size: 11px; }
-.editor-picture-meta { margin: 0; font: 11px var(--ui); color: var(--dim); }
+/* The card preview keeps the card's own size and ratio, then scales to fit. */
+.editor-preview {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid #3a3f48;
+  border-radius: 10px;
+  background: #191b20;
+}
+
+.editor-preview-frame { position: relative; flex: 0 0 auto; overflow: hidden; border-radius: 6px; }
+.editor-preview-frame .note { margin: 0; pointer-events: none; }
+.editor-preview-frame .capture-media { pointer-events: auto; cursor: grab; }
+.editor-preview-frame .capture-media:active { cursor: grabbing; }
+.editor-preview-note { margin: 0; font: 11px var(--ui); color: var(--dim); text-align: center; }
 .editor-ink-count { margin: 0; font-size: 12px; }
 .editor-picture-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -3742,15 +3759,7 @@ body.sectioning .stage .object-bar { display: none; }
 .editor-pane-block p { margin: 0 0 6px; font-size: 11px; }
 .editor-row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 
-.editor-chart-preview {
-  padding: 6px;
-  border: 1px solid #e6e2d8;
-  border-radius: 8px;
-  background: #fffdf7;
-  overflow: auto;
-}
 
-.editor-chart-preview svg { display: block; max-width: 100%; height: auto; }
 
 @media (max-width: 620px) {
   .editor-pane { flex: 0 0 auto; overflow: visible; }

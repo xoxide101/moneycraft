@@ -2,6 +2,13 @@ Syncraft v1
 
 Built 2026-12-13.
 
+The previews in the card window show the card itself (build 59). The Picture tab and the
+Chart tab draw the card with its own width and height, then make it smaller to fit the
+window. So the preview has the same shape as the card on the board, with its tape, its
+badge, its title, its picture or chart, and its ink. A drag on the picture in the preview
+moves the crop, and Save keeps it. A line under the preview says the card size and the
+share it is shown at.
+
 The card window has five tabs now (build 58). `Ink` shows the lines on the card and
 can clear them; Clear waits for Save, and Cancel keeps the lines. The window head shows
 the title of the card. The tabs take Left, Right, Home and End from the keyboard. The

@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=17';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode, picturePlace, chartSvg } from './cards.js?v=23';
+import { renderNote, chartSeries, shortCode, picturePlace } from './cards.js?v=23';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -6716,7 +6716,7 @@ function openEditor(id, opts = {}) {
   editorStageEl.value = note.stage || 'idea';
   editorTodosEl.value = todosToText(note.todos);
   editorColor = isColor(note.color) ? note.color : 'yellow';
-  renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; });
+  renderColorPicker(editorColorsEl, editorColor, (color) => { editorColor = color; refreshEditorPreview(); });
   editorCaptureNote.hidden = !note.capture;
   editorCaptureNote.textContent = note.capture ? `Captured ${note.capture.type}` : '';
   editorAttachments = cleanAttachments(note.attachments);
@@ -6773,6 +6773,7 @@ function openEditor(id, opts = {}) {
   requestAnimationFrame(() => {
     editorApi?.focus();
     editorDialog.scrollTop = 0;
+    refreshEditorPreview();
   });
 }
 
@@ -6796,41 +6797,105 @@ function showEditorTab(name) {
   }
   if (wanted === 'files') setAttachOpen(true);
   editorDialog.scrollTop = 0;
+  refreshEditorPreview();
+}
+
+// The preview shows the card as it will look on the board. The card keeps its
+// own size and ratio; the preview only makes it smaller to fit this window.
+function editorPreviewNote() {
+  const note = findActiveNote(editorNoteId);
+  if (!note) return null;
+  const draft = JSON.parse(JSON.stringify(note));
+  const title = String(editorTitle.value || '').trim();
+  if (title) draft.title = title;
+  if (isColor(editorColor)) draft.color = editorColor;
+  if (editorPictureDirty) {
+    if (editorPicture && editorPicture.image) {
+      if (!draft.capture) {
+        draft.capture = { type: 'Image', form: CAPTURE_FORM.Image || 'Sketch', linkId: null, linkLabel: '', linkKind: '', fileName: '', mime: '', image: '' };
+      }
+      draft.capture.image = editorPicture.image;
+      draft.capture.fileName = editorPicture.fileName || '';
+      draft.capture.picX = picturePlace(editorPicture).x;
+      draft.capture.picY = picturePlace(editorPicture).y;
+      draft.capture.picZoom = picturePlace(editorPicture).z;
+      draft.capture.picGrow = Boolean(editorPicture.picGrow);
+      draft.capture.picOnly = Boolean(editorPicture.picOnly);
+    } else if (draft.capture) {
+      draft.capture.image = '';
+      draft.capture.picGrow = false;
+      draft.capture.picOnly = false;
+    }
+  }
+  if (editorChart) {
+    draft.chart = { type: editorChart.type, data: editorChart.data.map((item) => ({ label: item.label, value: item.value })) };
+  } else {
+    delete draft.chart;
+  }
+  if (editorInkCleared) draft.ink = [];
+  return draft;
+}
+
+function renderCardPreview(stage, draft) {
+  if (!stage || !draft) return;
+  stage.replaceChildren();
+  const room = stage.clientWidth;
+  if (!room) return;
+  const card = renderNote(draft, {
+    notes: [],
+    selected: new Set(),
+    inkTarget: null,
+    colorHex,
+    cardNumber: () => 1,
+    displayTitle,
+    sanitizeRich,
+  });
+  const frame = document.createElement('div');
+  frame.className = 'editor-preview-frame';
+  frame.style.width = draft.w + 'px';
+  frame.style.height = draft.h + 'px';
+  card.style.left = '0px';
+  card.style.top = '0px';
+  frame.append(card);
+  stage.append(frame);
+  // The board sizes a card to its content after a change, and stops it at the
+  // next card. Do the same here, so the preview has the card's real height.
+  const fitted = fitElementSize(card, draft.w, draft.h);
+  const limit = roomBelow(draft, shownNotes());
+  const width = Math.min(NOTE_MAX_W, Math.max(draft.w, fitted.w));
+  const height = Math.min(NOTE_MAX_H, Math.max(0, limit), Math.max(draft.h, fitted.h));
+  card.style.width = width + 'px';
+  card.style.height = height + 'px';
+  const scale = Math.min(1, (room - 26) / Math.max(1, width), 420 / Math.max(1, height));
+  card.style.transform = 'scale(' + scale + ')';
+  card.style.transformOrigin = 'top left';
+  frame.style.width = Math.round(width * scale) + 'px';
+  frame.style.height = Math.round(height * scale) + 'px';
+  const caption = document.createElement('p');
+  caption.className = 'editor-preview-note';
+  caption.textContent = 'The card on the board: ' + Math.round(width) + ' \u00d7 ' + Math.round(height) + ' px, shown at ' + Math.round(scale * 100) + '%.';
+  stage.append(caption);
+  const media = card.querySelector('.capture-media');
+  if (media && editorPicture && editorPicture.image) {
+    media.title = 'Drag the picture to move it inside the card';
+    dragPictureIn(media, () => editorPicture, () => {
+      editorPictureDirty = true;
+      paintPicture(media, picturePlace(editorPicture));
+    });
+  }
+}
+
+function refreshEditorPreview() {
+  if (!editorDialog.open) return;
+  const draft = editorPreviewNote();
+  if (!draft) return;
+  if (!$('editor-pane-picture').hidden) renderCardPreview($('editor-picture-preview'), draft);
+  if (!$('editor-pane-chart').hidden) renderCardPreview($('editor-chart-preview'), draft);
 }
 
 function renderEditorPicture() {
-  const preview = $('editor-picture-preview');
-  if (!preview || !editorPicture) return;
-  preview.replaceChildren();
+  if (!editorPicture) return;
   const has = Boolean(editorPicture.image);
-  if (has) {
-    const frame = document.createElement('div');
-    frame.className = 'capture-frame';
-    frame.title = 'Drag the picture to move it inside the card';
-    const img = document.createElement('img');
-    img.src = editorPicture.image;
-    img.alt = editorPicture.fileName || 'Picture on the card';
-    paintPicture(frame, picturePlace(editorPicture));
-    frame.append(img);
-    const grip = document.createElement('span');
-    grip.className = 'capture-grip';
-    grip.title = 'Drag this corner to zoom the picture';
-    frame.append(grip);
-    dragPictureIn(frame, () => editorPicture, () => { editorPictureDirty = true; });
-    zoomPictureGrip(frame, grip, () => editorPicture, $('editor-picture-zoom'), () => { editorPictureDirty = true; });
-    preview.append(frame);
-    const meta = document.createElement('p');
-    meta.className = 'editor-picture-meta';
-    const describe = () => {
-      const size = img.naturalWidth ? ' \u00b7 ' + img.naturalWidth + ' \u00d7 ' + img.naturalHeight + ' px' : '';
-      meta.textContent = (editorPicture.fileName || 'Picture from the web') + size;
-    };
-    describe();
-    img.addEventListener('load', describe);
-    preview.append(meta);
-  } else {
-    preview.textContent = 'This card has no picture.';
-  }
   const pick = $('editor-picture-pick');
   if (pick) pick.textContent = has ? 'Change the picture…' : 'Choose a picture…';
   const off = $('editor-picture-off');
@@ -6853,6 +6918,7 @@ function renderEditorPicture() {
     only.textContent = editorPicture.picOnly ? 'Show the whole card again' : 'Show the picture alone';
     only.disabled = !has;
   }
+  refreshEditorPreview();
 }
 
 function chartTextFrom(data) {
@@ -6873,19 +6939,15 @@ function parseChartText(text) {
     });
 }
 
-function renderChartPreview() {
-  const box = $('editor-chart-preview');
-  if (!box || !editorChart) return;
-  box.innerHTML = chartSvg({ chart: { type: editorChart.type, data: editorChart.data } }, 520, 220);
-}
-
 function renderEditorChart() {
   const body = $('editor-chart-body');
   if (!body) return;
   if (!editorChart) {
     body.innerHTML = '<p class="muted">This card has no chart.</p>'
+      + '<div class="editor-preview" id="editor-chart-preview"></div>'
       + '<div class="editor-row-btns"><button type="button" class="btn" data-chart-add="1">Add a chart</button></div>';
     $('editor-tab-chart')?.classList.remove('has-item');
+    refreshEditorPreview();
     return;
   }
   $('editor-tab-chart')?.classList.add('has-item');
@@ -6895,9 +6957,9 @@ function renderEditorChart() {
     + '<label class="field"><span>Values</span><textarea rows="6" spellcheck="false" data-chart-values="1">'
     + esc(chartTextFrom(editorChart.data))
     + '</textarea></label>'
-    + '<div class="editor-chart-preview" id="editor-chart-preview"></div>'
+    + '<div class="editor-preview" id="editor-chart-preview"></div>'
     + '<div class="editor-row-btns"><button type="button" class="btn small" data-chart-off="1">Take the chart off</button></div>';
-  renderChartPreview();
+  refreshEditorPreview();
 }
 
 // The ink tab shows the lines on the card. Clear is a draft too, so Cancel
@@ -7251,6 +7313,10 @@ $('attach-window')?.addEventListener('click', openAttachmentWindow);
 
 $('editor-save').addEventListener('click', () => { if (saveEditor()) closeEditor(); });
 
+// The preview follows the title as it is typed, and the window size.
+$('editor-title')?.addEventListener('input', () => refreshEditorPreview());
+window.addEventListener('resize', () => { if (editorDialog.open) refreshEditorPreview(); });
+
 // The tab strip: Text, Picture, Files, Chart. Each tab shows what you can edit.
 editorDialog.addEventListener('click', (event) => {
   const tab = event.target.closest('[data-editor-tab]');
@@ -7371,13 +7437,13 @@ $('editor-pane-chart')?.addEventListener('input', (event) => {
   const values = event.target.closest('[data-chart-values]');
   if (!values || !editorChart) return;
   editorChart.data = parseChartText(values.value);
-  renderChartPreview();
+  refreshEditorPreview();
 });
 $('editor-pane-chart')?.addEventListener('change', (event) => {
   const type = event.target.closest('[data-chart-type-edit]');
   if (!type || !editorChart) return;
   editorChart.type = CHART_TYPES.some((item) => item.v === type.value) ? type.value : 'bar';
-  renderChartPreview();
+  refreshEditorPreview();
 });
 
 // The ink tab: Clear is a draft too, so Cancel brings the lines back.
