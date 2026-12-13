@@ -5147,6 +5147,33 @@ function wireBoardScroll(axis) {
     if (at >= m.pos && at <= m.pos + m.thumb) return;
     setBoardScroll(axis, m.offset + (at < m.pos ? -1 : 1) * m.vis * 0.85);
   });
+  // A wheel over a bar moves the board, and does not zoom it.
+  bar.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const m = boardScrollMetrics(axis);
+    if (!m) return;
+    const delta = axis === 'y' ? event.deltaY || event.deltaX : event.deltaX || event.deltaY;
+    if (!delta) return;
+    setBoardScroll(axis, m.offset + (delta * (event.deltaMode === 1 ? 16 : 1)) / view.z);
+  }, { passive: false });
+  // The keys move the board too, for a keyboard or a mouse that will not work.
+  bar.addEventListener('keydown', (event) => {
+    const m = boardScrollMetrics(axis);
+    if (!m) return;
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      setBoardScroll(axis, event.key === 'Home' ? 0 : m.maxTravel);
+      return;
+    }
+    const step = 60 / view.z;
+    const page = m.vis * 0.85;
+    const map = { ArrowUp: -step, ArrowDown: step, ArrowLeft: -step, ArrowRight: step, PageUp: -page, PageDown: page };
+    const move = map[event.key];
+    if (move == null) return;
+    event.preventDefault();
+    setBoardScroll(axis, m.offset + move);
+  });
 }
 
 for (const axis of ['y', 'x']) wireBoardScroll(axis);

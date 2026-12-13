@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=144" />
+    <link rel="stylesheet" href="./app.css?v=145" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -122,8 +122,8 @@
         <section id="section-view" class="section-view" role="region" aria-label="Section" hidden></section>
 
         <!-- The board's scroll bars: always shown, at the right and the bottom edge. -->
-        <div id="board-scroll-y" class="board-scroll y" role="scrollbar" aria-label="Scroll the board up and down" aria-orientation="vertical" aria-controls="canvas" aria-valuemin="0" aria-valuenow="0"><i class="board-thumb"></i></div>
-        <div id="board-scroll-x" class="board-scroll x" role="scrollbar" aria-label="Scroll the board left and right" aria-orientation="horizontal" aria-controls="canvas" aria-valuemin="0" aria-valuenow="0"><i class="board-thumb"></i></div>
+        <div id="board-scroll-y" class="board-scroll y" role="scrollbar" tabindex="0" aria-label="Scroll the board up and down (arrow keys, Page Up and Page Down, Home and End)" aria-orientation="vertical" aria-controls="canvas" aria-valuemin="0" aria-valuenow="0"><i class="board-thumb"></i></div>
+        <div id="board-scroll-x" class="board-scroll x" role="scrollbar" tabindex="0" aria-label="Scroll the board left and right (arrow keys, Page Up and Page Down, Home and End)" aria-orientation="horizontal" aria-controls="canvas" aria-valuemin="0" aria-valuenow="0"><i class="board-thumb"></i></div>
 
         <div id="empty" class="empty" hidden>
           <div class="card">
@@ -642,6 +642,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=149"></script>
+    <script type="module" src="./js/app.js?v=150"></script>
   </body>
 </html>

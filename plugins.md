@@ -163,6 +163,10 @@ Ctrl+S save the note and leave the window open. The Edit menu now has Find and F
 replace. The draft is kept once for this app (no `draftKey`), so one long note cannot
 fill this browser's storage with 35 copies.
 
+**Build 42.** The board bars work when the mouse does not. A wheel over a bar moves the
+board that way (no zoom); Tab reaches each bar, and the arrow keys, Page Up, Page Down,
+Home and End move the board. Each bar has `tabindex="0"` and a gold focus edge.
+
 ---
 
 ## 5. Try a real clip-art server

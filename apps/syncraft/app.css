@@ -1827,6 +1827,9 @@ body.sectioning .stage .zoom { display: none; }
 .board-scroll.y .board-thumb { left: 2px; right: 2px; height: 30px; }
 .board-scroll.x .board-thumb { top: 2px; bottom: 2px; width: 30px; }
 .board-scroll:hover { background: rgba(26, 28, 33, 0.14); }
+/* A keyboard can reach the bars, so the board still moves when a mouse does not. */
+.board-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: rgba(26, 28, 33, 0.16); }
+.board-scroll:focus-visible .board-thumb { background: rgba(26, 28, 33, 0.7); }
 .board-scroll:hover .board-thumb,
 .board-scroll.dragging .board-thumb { background: rgba(26, 28, 33, 0.66); }
 .board-scroll.dragging { cursor: grabbing; }
