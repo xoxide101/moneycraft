@@ -5852,75 +5852,51 @@ function centerNote() {
 
 /* ------------------------------------------------- insert: clip art, copies */
 
-// The clip-art library this app ships with. Each one goes in as a picture.
-const CLIP_ART = [
-  ['Marks', ['★', '☆', '✓', '✗', '!', '?', '⚑', 'ℹ', '→', '←', '↑', '↓', '♥', '◆', '●', '■']],
-  ['Weather', ['☀', '⛅', '☁', '☂', '❄', '⚡', '🌈', '🌙']],
-  ['Nature', ['🌿', '🌳', '🌵', '🌻', '🌊', '⛰', '🍀', '🌲']],
-  ['Things', ['🏠', '📚', '📞', '✉', '📅', '⏰', '📌', '🏷', '🎁', '☕', '📦', '💡', '🔒', '🔑']],
-  ['Travel', ['🚗', '✈', '🚲', '🚢', '🚂', '🗺']],
-  ['People', ['👤', '👥', '🤝', '👍', '👏', '🙋']],
-];
-
-// A clip-art shape as a PNG, so every browser shows it the same way.
-function clipArtPng(char, size = 256) {
-  const cv = document.createElement('canvas');
-  cv.width = size;
-  cv.height = size;
-  const ctx = cv.getContext('2d');
-  ctx.font = Math.round(size * 0.76) + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(char, size / 2, size / 2 + size * 0.04);
-  return new Promise((resolve) => cv.toBlob(resolve, 'image/png'));
-}
+// The clip-art window is the shared picker (js/vendor/clipart-picker.js), so it
+// reads the same server data as every other Craft app.
 
 function closeClipPop() {
   document.querySelectorAll('.clip-pop, .clip-veil').forEach((el) => el.remove());
 }
 
-// The clip-art picker the editor asks for (CraftClipartPicker).
-function openClipArtPicker(onPick) {
-  closeClipPop();
-  const veil = document.createElement('div');
-  veil.className = 'clip-veil';
-  const pop = document.createElement('div');
-  pop.className = 'clip-pop';
-  pop.innerHTML = `<div class="clip-head"><b>Clip art</b><span class="clip-sub">A picture in the text</span><button type="button" class="clip-x" aria-label="Close">×</button></div>
-    <input class="clip-search" type="search" placeholder="Search clip art" aria-label="Search clip art" />
-    <div class="clip-body"></div>`;
-  const body = pop.querySelector('.clip-body');
-  const draw = (query) => {
-    const q = String(query || '').trim().toLowerCase();
-    body.innerHTML = CLIP_ART.map(([group, items]) => {
-      const list = items.filter((ch) => !q || group.toLowerCase().includes(q) || ch === q);
-      if (!list.length) return '';
-      return `<span class="clip-group">${esc(group)}</span><div class="clip-grid">${list
-        .map((ch) => `<button type="button" class="clip-item" data-clip="${esc(ch)}" title="${esc(group)}">${esc(ch)}</button>`)
-        .join('')}</div>`;
-    }).join('');
-  };
-  draw('');
-  pop.querySelector('.clip-search').addEventListener('input', (event) => draw(event.target.value));
-  pop.querySelector('.clip-x').addEventListener('click', closeClipPop);
-  veil.addEventListener('click', closeClipPop);
-  pop.addEventListener('click', async (event) => {
-    const hit = event.target.closest('[data-clip]');
-    if (!hit) return;
-    const char = hit.dataset.clip;
-    const png = await clipArtPng(char);
-    if (!png) {
-      toast('That clip art could not be made.');
-      return;
-    }
-    closeClipPop();
-    onPick({ name: char, png });
+// Point the shared picker at a clip-art server, kept where it looks for it.
+function clipartDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('craft-clipart', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
   });
-  // Inside the note dialog, so the panel shows above it.
-  (editorDialog.open ? editorDialog : document.body).append(veil, pop);
 }
 
-window.CraftClipartPicker = { open: (opts) => openClipArtPicker((opts && opts.onPick) || (() => {})) };
+async function saveClipartServer(url) {
+  const db = await clipartDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('meta', 'readwrite');
+    tx.objectStore('meta').put(url, 'server');
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function openClipartServer() {
+  const typed = await askName('Clip-art server', '', 'The address of your clip-art server');
+  if (!typed) return;
+  const base = String(typed).trim().replace(/\/+$/, '');
+  try {
+    const res = await fetch(base + '/api/info');
+    const info = await res.json();
+    if (!info || !info.server) throw new Error('not a clip-art server');
+    await saveClipartServer(base);
+    toast('Clip-art server set: ' + base.replace(/^https?:\/\//, ''));
+  } catch (error) {
+    toast('That address did not answer as a clip-art server.');
+  }
+}
 
 // The cursor in the note. A button in the dialog takes the click, so the place
 // in the text is kept here and put back before anything goes in.
@@ -6322,9 +6298,21 @@ document.querySelector('.editor-insert')?.addEventListener('click', async (event
   if (what === 'picture') {
     $('editor-picture-input')?.click();
   } else if (what === 'clipart') {
-    openClipArtPicker(async (pic) => {
-      const data = await blobToDataUrl(pic.png);
-      if (data) insertInEditor(`<img src="${data}" alt="${esc(pic.name)}" style="max-width:100%">`);
+    // The shared picker: the clip-art server, this browser and My pictures.
+    const picker = window.CraftClipartPicker;
+    if (!picker || !picker.open) {
+      toast('Clip art is not loaded on this page.');
+      return;
+    }
+    picker.open({
+      app: 'Syncraft',
+      svg: false,
+      onPick: async (pic) => {
+        const blob = pic.png || pic.file;
+        if (!blob) return;
+        const data = await blobToDataUrl(blob);
+        if (data) insertInEditor(`<img src="${data}" alt="${esc(pic.name || 'clip art')}" style="max-width:100%">`);
+      },
     });
   } else if (what === 'document') {
     // The picker puts the text in where the cursor was.
@@ -9571,6 +9559,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'sync') openSyncDialog();
   else if (action === 'rules') openLinkRules();
   else if (action === 'input-plugins') openInputPlugins();
+  else if (action === 'clipart-server') openClipartServer();
   else if (action === 'help') $('help-dialog').showModal();
 });
 

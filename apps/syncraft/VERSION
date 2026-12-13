@@ -31,6 +31,11 @@ The shared editor file (js/vendor/craft-editor.js) now carries a local change: t
 insert buttons read Picture and Clip art, and the Barcode button is gone. A new
 copy of that vendor file must get the same change back.
 
+The clip-art window is the shared picker (js/vendor/clipart-picker.js). It reads
+the clip-art server data the same way every Craft app does: /api/info, /api/items
+and /api/categories. Menu -> Clip-art server... sets the address. The picker also
+shows My pictures and the pictures kept in this browser.
+
 The note dialog now has an **Insert** row above the text box: Picture…, Clip art…,
 Document…, Table and Link…. The toolbar buttons read as words too.
 
