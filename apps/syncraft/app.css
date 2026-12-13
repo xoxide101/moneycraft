@@ -639,7 +639,15 @@ button, input, select { font-family: var(--ui); }
 }
 
 /* Zoom and fit, at home in the top bar like an office app. */
-.top-zoom {
+/* .zoom puts itself at the bottom right; in the top bar it sits in the row. */
+.zoom.top-zoom {
+  position: static;
+  inset: auto;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  width: auto;
+  max-width: none;
   display: flex;
   align-items: center;
   gap: 2px;

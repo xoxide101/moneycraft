@@ -36,6 +36,11 @@ the clip-art server data the same way every Craft app does: /api/info, /api/item
 and /api/categories. Menu -> Clip-art server... sets the address. The picker also
 shows My pictures and the pictures kept in this browser.
 
+The shared clip-art picker now takes an `into` option: the element where its
+window goes. Syncraft gives it the note window. The name box saves on Enter. The
+zoom buttons sit in the top bar row, so they no longer cover Fit, the download
+link and the menu.
+
 The note window is modal, so nothing outside it works while it is open. The
 clip-art window and the shared editor's small windows (table size, symbols,
 background, asks) now move inside it, so their buttons and keys work. Esc closes

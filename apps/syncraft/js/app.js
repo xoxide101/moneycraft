@@ -5899,31 +5899,16 @@ async function openClipartServer() {
 }
 
 // The note window is modal: the rest of the page does nothing while it is open.
-// The clip-art window opens on the page, so move it into the note window.
-// Then its buttons, search box and Esc key work.
+// The picker takes the place for its window (into). Give it the note window.
+// Without this, a click on a picture in the picker does nothing.
 function keepClipartInNoteWindow() {
   const picker = window.CraftClipartPicker;
   if (!picker || !picker.open || picker.inNoteWindow) return;
   const open = picker.open;
   picker.open = function openInsideNoteWindow(options) {
-    const back = open.apply(this, arguments);
-    const overlay = document.querySelector('.craft-clip');
-    if (overlay && editorDialog.open) {
-      editorDialog.append(overlay);
-      overlay.querySelector('[data-q]')?.focus();
-      // Esc closes the clip-art window only, not the note behind it.
-      overlay.addEventListener(
-        'keydown',
-        (event) => {
-          if (event.key !== 'Escape') return;
-          event.preventDefault();
-          event.stopPropagation();
-          overlay.remove();
-        },
-        true
-      );
-    }
-    return back;
+    const opts = options || {};
+    const into = opts.into || (editorDialog.open ? editorDialog : document.body);
+    return open.call(this, { ...opts, into });
   };
   picker.inNoteWindow = true;
 }
@@ -10604,6 +10589,14 @@ fileInput.addEventListener('change', async () => {
 });
 
 /* ----------------------------------------------------------------- dialog */
+
+// Enter saves a name. The Cancel button comes first in the form, so the browser
+// would pick Cancel for Enter.
+nameInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || !nameInput.value.trim()) return;
+  event.preventDefault();
+  nameDialog.close('ok');
+});
 
 function askName(title, value, hint) {
   return new Promise((resolve) => {

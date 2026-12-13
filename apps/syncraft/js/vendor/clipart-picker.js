@@ -73,7 +73,7 @@
     return p;
   }
   // how to keep it: a picture, SVG (vector), or the working file (to change it again in the app that made it)
-  function keepAsk({ name = 'Picture', from = '', png, svg, source, pick } = {}) {
+  function keepAsk({ name = 'Picture', from = '', png, svg, source, pick, into } = {}) {
     return new Promise((done) => {
       const opts = [svg && ['svg', 'SVG: vector, every detail', 'Sharp at any size; other apps can still change its shapes and colours.'], png && ['png', 'Picture (PNG)', 'A plain picture, as it looks now.'], source && ['source', `Working file: change it again in ${from || 'the app'}`, `The ${from || 'app'} file with everything in it (like a PSD), kept with a picture of it. Open it here again later, or save it as a file.`]].filter(Boolean);
       const first = pick && opts.some((o) => o[0] === pick) ? pick : opts[0][0];
@@ -98,13 +98,16 @@
           shut(p);
         } catch (x) { b.disabled = false; b.textContent = 'Keep'; msg.textContent = x.message || String(x); if (/^Kept in this browser/.test(msg.textContent)) { b.textContent = 'Close'; b.disabled = false; b.onclick = (ev) => { ev.preventDefault(); shut({}); }; } }
       });
-      (document.body || document.documentElement).append(back); back.querySelector('[data-n]').select();
+      (into || document.body || document.documentElement).append(back); back.querySelector('[data-n]').select();
     });
   }
   async function forget(id) { await picTx('readwrite', (s) => s.delete(id)).catch(() => {}); const A = acct(); if (A) await A.remove('pictures', id).catch(() => {}); }
 
   // ------------------------------------------------------------------ the window
-  function open({ app = 'Craft', svg: takesSvg = true, onPick, onSource, tab } = {}) {
+  // into: where the window goes (an element). Use it when the app that asks is a
+  // modal dialog: the page is inert while a modal is open, so the window must sit
+  // inside it. Without into, the window goes on the page as before.
+  function open({ app = 'Craft', svg: takesSvg = true, onPick, onSource, tab, into } = {}) {
     let source = tab === 'mine' || tab === 'local' ? tab : 'server', server = '', q = '', cat = '', items = [], total = 0, cats = [], chosen = null, localAll = null, timer = 0, minePics = null;
     const back = document.createElement('div'); back.className = 'craft-clip'; back.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;box-sizing:border-box;z-index:2147483000;display:grid;place-items:center;grid-template-rows:100%;padding:16px;background:rgba(0,0,0,.5)';
     const shut = () => back.remove();
@@ -190,8 +193,8 @@
     back.addEventListener('dblclick', (e) => { const t = e.target.closest('[data-grid] [data-i]'); if (t) { chosen = items[+t.dataset.i]; insert(); } });
     back.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) { q = e.target.value; clearTimeout(timer); timer = setTimeout(() => load(), 250); } });
     back.addEventListener('change', (e) => { if (e.target.matches('[data-cat]')) { cat = e.target.value; load(); } });
-    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(); if (e.key === 'Enter' && chosen && !e.target.matches('[data-q]')) insert(); });
-    (document.body || document.documentElement).append(back); $('[data-q]').focus();
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { shut(); e.stopPropagation(); } if (e.key === 'Enter' && chosen && !e.target.matches('[data-q]')) insert(); });
+    (into || document.body || document.documentElement).append(back); $('[data-q]').focus();
     (async () => { $('[data-count]').textContent = 'Looking for the clip-art server…'; server = await findServer(); if (server) cats = await serverCats(server); else if (source === 'server') source = 'local'; await drawTabs(); await load(); })().catch((e) => { console.error(e); $('[data-count]').textContent = 'The clip art could not be read: ' + (e.message || e); });
   }
   // an SVG drawn as a PNG (for an app that takes pictures only)
