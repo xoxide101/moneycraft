@@ -3354,7 +3354,7 @@ function updateTreeTools() {
 function closeSidebar() {
   sidebarEl.classList.remove('open');
   document.body.classList.add('sidebar-closed');
-  if (window.matchMedia('(min-width: 721px)').matches) {
+  if (window.matchMedia('(min-width: 901px)').matches) {
     $('sidebar-open').focus({ preventScroll: true });
   } else {
     $('nav-toggle').focus();
@@ -3371,6 +3371,31 @@ function toggleSidebar() {
   if (document.body.classList.contains('sidebar-closed')) openSidebar();
   else closeSidebar();
 }
+
+// A crowded screen: the library sits over the work, so a press on the board, or
+// a window that grows wider than the fold, puts it away again.
+function sidebarIsFolded() {
+  return window.matchMedia('(max-width: 900px)').matches;
+}
+
+stage.addEventListener(
+  'pointerdown',
+  () => {
+    if (sidebarIsFolded() && sidebarEl.classList.contains('open')) closeSidebar();
+  },
+  true,
+);
+
+let sidebarFolded = sidebarIsFolded();
+addEventListener('resize', () => {
+  const now = sidebarIsFolded();
+  if (now === sidebarFolded) return;
+  sidebarFolded = now;
+  if (now && sidebarEl.classList.contains('open')) {
+    sidebarEl.classList.remove('open');
+    document.body.classList.add('sidebar-closed');
+  }
+});
 
 function collapseAll() {
   expanded.clear();

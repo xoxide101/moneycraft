@@ -167,6 +167,13 @@ fill this browser's storage with 35 copies.
 board that way (no zoom); Tab reaches each bar, and the arrow keys, Page Up, Page Down,
 Home and End move the board. Each bar has `tabindex="0"` and a gold focus edge.
 
+**Build 43.** Crowded screens: up to 900 px the library is an overlay behind `☰`, the
+top-bar colours hide and the bar tightens; a press on the board or a wider window
+folds the library. Up to 620 px every window is full width. `.dialog` now has
+`max-height: 96vh` and `overflow: auto`, so a window on a short screen scrolls and its
+buttons stay in reach. The colour-row rule is now `.topbar .colors`, so the capture
+window keeps its own colours on a phone.
+
 ---
 
 ## 5. Try a real clip-art server

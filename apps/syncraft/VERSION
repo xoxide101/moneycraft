@@ -2,6 +2,12 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A tablet, slate or phone keeps the space for the work (build 43). Up to 900 px wide
+the library folds away behind `☰` and opens over the board; a press on the board, or
+widening the window, puts it away. The colours come off the top bar and the top bar
+tightens. Up to 620 px every window is full width, and every window now stops at the
+screen height and scrolls inside, so its buttons stay in reach.
+
 The board bars also work without a mouse (build 42). A wheel over a bar moves the board
 that way and does not zoom it. Tab reaches each bar, then the arrow keys move 60 px,
 Page Up and Page Down move one screen, and Home and End go to the start and the end.
