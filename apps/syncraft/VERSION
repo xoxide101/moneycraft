@@ -2,6 +2,17 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A PDF picture, a find row and a copy of the text (build 67). The list of files on
+a card now shows the first page of a PDF as a small picture beside its name. The
+browser draws it, so the app keeps no second copy. In the reader, `Copy text` puts
+the text of a text, Word or sheet file on the clipboard. `Open as its own page`
+now has a find row too, so a word is easy to reach in a long file. Ctrl+F moves
+the cursor to that row. It finds a phrase across a line break, the same way the
+reader does.
+
+A card with a picture prints clean (build 67). The picture sits inside the sheet,
+stops at one page height and does not split over two pages.
+
 Find across lines (build 65). A search with a space in it now finds the same words
 when a line break or a run of spaces sits between them. Type `winter market` and
 the reader also marks `winter` at the end of one line and `market` at the start of

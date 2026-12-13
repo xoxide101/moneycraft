@@ -1230,6 +1230,30 @@ body.sectioning .stage .zoom { display: none; }
   border-top: 1px solid #eceae3;
 }
 
+/* A PDF shows its first page as a small picture beside its name. */
+.attach-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 42px;
+  border: 1px solid #d9d2c0;
+  border-radius: 3px;
+  background: #fff;
+  overflow: hidden;
+}
+
+/* The page is wider than the tile, so its right edge and the grey backdrop
+   of the browser reader fall outside the tile. */
+.attach-thumb object {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 70px;
+  border: 0;
+  pointer-events: none;
+}
+
 .attach-name {
   flex: 1;
   font-size: 12px;
