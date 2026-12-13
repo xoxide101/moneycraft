@@ -20,6 +20,16 @@ in the middle of each side. The knob has a narrow neck and a wide round head (bu
 like the piece of a jigsaw. Both lines of the band are drawn, so the band is see-through.
 The card's own border steps aside, and no part of the frame covers the card or its text.
 
+Every card can take a picture, and a picture card can change its picture (build 53).
+Right-click a card and choose `Add a picture…` or `Change the picture…`, or `Take the
+picture off`. A picture card's own `Edit details` window has the same buttons, so the
+picture changes there too. A picture stays under 1.3 MB.
+
+A chart card changes its data (build 53). Right-click it and choose `Change the chart
+data…`, or use the `Data` button on the card. Write one name and one value for each
+pair, with a `;` between pairs, like `Plan 3; Build 6; Test 4`. The type is the list on
+the card.
+
 A frame can go round a whole selection (build 52). Pick two or more cards, right-click
 one of them, then choose `Frame the selection`. One band goes round all of them, and it
 stays outside the pieces' own bands. `Take off the selection frame` takes it away. The

@@ -285,6 +285,8 @@ const captureColorsEl = $('capture-colors');
 const captureSearchEl = $('capture-search');
 const captureResultsEl = $('capture-results');
 const capturePreviewEl = $('capture-preview');
+const capturePicturePick = $('capture-picture-pick');
+const capturePictureOff = $('capture-picture-off');
 const captureHeading = $('capture-heading');
 const captureAddBtn = $('capture-add');
 const editorDialog = $('editor-dialog');
@@ -6833,6 +6835,9 @@ function renderCapturePreview() {
   if (!captureDraft.image && !captureDraft.fileName && !captureDraft.text) {
     capturePreviewEl.textContent = 'Nothing captured.';
   }
+  const has = Boolean(captureDraft.image);
+  capturePicturePick.textContent = has ? 'Change the picture…' : 'Choose a picture…';
+  capturePictureOff.hidden = !has;
 }
 
 function renderCaptureResults() {
@@ -6886,7 +6891,8 @@ function openCaptureDialog(draft, editId = null) {
   const text = String(draft.text || '').trim();
   const fileName = String(draft.fileName || '');
   const image = String(draft.image || '');
-  if (!text && !fileName && !image) {
+  // A card that is already on the board keeps its dialog, even with nothing in it yet.
+  if (!editId && !text && !fileName && !image) {
     toast('Nothing to add.');
     return;
   }
@@ -6925,7 +6931,7 @@ function saveCaptureEdit() {
   const note = findActiveNote(captureEditId);
   if (!note || !note.capture || !captureDraft) return false;
   const { type, form, link } = captureDraft;
-  const beforeCapture = { type: note.capture.type, form: note.capture.form, linkId: note.capture.linkId, linkLabel: note.capture.linkLabel, linkKind: note.capture.linkKind };
+  const beforeCapture = { type: note.capture.type, form: note.capture.form, linkId: note.capture.linkId, linkLabel: note.capture.linkLabel, linkKind: note.capture.linkKind, image: note.capture.image, fileName: note.capture.fileName, mime: note.capture.mime };
   const beforeNote = { title: note.title, subcategory: note.subcategory, info: note.info, color: note.color };
   mark();
   note.capture.type = type;
@@ -6933,6 +6939,9 @@ function saveCaptureEdit() {
   note.capture.linkId = link ? link.id : null;
   note.capture.linkLabel = link ? link.label : '';
   note.capture.linkKind = link ? link.kind : '';
+  note.capture.image = captureDraft.image || '';
+  note.capture.fileName = captureDraft.fileName || '';
+  note.capture.mime = captureDraft.mime || '';
   note.title = truncateTitle(captureTitleEl.value.trim());
   note.subcategory = truncateTitle(captureSubcategoryEl.value) || 'General';
   note.info = String(captureInfoEl.value || '').trim().slice(0, 2000);
@@ -8557,6 +8566,9 @@ function linkMenuItems(target) {
       { key: 'frame-unsnap', label: 'Unsnap from the piece', off: !(note && note.frame && (note.frameGroup || framePartners(note).length)) },
       selected.size > 1 ? { key: 'frame-picked', label: 'Frame the selection (' + selected.size + ' cards)' } : null,
       selected.size > 1 ? { key: 'frame-picked-off', label: 'Take off the selection frame', off: !framesHoldingPicked().length } : null,
+      note ? { key: 'picture', label: note.capture && note.capture.image ? 'Change the picture…' : 'Add a picture…' } : null,
+      note && note.capture && note.capture.image ? { key: 'picture-off', label: 'Take the picture off' } : null,
+      note && note.chart ? { key: 'chart-data', label: 'Change the chart data…' } : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -8902,6 +8914,18 @@ function runLinkMenu(key, target) {
       renderBoard();
       toast('The pieces are apart now.');
     }
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture') {
+    pickCardPicture(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture-off') {
+    takePictureOff(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'chart-data') {
+    editChartData(findActiveNote(target.noteId));
     return;
   }
   if (target.kind === 'note' && key === 'frame-picked') {
@@ -10236,6 +10260,104 @@ $('capture-file-input').addEventListener('change', (event) => {
   const file = event.target.files && event.target.files[0];
   event.target.value = '';
   if (file) handleCaptureFile(file);
+});
+
+// A card with a picture gets a new one, or loses it, from the same dialog.
+const PICTURE_MAX = 1300000;
+
+async function pictureFromFile(file) {
+  if (!file) return '';
+  if (!String(file.type).startsWith('image/')) {
+    toast('That file is not a picture.');
+    return '';
+  }
+  if (file.size > PICTURE_MAX) {
+    toast('This picture is too large for this browser. Use one under 1.3 MB.');
+    return '';
+  }
+  const image = await readDataUrl(file);
+  if (!image) {
+    toast('The picture could not be read.');
+    return '';
+  }
+  return image;
+}
+
+capturePicturePick.addEventListener('click', () => $('capture-picture-input').click());
+$('capture-picture-input').addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file || !captureDraft) return;
+  const image = await pictureFromFile(file);
+  if (!image) return;
+  captureDraft.image = image;
+  captureDraft.fileName = file.name;
+  captureDraft.mime = file.type;
+  captureDraft.size = file.size;
+  if (!captureTitleEl.value.trim()) captureTitleEl.value = truncateTitle(file.name.replace(/\.[a-z0-9]+$/i, ''));
+  renderCapturePreview();
+});
+capturePictureOff.addEventListener('click', () => {
+  if (!captureDraft) return;
+  captureDraft.image = '';
+  captureDraft.fileName = '';
+  captureDraft.mime = '';
+  captureDraft.size = 0;
+  renderCapturePreview();
+});
+
+// Any card takes a picture from its own menu: the first one, a new one, or none.
+let cardPictureId = null;
+
+function pickCardPicture(note) {
+  if (!note) return;
+  cardPictureId = note.id;
+  $('card-picture-input').click();
+}
+
+function takePictureOff(note) {
+  if (!note || !note.capture || !note.capture.image) return;
+  mark();
+  note.capture.image = '';
+  note.capture.fileName = '';
+  note.capture.mime = '';
+  persist();
+  renderBoard();
+  toast('The picture is off the card.');
+}
+
+$('card-picture-input').addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  const note = findActiveNote(cardPictureId);
+  cardPictureId = null;
+  if (!file || !note) return;
+  const image = await pictureFromFile(file);
+  if (!image) return;
+  mark();
+  if (note.capture) {
+    note.capture.image = image;
+    note.capture.fileName = file.name;
+    note.capture.mime = file.type;
+  } else {
+    note.capture = {
+      type: 'Image',
+      form: CAPTURE_FORM.Image || 'Sketch',
+      linkId: null,
+      linkLabel: '',
+      linkKind: '',
+      fileName: file.name,
+      mime: file.type,
+      image,
+    };
+  }
+  if (!persist()) {
+    toast('The browser is full. This picture was not saved.');
+    return;
+  }
+  renderBoard();
+  selectNote(note.id);
+  toast('The picture is on the card.');
 });
 
 document.addEventListener('paste', (event) => {

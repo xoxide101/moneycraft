@@ -3681,6 +3681,7 @@ body.sectioning .stage .object-bar { display: none; }
 .capture-preview:not(:empty) { display: block; }
 .capture-preview img { display: block; max-width: 100%; max-height: 130px; border-radius: 6px; object-fit: contain; }
 .capture-file { margin-top: 6px; font-size: 11px; color: var(--dim); }
+.capture-picture { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 10px; }
 
 .capture-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 

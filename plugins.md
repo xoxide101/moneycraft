@@ -224,6 +224,19 @@ A socket is a real dent now: `frameSide` draws a tab with arc sweep 1 and a sock
 sweep 0, so the knob of one card and the dent of the next sit on the same circle. In
 build 50 a socket drew a second knob, and a joined pair showed two knobs side by side.
 
+**Build 53.** A picture card is not stuck with its first picture any more. The card's own
+`Edit details` window has `Choose a picture…` / `Change the picture…` and `Take the
+picture off` (`#capture-picture-pick`, `#capture-picture-off`), and `saveCaptureEdit`
+writes `image`, `fileName` and `mime` now; before this it kept only the details, so a new
+picture was dropped. The dialog also opens for a card that holds nothing.
+
+Every card's right-click menu has `Add a picture…` or `Change the picture…`, and `Take
+the picture off` when it holds one. A card with no capture gets one (`type: Image`,
+`form: Sketch`), so any card type can take a picture. A chart card's menu has `Change
+the chart data…`, which calls the same `editChartData` as the `Data` button on the card
+(a name and a value a pair, `;` between pairs). A picture stays under 1.3 MB
+(`PICTURE_MAX`), the limit the model keeps.
+
 **Build 52.** A frame round a set of cards. Pick two or more cards and right-click one
 of them: `Frame the selection` puts one band round the whole selection, and `Take off
 the selection frame` takes it away. The band is saved with the board (`page.frames` and
