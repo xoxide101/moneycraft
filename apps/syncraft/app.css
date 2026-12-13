@@ -1249,6 +1249,9 @@ body.sectioning .stage .zoom { display: none; }
   gap: 6px;
 }
 
+/* A file needs room to read, so this window is wider than a plain dialog. */
+.dialog.attach-dialog { width: min(94vw, 720px); }
+
 .attach-dialog .attach-head {
   display: flex;
   align-items: flex-start;
@@ -1260,9 +1263,29 @@ body.sectioning .stage .zoom { display: none; }
   max-height: 62vh;
   overflow: auto;
   display: flex;
+  flex-direction: column;
   justify-content: center;
   padding-top: 10px;
 }
+
+/* The reader inside the embedded-file window. */
+.attach-kind { margin: 2px 0 0; font: 11px var(--ui); color: var(--dim); }
+.attach-read {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #e4dbc7;
+  border-radius: 6px;
+  background: #fffdf7;
+  color: #23262b;
+  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.attach-frame { width: 100%; height: 60vh; border: 0; border-radius: 6px; background: #fff; }
+.attach-table { border-collapse: collapse; background: #fffdf7; color: #23262b; font-size: 12px; width: 100%; }
+.attach-table td,
+.attach-table th { border: 1px solid #e6e2d8; padding: 3px 6px; text-align: left; }
+.attach-table th { background: #f6f1e3; }
 
 .attach-dialog .attach-body img {
   max-width: 100%;

@@ -2,6 +2,15 @@ Syncraft v1
 
 Built 2026-12-13.
 
+An embedded file opens in a reader for its kind (build 62): a picture, a PDF page,
+a sheet from a CSV or Excel file, a short Word page, or a block of text. The window
+is wide, so a row of numbers is easy to read. `Open as its own page` puts the same
+reading on a page of its own; a PDF goes to the browser's PDF reader there.
+
+The picture on a card and the chart on a card each open on a page of their own too
+(build 62). The picture page shows the description under the picture. The chart
+page draws the same chart at a large size.
+
 Undo and Redo work in the card window (build 61). One click is one step. Fast typing
 in one field is one step. Ctrl+Z and Ctrl+Shift+Z do the same. Cancel drops every
 step; Save keeps them.

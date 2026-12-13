@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=169" />
+    <link rel="stylesheet" href="./app.css?v=171" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -458,6 +458,7 @@
             <button type="button" class="btn small" id="editor-picture-grow">Grow the card for the picture</button>
             <button type="button" class="btn small" id="editor-picture-grow-off">Keep the picture small again</button>
             <button type="button" class="btn small" id="editor-picture-only">Show the picture alone</button>
+            <button type="button" class="btn small" id="editor-picture-page" disabled>Open the picture in a window</button>
           </div>
           <div class="editor-pane-block">
             <h4>Other places for an image</h4>
@@ -519,11 +520,12 @@
     <dialog id="attach-dialog" class="dialog attach-dialog">
       <div class="attach-head">
         <div>
-          <span class="editor-kicker">Attached</span>
+          <span class="editor-kicker">Embedded file</span>
           <h2 id="attach-title">File</h2>
+          <p class="attach-kind" id="attach-kind"></p>
         </div>
         <menu>
-          <button class="btn" type="button" id="attach-window">Open in a new window</button>
+          <button class="btn" type="button" id="attach-window" disabled>Open as its own page</button>
           <button class="btn primary" type="button" id="attach-close">Close</button>
         </menu>
       </div>
@@ -772,6 +774,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=182"></script>
+    <script type="module" src="./js/app.js?v=184"></script>
   </body>
 </html>

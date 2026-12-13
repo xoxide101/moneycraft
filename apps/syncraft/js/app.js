@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=19';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode, picturePlace } from './cards.js?v=28';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -7084,6 +7084,8 @@ function renderEditorPicture() {
     only.textContent = editorPicture.picOnly ? 'Show the whole card again' : 'Show the picture alone';
     only.disabled = !has;
   }
+  const page = $('editor-picture-page');
+  if (page) page.disabled = !has;
   editorStep('picture');
   refreshEditorPreview();
 }
@@ -7130,7 +7132,8 @@ function renderEditorChart() {
     + '</textarea></label>'
     + `<div class="chart-opts">${optRow}</div>`
     + '<div class="editor-preview" id="editor-chart-preview"></div>'
-    + '<div class="editor-row-btns"><button type="button" class="btn small" data-chart-off="1">Take the chart off</button></div>';
+    + '<div class="editor-row-btns"><button type="button" class="btn small" data-chart-page="1">Open the chart in a window</button>'
+    + '<button type="button" class="btn small" data-chart-off="1">Take the chart off</button></div>';
   refreshEditorPreview();
 }
 
@@ -7341,7 +7344,7 @@ function renderEditorAttachments() {
       <span class="attach-size">${bytesWords(item.size)}</span>
       <span class="attach-acts">
         <button type="button" class="btn small" data-attach-view="${i}">View</button>
-        <button type="button" class="btn small" data-attach-window="${i}">New window</button>
+        <button type="button" class="btn small" data-attach-window="${i}" title="Open this file on a page of its own">Own page</button>
         <button type="button" class="btn small" data-attach-remove="${i}">Remove</button>
       </span>
     </div>`)
@@ -7361,28 +7364,245 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: mime });
 }
 
-function showAttachment(item) {
+/* ------------------------------------------------------ embedded viewers */
+
+// A file on a card opens in a reader for its kind: a picture, a PDF page, a
+// sheet, a short Word page or a block of text. "Open as its own page" puts the
+// same reading on a page of its own, so a long file is easy to read.
+let attachView = null;
+let attachToken = 0;
+let attachPdfUrl = '';
+
+function releaseAttachUrl() {
+  if (!attachPdfUrl) return;
+  const url = attachPdfUrl;
+  attachPdfUrl = '';
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function fileKindOf(item) {
+  const name = String(item.name || '').toLowerCase();
+  const type = String(item.type || '').toLowerCase();
+  if (type.startsWith('image/')) return 'picture';
+  if (type === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
+  if (name.endsWith('.csv') || name.endsWith('.tsv')) return 'sheet';
+  if (name.endsWith('.xlsx')) return 'book';
+  if (name.endsWith('.docx')) return 'word';
+  if (type.startsWith('text/') || /\.(md|markdown|txt|text|json|xml|log|ya?ml|html?|css|js)$/.test(name)) return 'text';
+  return 'other';
+}
+
+function dataUrlBytes(dataUrl) {
+  const parts = String(dataUrl || '').split(',');
+  const bin = atob(parts[1] || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function dataUrlText(dataUrl) {
+  try {
+    return new TextDecoder().decode(dataUrlBytes(dataUrl));
+  } catch {
+    return '';
+  }
+}
+
+function tableHtml(rows) {
+  if (!rows.length) return '<p class="muted">The sheet is empty.</p>';
+  const width = Math.min(12, Math.max(1, ...rows.map((row) => row.length)));
+  return '<table class="attach-table"><tbody>'
+    + rows.slice(0, 40).map((row, i) => '<tr>' + Array.from({ length: width }, (_, c) => {
+      const cell = String(row[c] == null ? '' : row[c]).slice(0, 120);
+      return i === 0 ? `<th>${esc(cell)}</th>` : `<td>${esc(cell)}</td>`;
+    }).join('') + '</tr>').join('')
+    + '</tbody></table>';
+}
+
+function csvRows(text) {
+  return String(text || '').split(/\r?\n/).filter((line) => line.length).slice(0, 40).map((line) => {
+    const cut = line.includes('\t') && !line.includes(',') ? '\t' : ',';
+    return line.split(cut).map((cell) => cell.replace(/^"|"$/g, '').replace(/""/g, '"'));
+  });
+}
+
+function colIndex(ref) {
+  const letters = String(ref || '').replace(/[^A-Z]/gi, '').toUpperCase();
+  let n = 0;
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n > 0 ? n - 1 : 0;
+}
+
+// The first sheet of an .xlsx workbook, as rows of text.
+function bookRows(sheetXml, sharedXml) {
+  const shared = sharedXml
+    ? [...new DOMParser().parseFromString(sharedXml, 'application/xml').querySelectorAll('si')]
+      .map((si) => [...si.querySelectorAll('t')].map((t) => t.textContent).join(''))
+    : [];
+  const doc = new DOMParser().parseFromString(sheetXml, 'application/xml');
+  const rows = [];
+  for (const row of doc.querySelectorAll('row')) {
+    const cells = [];
+    for (const cell of row.querySelectorAll('c')) {
+      const kind = cell.getAttribute('t');
+      let value = '';
+      if (kind === 's') value = shared[Number((cell.querySelector('v') || {}).textContent || 0)] || '';
+      else if (kind === 'inlineStr') value = (cell.querySelector('t') || {}).textContent || '';
+      else value = (cell.querySelector('v') || {}).textContent || '';
+      cells[colIndex(cell.getAttribute('r'))] = value;
+    }
+    if (cells.length) rows.push(cells);
+    if (rows.length >= 40) break;
+  }
+  return rows;
+}
+
+// A .docx or .xlsx file is a zip. Read the entries that match a name test.
+async function zipReadText(file, pick) {
+  if (typeof DecompressionStream !== 'function') return {};
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(buf.buffer);
+  let end = -1;
+  for (let i = buf.length - 22; i >= 0 && i >= buf.length - 66000; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      end = i;
+      break;
+    }
+  }
+  if (end < 0) return {};
+  const total = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const out = {};
+  const decoder = new TextDecoder();
+  for (let n = 0; n < total && at + 46 <= buf.length; n += 1) {
+    if (view.getUint32(at, true) !== 0x02014b50) break;
+    const method = view.getUint16(at + 10, true);
+    const big = view.getUint32(at + 20, true);
+    const small = view.getUint32(at + 24, true);
+    const size = big === 0xffffffff ? small : big;
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const localAt = view.getUint32(at + 42, true);
+    const name = decoder.decode(buf.subarray(at + 46, at + 46 + nameLen));
+    at += 46 + nameLen + extraLen + commentLen;
+    if (!pick(name)) continue;
+    const localName = view.getUint16(localAt + 26, true);
+    const localExtra = view.getUint16(localAt + 28, true);
+    const start = localAt + 30 + localName + localExtra;
+    const data = buf.subarray(start, start + size);
+    if (method === 0) out[name] = decoder.decode(data);
+    else if (method === 8) {
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      out[name] = await new Response(stream).text();
+    }
+  }
+  return out;
+}
+
+// One page of its own. The paper is white, so a long file reads with ease.
+function blobPage(title, content) {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${esc(title)}</title>
+<style>
+body { margin: 0; padding: 24px; background: #f3efe4; color: #23262b; font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.paper { max-width: 920px; margin: 0 auto; background: #fffdf7; border: 1px solid #e4dbc7; border-radius: 8px; padding: 20px 22px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08); }
+h1 { margin: 0 0 14px; font-size: 17px; }
+pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+table { border-collapse: collapse; font-size: 13px; }
+td, th { border: 1px solid #e6e2d8; padding: 4px 8px; text-align: left; }
+th { background: #f6f1e3; }
+img { max-width: 100%; height: auto; border-radius: 6px; }
+.cap { margin: 12px 0 0; font-size: 13px; color: #5d6068; }
+object { width: 100%; height: 78vh; border: 0; }
+svg { max-width: 100%; height: auto; }
+</style></head><body><div class="paper"><h1>${esc(title)}</h1>${content}</div></body></html>`;
+  return URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+}
+
+async function buildAttachView(item) {
+  const kind = fileKindOf(item);
+  const size = bytesWords(Number(item.size) || 0);
+  if (kind === 'picture') {
+    return { title: item.name, kind: 'Picture · ' + size, openable: true, content: `<img src="${item.data}" alt="${esc(item.name)}" />` };
+  }
+  if (kind === 'pdf') {
+    attachPdfUrl = URL.createObjectURL(new Blob([dataUrlBytes(item.data)], { type: 'application/pdf' }));
+    return {
+      title: item.name,
+      kind: 'PDF · ' + size,
+      openable: true,
+      url: attachPdfUrl,
+      content: `<object class="attach-frame" data="${attachPdfUrl}" type="application/pdf"><p class="muted">This browser cannot show a PDF here. Use Open as its own page.</p></object>`,
+    };
+  }
+  if (kind === 'sheet') {
+    const rows = csvRows(dataUrlText(item.data));
+    return { title: item.name, kind: 'Sheet · ' + size + ' · ' + rows.length + ' rows', openable: true, content: tableHtml(rows) };
+  }
+  if (kind === 'text') {
+    const text = dataUrlText(item.data);
+    const body = text.trim()
+      ? `<pre class="attach-read">${esc(text.slice(0, 20000))}</pre>`
+      : '<p class="muted">This file has no text to read.</p>';
+    return { title: item.name, kind: 'Text · ' + size, openable: Boolean(text.trim()), content: body };
+  }
+  const file = new File([dataUrlBytes(item.data)], item.name, { type: item.type || '' });
+  if (kind === 'word') {
+    const text = await docxText(file);
+    const body = text.trim()
+      ? `<pre class="attach-read">${esc(text.slice(0, 20000))}</pre>`
+      : '<p class="muted">This Word file has no text to read. Save it as .txt and add it again.</p>';
+    return { title: item.name, kind: 'Word · ' + size, openable: Boolean(text.trim()), content: body };
+  }
+  if (kind === 'book') {
+    const entries = await zipReadText(file, (name) => name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/[^/]+\.xml$/.test(name));
+    const names = Object.keys(entries);
+    const sheetName = names.find((name) => name === 'xl/worksheets/sheet1.xml') || names.find((name) => name.startsWith('xl/worksheets/'));
+    const rows = sheetName ? bookRows(entries[sheetName], entries['xl/sharedStrings.xml'] || '') : [];
+    const body = rows.length
+      ? tableHtml(rows)
+      : '<p class="muted">This sheet has no rows to show. Save it as .csv and add it again.</p>';
+    return { title: item.name, kind: 'Sheet · ' + size + ' · ' + rows.length + ' rows', openable: rows.length > 0, content: body };
+  }
+  return {
+    title: item.name,
+    kind: 'File · ' + size,
+    openable: false,
+    content: '<p class="muted">This kind of file has no reader here. Open it from your computer to read it.</p>',
+  };
+}
+
+async function showAttachment(item) {
   const dialog = $('attach-dialog');
   if (!dialog || !item) return;
+  attachToken += 1;
+  const token = attachToken;
+  releaseAttachUrl();
+  attachView = null;
   $('attach-title').textContent = item.name;
+  const kindLine = $('attach-kind');
+  if (kindLine) kindLine.textContent = bytesWords(Number(item.size) || 0);
   const body = $('attach-body');
-  if (String(item.type).startsWith('image/')) {
-    body.innerHTML = `<img src="${item.data}" alt="${esc(item.name)}" />`;
-  } else {
-    body.innerHTML = `<p class="muted">${esc(item.name)} · ${bytesWords(item.size)}. Open it in a new window to read it.</p>`;
-  }
-  dialog.dataset.data = item.data;
-  dialog.dataset.name = item.name;
+  body.innerHTML = '<p class="muted">Reading the file…</p>';
+  const pageBtn = $('attach-window');
+  if (pageBtn) pageBtn.disabled = true;
   if (!dialog.open) dialog.showModal();
+  const view = await buildAttachView(item);
+  if (token !== attachToken) return;
+  attachView = view;
+  body.innerHTML = view.content;
+  if (kindLine) kindLine.textContent = view.kind;
+  if (pageBtn) {
+    pageBtn.disabled = !view.openable;
+    pageBtn.title = view.openable ? 'Open this file on a page of its own' : 'This file has no reader here';
+  }
 }
 
 function openAttachmentWindow() {
-  const dialog = $('attach-dialog');
-  const data = dialog && dialog.dataset.data;
-  if (!data) return;
-  const url = URL.createObjectURL(dataUrlToBlob(data));
-  window.open(url, '_blank', 'noopener');
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  if (!attachView) return;
+  const target = attachView.url || blobPage(attachView.title, attachView.content);
+  window.open(target, '_blank', 'noopener');
+  if (!attachView.url) setTimeout(() => URL.revokeObjectURL(target), 60000);
 }
 
 async function addAttachmentFiles(files) {
@@ -7737,9 +7957,23 @@ $('editor-picture-alt')?.addEventListener('input', (event) => {
   commitEditorState('alt');
   scheduleEditorPreview();
 });
+$('editor-picture-page')?.addEventListener('click', () => {
+  if (!editorPicture || !editorPicture.image) return;
+  const caption = String(editorPicture.alt || '').trim();
+  const html = `<img src="${editorPicture.image}" alt="${esc(caption || editorPicture.fileName || 'Picture')}" />`
+    + (caption ? `<p class="cap">${esc(caption)}</p>` : '');
+  window.open(blobPage(editorPicture.fileName || 'Picture', html), '_blank', 'noopener');
+});
 
 // The chart tab works on a draft too. A card can gain or lose its chart here.
 $('editor-pane-chart')?.addEventListener('click', (event) => {
+  if (event.target.closest('[data-chart-page]')) {
+    const draft = editorPreviewNote();
+    if (!draft || !draft.chart) return;
+    const html = chartSvg({ ...draft, w: 900, h: 600 }, 900, 600);
+    window.open(blobPage((draft.title || 'Chart') + ' · chart', html), '_blank', 'noopener');
+    return;
+  }
   if (event.target.closest('[data-chart-add]')) {
     editorChart = { type: 'bar', data: [{ label: 'Plan', value: 3 }, { label: 'Build', value: 6 }, { label: 'Test', value: 4 }], opts: { values: false, grid: false, legend: false, sort: false } };
     renderEditorChart();
