@@ -1,0 +1,218 @@
+# Plugins — work for Claude
+
+Source of the notes below: Syncraft `v1 · 33` (live at https://xoxide101.github.io/syncraft/).
+Syncraft keeps local copies of `clipart-picker.js` and `craft-editor.js`. Three of
+its fixes belong in the PluginsCraft master copies, so every app gets them.
+
+Each item has a goal and a check. Do them in this order.
+
+---
+
+## 1. Add an `into` option to `clipart-picker.js`  (done in Syncraft's copy — move it up)
+
+**Problem.** `CraftClipartPicker.open()` puts its window on `document.body`:
+
+```js
+(document.body || document.documentElement).append(back);
+```
+
+If the app that calls it is a modal `<dialog>` (as in Syncraft's note window), the
+rest of the page is inert. The picker then does nothing: no clicks, no typing, no
+Esc. This is a real bug for any app with a modal editor.
+
+**Change.**
+- `open({ app, svg, onPick, onSource, tab, into })` — add `into`.
+- Put the window in `into` when it is a node, else `document.body`:
+  `(into || document.body || document.documentElement).append(back);`
+- Do the same for `keepAsk()` (its cover is appended to `document.body`).
+- Put the `@media` CSS block in `document.head` only once, as now.
+
+**Check.**
+- Open the picker inside a modal `<dialog>` in a test page. Click a tile, type in
+  the search box, press Esc. All three must work.
+- With no `into`, the picker still works on a normal page.
+
+**Done in Syncraft's copy** (`apps/syncraft/js/vendor/clipart-picker.js`):
+- `open({ …, into })` and `keepAsk({ …, into })`,
+- `(into || document.body || document.documentElement).append(back)` in both,
+- Esc now stops at the window: `if (e.key === 'Escape') { shut(); e.stopPropagation(); }`.
+Syncraft passes `into: editorDialog` (its note window) through a small wrapper in
+`js/app.js`, so the toolbar button and the Insert row both get it.
+
+---
+
+## 2. Give `craft-editor.js` the same `into` option  (done in Syncraft's copy — move it up)
+
+**Problem.** The editor puts its small windows on `document.body`:
+- `askBox()` — the cover `back` and the `.cre-pop` card, for Link and
+  "Insert table… (any size)".
+- the symbols/quick-emoji `.cre-pop`,
+- the table size `.cre-pop`,
+- the background `.cre-pop`.
+
+Inside a modal dialog these are inert too.
+
+**Change.**
+- Add `opts.into` to `mount()`. Use `(opts.into || document.body)` where these
+  windows are appended.
+- Keep the current behaviour when `into` is not given.
+
+**Check.**
+- In a modal dialog: Link, Table, Symbols, Background, Picture all open and work.
+- Esc closes the editor's ask, not the dialog behind it.
+
+**Done in Syncraft's copy.** `attach()` now takes `opts.into` and keeps it as
+`host = opts.into || document.body`. Every window the user must touch goes in
+`host`:
+- the ask cover (`askBox(title, text, o, host)`),
+- the toast (`toastBox(t, host)`),
+- the quick symbols and emoji list,
+- the table size grid, and the cell marks drawn over it,
+- the background panel.
+`tools.into` carries `host` to `tableKit`, so it uses the same place.
+The colour tool got the same option: `CraftColorTool.open({ …, into })` puts its
+window in `into`, and Syncraft's editor passes `into: host` to it. Its Esc now
+calls `preventDefault()` too, so Esc closes the colour window and not the note
+as well.
+`mount()` needs no change: it gives its options to `attach()`.
+
+---
+
+## 3. Fallback CSS in the picker itself
+
+**Problem.** The picker takes its look from the app: `.btn`, `.btn.primary`,
+`.btn.outline`, and the names `--panel`, `--panel-2`, `--fg`, `--line`, `--accent`.
+An app with none of these gets plain, unstyled buttons.
+
+**Change.** In the picker's own injected `<style id="craft-clip-css">`, add small
+fallbacks, for example:
+
+```css
+.craft-clip .btn { padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line, #555);
+  background: var(--panel-2, #2a2a2a); color: inherit; font: 13px system-ui, sans-serif; cursor: pointer; }
+.craft-clip .btn.primary { background: var(--accent, #7c6cf0); border-color: transparent; font-weight: 600; }
+.craft-clip .btn:disabled { opacity: .45; cursor: default; }
+```
+
+**Check.** Open the picker in a page with no app CSS. Every button must be
+readable and clickable at 360 px wide.
+
+**Done in Syncraft's copy.** The fallback rules sit in the same
+`<style id="craft-clip-css">`:
+
+```css
+:where(.craft-clip) :where(.btn){padding:7px 12px;border-radius:7px;border:1px solid var(--line,#555);background:var(--panel-2,#2a2a2a);color:inherit;font:13px system-ui,sans-serif;cursor:pointer}
+:where(.craft-clip) :where(.btn.primary){background:var(--accent,#7c6cf0);border-color:transparent;color:#fff;font-weight:600}
+:where(.craft-clip) :where(.btn.outline){background:transparent}
+:where(.craft-clip) :where(.btn:disabled){opacity:.45;cursor:default}
+```
+
+`:where()` keeps the strength of these rules at zero, so an app with its own
+`.btn` rules keeps its look (Syncraft's buttons do not change: 9 px radius,
+`0 11px` padding, its own accent). A page with no such rules gets these.
+
+---
+
+## 4. Move Syncraft's local changes into the master copies
+
+Syncraft patches the shared files. Move each change up, then Syncraft can use the
+master copy with no local edit.
+
+**4a. `craft-editor.js` — insert labels (already local in Syncraft).**
+- The insert group reads `Picture` and `Clip art` (word labels, not icon marks).
+- The `▥ Barcode` button is removed, because the barcode engine files are not
+  shipped with the apps.
+- Syncraft also sets `data-store-prefix="syncraft."`. Keep that: it is the app's
+  storage name and must stay.
+
+**4b. `clipart-picker.js` — nothing else yet.** Syncraft no longer has its own
+picker. It uses `js/vendor/clipart-picker.js` as it is.
+
+**Check.**
+- Copy the new master `craft-editor.js` into a test app. Run its vendor check
+  (Syncraft: `node check-vendor.mjs`) and its tests (`npm test`).
+- The bar must read `Picture`, `Clip art`, `Document`, and have no Barcode button.
+
+---
+
+## 5. Try a real clip-art server
+
+**Not done yet.** All checks so far used the data shape only, with a stub:
+- `GET /api/info` → `{ "server": ... }`
+- `GET /api/items?limit=120&offset=0&q=…&category=…` →
+  `{ items: [{ name, category, style, tags, width, height, original,
+  links: { thumb, png, svg } }], total }`
+- `GET /api/categories` → `[{ category, n }]`
+
+**Do.**
+- Run ClipArtCraft's `server/clipart-server.php` on a real host.
+- In Syncraft: `⋯` → **Clip-art server…** → paste the address. It checks
+  `/api/info`, then keeps the address in IndexedDB `craft-clipart`, store `meta`,
+  key `server` — the same place the picker reads.
+- Look at: item count, categories with counts, search, More, thumbnails, and
+  whether the inserted picture is the right one and the right size.
+
+**Watch for.** A server on another origin needs CORS on `/api/*` and on the
+thumbnail and picture files. A server on `http` will not answer a page on `https`.
+
+**Done so far (2026-12-13).** A real HTTP server was put in front of Syncraft, with
+the same three endpoints and real 96×96 PNG files: the picker found it, listed
+`4 of 4`, loaded every thumbnail, showed category counts (`Animals (3)`,
+`Other (1)`), read the item size and tags, and inserted the chosen picture at
+96×96. The menu saved the address on Enter and by the Save button.
+Still to do: the real PHP server, and a picture larger than the grid tile.
+
+---
+
+## 6. Check a phone and a tablet
+
+**Not done.** Syncraft was checked at 390 px in a desktop browser, not on a device.
+
+**Do.** On a phone and a tablet, in the note window:
+- the picker fills the screen and scrolls in the grid only,
+- tiles are finger-sized, the search box does not zoom on focus (16 px font),
+- Insert and Close are reachable with the keyboard closed,
+- the inserted picture is not bigger than the text column.
+
+---
+
+## 7. Code review
+
+Review the three changes above before release:
+- every `document.body.append` for a window the user must touch,
+- `into` handled the same way in both files,
+- no change to `data-store-prefix`, storage names, or the picker's data shape,
+- no new global, no new dependency,
+- Esc and the backdrop close only the top window,
+- keyboard: Tab reaches every control, Esc works, Enter inserts the chosen picture.
+
+---
+
+## 8. Follow-ups to think about
+
+Ideas only. Pick them or drop them.
+
+1. **One vendor folder.** Apps copy `clipart-picker.js` and `craft-editor.js` by
+   hand. A version number in each file, and a check script, would show an old copy.
+2. **Picker without the editor.** The same picker could fill a picture field on a
+   card, not only the text.
+3. **Server health in the app.** A small dot in the picker's server tab: green when
+   `/api/info` answers, grey when it does not.
+4. **Remember the last tab.** People who keep their own pictures open want My
+   pictures first.
+5. **Insert size.** A choice of Small, Medium, Full width for the inserted picture.
+6. **Search words.** The server could answer `q` with tags and style too; say so in
+   the picker's placeholder only if it is true.
+7. **Offline.** When the server is down, say so in one line and show My pictures,
+   instead of an empty grid.
+8. **One address box for every app.** The picker keeps its server address in the
+   shared `craft-clipart` database. Say on screen which address is in use, and
+   offer a Clear button.
+9. **Paste a picture.** Accept Ctrl+V of an image straight into the note, not just
+   a file chooser.
+10. **Picture size in the note.** Remember the width the user picked for the last
+    picture, and use it for the next one.
+11. **SVG on by default.** The picker can hand over an SVG. The note can keep it,
+    so a printed note stays sharp. Today Syncraft asks for `svg: false`.
+12. **Server search field.** Some servers match tags and style, some only names.
+    Read a `search` field from `/api/info` and change the placeholder to match.

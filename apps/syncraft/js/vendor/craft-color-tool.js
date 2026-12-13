@@ -606,10 +606,10 @@
   function open(opts) {
     opts = opts || {};
     return new Promise((done) => {
-      css(); const back = mk('div', 'cct-dlg'), card = mk('div', 'cct-card'); back.append(card); document.body.append(back);
+      css(); const back = mk('div', 'cct-dlg'), card = mk('div', 'cct-card'); back.append(card); (opts.into || document.body).append(back);   // (into: the modal <dialog> the app is in, where the page is inert)
       if (opts.anchor && opts.anchor.getBoundingClientRect) { const r = opts.anchor.getBoundingClientRect(); back.style.background = 'transparent'; back.style.display = 'block'; card.style.position = 'fixed'; card.style.left = Math.max(8, Math.min(innerWidth - 300, r.left)) + 'px'; card.style.top = Math.min(innerHeight - 200, r.bottom + 4) + 'px'; card.style.width = 'auto'; card.style.maxWidth = 'min(560px,94vw)'; }
       let last = null, fin = false; const end = (v) => { if (fin) return; fin = true; if (v && t && !v.auto && !v.extra) t.used(v.hex); back.remove(); removeEventListener('keydown', key, true); done(v); };
-      const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); end(null); return; }
+      const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); end(null); return; }   // (preventDefault: Esc must not also close the modal <dialog> round it)
         const m = /^Digit(\d)$/.exec(e.code); if (m && t && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) { e.preventDefault(); e.stopPropagation(); t.slot(+m[1], e.shiftKey); } };
       addEventListener('keydown', key, true);
       back.addEventListener('pointerdown', (e) => { if (e.target === back) end(null); });

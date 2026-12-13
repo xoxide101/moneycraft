@@ -24,7 +24,9 @@
      opts.scripts: where the symbols picker and the barcode engine are, loaded the first time they are wanted (bwip-js is big):
        { symbols: ['js/craft-symbols.js'], barcode: ['lib/bwip-js-min.js', 'lib/qrcode.min.js', 'js/craft-barcode.js'] } (these by default)
      opts: { groups: ['style', 'font', ...], changed(), ask(title, text, { input: { value } }) → Promise, toast(text), pictureMax (bytes, 1.5 MB),
-             groupClass ('cre-g'), own (true: its own button styles; mount sets it) }
+             groupClass ('cre-g'), own (true: its own button styles; mount sets it),
+             into (the element to put the small windows in: give it when the editor sits in a modal <dialog>, or the rest
+             of the page is inert and the windows do nothing) }
      api: { ed, bar, tableBar, html() (with the page background, if any), setHtml(h), text(), cmd(c, v), focus(), undo(), redo(), destroy(), tools }   (tools: the helpers below, for register)
      CraftEditor.register(id, { group, after, make(tools) → element })   tools: { ed, cmd, saveSel, backSel, blocks, eachBlock, changed,
              ask, toast, btn(label, title, fn), list(title, first, [[v, text]], fn), colour(value, onPick, o), sep() }
@@ -57,17 +59,17 @@
     return el;
   }
   // a small ask (when the app gives none): title, text, a box → Promise of the text or null
-  function askBox(title, text, o) {
+  function askBox(title, text, o, host) {
     css(); return new Promise((done) => {
       const back = h('div', { style: { position: 'fixed', inset: '0', zIndex: 2147483000, background: 'rgba(0,0,0,.35)', display: 'flex', alignItems: 'center', justifyContent: 'center' } });
       const inp = h('input', { type: 'text', value: (o && o.input && o.input.value) || '' }), card = h('div', { class: 'cre-pop', style: { position: 'static', width: 'min(360px,90vw)', display: 'grid', gap: '8px' } },
         h('b', null, title), h('div', { style: { fontSize: '13px', opacity: '.85' } }, text), inp);
       const end = (v) => { back.remove(); done(v); }, row = h('div', { style: { display: 'flex', gap: '6px', justifyContent: 'flex-end' } }, h('button', { type: 'button', onclick: () => end(null) }, 'Cancel'), h('button', { type: 'button', onclick: () => end(inp.value) }, 'OK'));
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') end(inp.value); if (e.key === 'Escape') end(null); });
-      card.append(row); back.append(card); document.body.append(back); inp.focus(); inp.select();
+      card.append(row); back.append(card); (host || document.body).append(back); inp.focus(); inp.select();
     });
   }
-  function toastBox(t) { const d = h('div', { style: { position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)', zIndex: 2147483000, background: '#222', color: '#fff', padding: '8px 14px', borderRadius: '8px', font: '13px system-ui' } }, t); document.body.append(d); setTimeout(() => d.remove(), 3200); }
+  function toastBox(t, host) { const d = h('div', { style: { position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)', zIndex: 2147483000, background: '#222', color: '#fff', padding: '8px 14px', borderRadius: '8px', font: '13px system-ui' } }, t); (host || document.body).append(d); setTimeout(() => d.remove(), 3200); }
   const TD_CSS = 'border:1px solid #999;padding:4px 8px;vertical-align:top;min-width:24px';
   // clean paste: the meaning stays (bold, italic, underline, lists, headings, links, tables, alignment), the clutter goes
   const KEEP = { P: 'p', DIV: 'p', H1: 'h1', H2: 'h2', H3: 'h3', H4: 'h3', H5: 'h3', H6: 'h3', BLOCKQUOTE: 'blockquote', PRE: 'pre', UL: 'ul', OL: 'ol', LI: 'li', TABLE: 'table', THEAD: 'tbody', TBODY: 'tbody', TFOOT: 'tbody', TR: 'tr', TD: 'td', TH: 'th', B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's', SUB: 'sub', SUP: 'sup', A: 'a', BR: 'br', HR: 'hr', IMG: 'img', CODE: 'code' };
@@ -145,7 +147,9 @@
   function attach(ed, opts) {
     opts = Object.assign({ groups: ['style', 'font', 'paragraph', 'insert', 'table', 'history'] }, opts || {}); css();
     const groups = typeof opts.groups === 'string' ? opts.groups.split(',').map((s) => s.trim()) : opts.groups, has = (g) => groups.includes(g);
-    const ask = opts.ask || askBox, toast = opts.toast || toastBox;
+    // the small windows go in opts.into when the app gives one (a modal <dialog>): the rest of the page is inert there
+    const host = opts.into || document.body;
+    const ask = opts.ask || ((title, text, o) => askBox(title, text, o, host)), toast = opts.toast || ((t) => toastBox(t, host));
     // the page background: kept on the box while editing; html() wraps the text in a full-width table with it (mail programs, Outlook too)
     let page = null;
     function setPage(b, quiet) { page = b && (b.color || b.image) ? b : null; paintBg(ed, page); ed.style.color = page && page.text ? page.text : ''; if (page) { if (!ed.style.backgroundColor) ed.style.backgroundColor = '#ffffff'; ed.dataset.crePage = JSON.stringify(page); } else delete ed.dataset.crePage; if (!quiet) changed(); }
@@ -186,7 +190,7 @@
       if (!window.CraftColorTool) { const i = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000', title: o.title || 'Colour', style: { width: '34px', padding: '0' }, onmousedown: saveSel }); i.onchange = () => onPick(i.value, { hex: i.value }); return i; }
       const sw = h('i', { style: { display: 'inline-block', width: '14px', height: '14px', borderRadius: '3px', border: '1px solid rgba(127,127,127,.6)', background: value, verticalAlign: 'middle' } });
       const b = h('button', { type: 'button', title: o.title || 'Colour', onmousedown: (e) => { e.preventDefault(); flush(); saveSel(); },
-        onclick: async () => { const c = await window.CraftColorTool.open(Object.assign({ anchor: b, value: /^#/.test(cur) ? cur : '#000000', alpha: false, toast }, o.tool || {})); if (!c) return; cur = c.auto ? (o.auto || '#000000') : c.extra ? (c.back || cur) : c.hex; sw.style.background = cur; onPick(cur, c); } },
+        onclick: async () => { const c = await window.CraftColorTool.open(Object.assign({ anchor: b, value: /^#/.test(cur) ? cur : '#000000', alpha: false, toast, into: host }, o.tool || {})); if (!c) return; cur = c.auto ? (o.auto || '#000000') : c.extra ? (c.back || cur) : c.hex; sw.style.background = cur; onPick(cur, c); } },
         o.label ? h('span', { style: { marginRight: '3px' } }, o.label) : null, sw, h('span', { style: { fontSize: '9px', opacity: '.7', marginLeft: '3px' } }, '▼'));
       Object.defineProperty(b, 'value', { get: () => cur, set: (v) => { cur = v; sw.style.background = v; } });
       return b;
@@ -242,7 +246,7 @@
       if (S && S.open) return S.open({ tab: tab || 'dingbat', onPick: (r) => { backSel(); const ff = S.fontFor ? S.fontFor(r).replace(/"/g, "'") : ''; document.execCommand('insertHTML', false, r.font || r.kind === 'emoji' ? `<span style="font-family:${ff}">${r.char}</span>` : r.char); changed(); } });
       const pop = h('div', { class: 'cre-pop', style: { display: 'grid', gridTemplateColumns: 'repeat(10, 28px)', gap: '3px' } }), close = () => { pop.remove(); document.removeEventListener('pointerdown', out, true); }, out = (e) => { if (!pop.contains(e.target)) close(); };
       for (const c of (tab === 'emoji' ? QUICK_EMOJI : QUICK)) pop.append(h('button', { type: 'button', style: { padding: '2px', fontSize: '15px' }, onmousedown: (e) => e.preventDefault(), onclick: () => { close(); backSel(); document.execCommand('insertText', false, c); changed(); } }, c));
-      document.body.append(pop); const r = bar.getBoundingClientRect(); pop.style.left = Math.max(8, r.left + 40) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; setTimeout(() => document.addEventListener('pointerdown', out, true));
+      host.append(pop); const r = bar.getBoundingClientRect(); pop.style.left = Math.max(8, r.left + 40) + 'px'; pop.style.top = (r.bottom + 4) + 'px'; setTimeout(() => document.addEventListener('pointerdown', out, true));
     }
     async function barcode() {
       saveSel(); await need('barcode', () => window.CraftBarcode && window.bwipjs); const B = window.CraftBarcode; if (!B || !B.open) return toast('Barcode: this page has no barcode engine (craft-barcode.js from BarcodeCraft)');
@@ -251,7 +255,7 @@
         backSel(); document.execCommand('insertHTML', false, `<img src="${src}" width="${w}" height="${hh}" alt="${String(made.value || '').replace(/[<>"&]/g, ' ').slice(0, 120)}" style="width:${w}px;height:${hh}px">`); changed();
       } catch (e) { toast('The barcode could not be put in: ' + e.message); } } });
     }
-    const tools = { ed, cmd, clipart, barcode, styleSel, changeCase, saveSel, backSel, blocks, eachBlock, changed, flush, undo: () => go(-1), redo: () => go(1), ask, toast, btn, list, colour, sep, h, cleanHtml, paintBg };
+    const tools = { ed, cmd, clipart, barcode, styleSel, changeCase, saveSel, backSel, blocks, eachBlock, changed, flush, undo: () => go(-1), redo: () => go(1), ask, toast, btn, list, colour, sep, h, cleanHtml, paintBg, into: host };
     const tk = tableKit(ed, tools), G = (id, ...kids) => { const g = h('span', { class: (opts.groupClass || 'cre-g') + ' cre-' + id }, ...kids); for (const x of EXTRA.filter((x) => x.group === id)) { try { const el = x.make(tools); if (el) g.append(el); } catch (e) { console.warn('CraftEditor tool ' + x.id, e); } } return g; };
     const bar = h('div', { class: 'cre-bar' + (opts.own ? ' cre-own' : '') });
     if (has('style')) bar.append(G('style',
@@ -313,7 +317,7 @@
       pop.append(h('b', null, '🎨 Background'), tg, h('div', { style: { fontSize: '12px', opacity: '.8' } }, 'Stationery'), gal, h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' } }, col, file, web), h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, h('span', { style: { fontSize: '12px', opacity: '.8' } }, 'Picture:'), fitSel, none),
         h('div', { style: { fontSize: '11.5px', opacity: '.7' } }, 'A page background goes round the whole message (Outlook too). Stationery keeps a plain colour under its paper, so a mail program that leaves pictures out still shows the colour (and dark papers set light text).'),
         h('div', { style: { display: 'flex', justifyContent: 'flex-end' } }, h('button', { type: 'button', onclick: close }, 'Close')));
-      document.body.append(pop); paintTabs(); const anchor = bar.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 360, anchor.left + 40)) + 'px'; pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, anchor.bottom + 4) + 'px';
+      host.append(pop); paintTabs(); const anchor = bar.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 360, anchor.left + 40)) + 'px'; pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, anchor.bottom + 4) + 'px';
       setTimeout(() => document.addEventListener('pointerdown', out, true));
     }
     for (const g of new Set(EXTRA.map((x) => x.group))) if (!['style', 'font', 'paragraph', 'insert', 'table', 'history'].includes(g) && (has(g) || opts.allExtra !== false)) bar.append(G(g));   // (an app's own group)
@@ -351,7 +355,8 @@
   // ---------------------------------------------------------------- ⊞ tables (Word-like): the table is a grid model (cells with their row,
   // column and spans), drawn again after each change, so merged cells always line up
   function tableKit(ed, T) {
-    const { changed, ask, toast, flush, h: hh } = T;
+    const { changed, ask, toast, flush, h: hh, into } = T;
+    const host = into || document.body;   // (opts.into: the note window, or any modal <dialog>)
     const cellOf = (n) => { while (n && n !== ed) { if (n.nodeType === 1 && (n.tagName === 'TD' || n.tagName === 'TH')) return n; n = n.parentNode; } return null; };
     const here = () => { const s = document.getSelection(); return s.rangeCount ? cellOf(s.getRangeAt(0).startContainer) : null; };
     let last = null;   // (the cell the cursor was in: lists and pop-ups take the focus for a moment)
@@ -449,7 +454,7 @@
       const go = (r, c) => { close(); ed.focus(); if (keep) { const s2 = document.getSelection(); s2.removeAllRanges(); s2.addRange(keep); } insert(r, c); };
       grid.addEventListener('click', (e) => { const d = e.target.dataset; if (d.r) go(+d.r, +d.c); });
       more.onclick = async () => { close(); const v = await ask('Insert table', 'Columns × rows:', { input: { value: '4 x 3' } }); const n = v && String(v).match(/(\d+)\D+(\d+)/); if (n) go(Math.max(1, Math.min(100, +n[2])), Math.max(1, Math.min(30, +n[1]))); };
-      pop.append(label, grid, more); document.body.append(pop); const r = insertBtn.getBoundingClientRect();
+      pop.append(label, grid, more); host.append(pop); const r = insertBtn.getBoundingClientRect();
       pop.style.left = Math.max(8, Math.min(innerWidth - 220, r.left)) + 'px'; pop.style.top = (r.bottom + 4 + 230 > innerHeight ? Math.max(8, r.top - 234) : r.bottom + 4) + 'px';
       setTimeout(() => document.addEventListener('pointerdown', out, true));
     });
@@ -468,7 +473,7 @@
     function showMarks() {
       clearMarks(); const s = document.getSelection(); if (!s.rangeCount || s.isCollapsed || !ed.contains(s.anchorNode)) return; const r = s.getRangeAt(0);
       for (const tb of ed.querySelectorAll('table')) { if (!r.intersectsNode(tb)) continue; const cs = [...tb.querySelectorAll('td,th')].filter((td) => td.closest('table') === tb && r.intersectsNode(td)); if (cs.length < 2) continue;
-        for (const td of cs) { const b = td.getBoundingClientRect(), m = hh('div', { style: { position: 'fixed', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', background: 'rgba(34,211,238,.18)', outline: '1.5px solid #22d3ee', outlineOffset: '-1.5px', pointerEvents: 'none', zIndex: 2147482000 } }); document.body.append(m); marks.push(m); } }
+        for (const td of cs) { const b = td.getBoundingClientRect(), m = hh('div', { style: { position: 'fixed', left: b.left + 'px', top: b.top + 'px', width: b.width + 'px', height: b.height + 'px', background: 'rgba(34,211,238,.18)', outline: '1.5px solid #22d3ee', outlineOffset: '-1.5px', pointerEvents: 'none', zIndex: 2147482000 } }); host.append(m); marks.push(m); } }
     }
     addEventListener('scroll', clearMarks, true); addEventListener('resize', clearMarks);
     // the column width: drag a cell's right edge

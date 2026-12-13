@@ -6085,6 +6085,9 @@ function openEditor(id) {
     pictureMax: 400000,
     app: 'Syncraft',
     scripts: { symbols: [], barcode: [] },
+    // The note window is modal: its own small windows (Link, Table, Symbols, Background)
+    // must go inside it, or they do nothing.
+    into: editorDialog,
     ask: (title, text, options) => askName(title, (options && options.input && options.input.value) || '', text || ''),
     toast: (message) => toast(message),
   });
