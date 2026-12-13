@@ -1287,19 +1287,18 @@ body.sectioning .stage .zoom { display: none; }
   align-items: center;
   gap: 8px;
   margin-top: 10px;
+  max-width: 100%;
 }
 .attach-find[hidden] { display: none; }
-.attach-find input {
-  flex: 1;
+.attach-find input[type="search"] {
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid #d9d2c2;
-  border-radius: 6px;
-  background: #fffdf7;
-  font: 12px var(--ui);
-  color: #23262b;
+  height: 30px;
+  font-size: 12px;
 }
-.attach-find-count { font: 11px var(--ui); color: var(--dim); white-space: nowrap; }
+.attach-find .btn.small { flex: 0 0 auto; }
+.attach-find-count { flex: 0 0 auto; font: 11px var(--ui); color: var(--dim); white-space: nowrap; }
 mark.attach-hit { background: #ffe9a8; color: #23262b; border-radius: 2px; }
 mark.attach-hit.now { background: #f5b942; }
 
