@@ -3640,7 +3640,7 @@ function renderBoard() {
   emptyEl.hidden = visible.length !== 0 || Boolean(tagFilter || wordFilter);
   renderTagFilter(visible.length);
   applyView();
-  renderPuzzle();
+  renderFrames();
 }
 
 // The space under a card, down to the next card. A card grows into free space
@@ -5205,11 +5205,12 @@ function wireBoardScroll(axis) {
 for (const axis of ['y', 'x']) wireBoardScroll(axis);
 addEventListener('resize', paintBoardScroll);
 
-/* ------------------------------------------------------------------ puzzle edge */
-// A card can wear a puzzle-piece edge. The piece is drawn behind the card, so its
-// knobs stand out round the card, and two pieces laid together read as one picture.
-const puzzleLayer = $('puzzle-layer');
-const puzzleTop = $('puzzle-top');
+/* ---------------------------------------------------------------------- frames */
+// A frame is SVG drawn round a card: filled behind it, lined over it, so what stands
+// out is filled and what cuts in reads as a line. The puzzle edge is one frame. To
+// add another, add an entry to FRAMES: a name and shape(box) in board coordinates.
+const frameLayer = $('frame-layer');
+const frameTop = $('frame-top');
 
 // One knob on the middle of a side: out for a tab, in for a socket.
 function puzzleSide(x0, y0, x1, y1, ox, oy, kind, r) {
@@ -5240,7 +5241,7 @@ function puzzleShape(box) {
     + ' Z';
 }
 
-// The box of a card, from the card itself while it moves, so the edge follows a drag.
+// The box of a card, from the card itself while it moves, so a frame follows a drag.
 function cardBox(note) {
   const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
   const px = (value, fallback) => {
@@ -5255,30 +5256,78 @@ function cardBox(note) {
   };
 }
 
-function renderPuzzle() {
-  if (!puzzleLayer) return;
+const FRAMES = {
+  puzzle: { name: 'Puzzle edge', shape: puzzleShape },
+};
+
+function frameOf(note) {
+  return note && note.frame && FRAMES[note.frame] ? note.frame : null;
+}
+
+// Pieces snapped to a card move and resize with it.
+function framePartners(note) {
+  if (!note || !frameOf(note)) return [];
+  const anchor = note.frameGroup || note.id;
+  return activeNotes().filter((n) => n.id !== note.id && frameOf(n) && (n.frameGroup || n.id) === anchor);
+}
+
+// Two framed cards that touch share one piece: the left or top card is the host.
+function snapPieces(note) {
+  const near = (a, b) => Math.abs(a - b) <= 18;
+  const cx = (n) => n.x + n.w / 2;
+  const cy = (n) => n.y + n.h / 2;
+  for (const other of activeNotes()) {
+    if (other.id === note.id || !frameOf(other) || other.frameGroup) continue;
+    if (near(note.x, other.x + other.w) && near(cy(note), cy(other))) {
+      note.x = other.x + other.w;
+      note.y = Math.round(other.y + (other.h - note.h) / 2);
+      other.frameGroup = other.frameGroup || note.id;
+      note.frameGroup = null;
+      return other;
+    }
+    if (near(note.y, other.y + other.h) && near(cx(note), cx(other))) {
+      note.y = other.y + other.h;
+      note.x = Math.round(other.x + (other.w - note.w) / 2);
+      other.frameGroup = note.id;
+      note.frameGroup = null;
+      return other;
+    }
+  }
+  return null;
+}
+
+function renderFrames() {
+  if (!frameLayer) return;
   const back = [];
   const line = [];
   for (const note of shownNotes()) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
-    if (el) el.classList.toggle('puzzle', !!note.puzzle);
-    if (!note.puzzle) continue;
-    const d = puzzleShape(cardBox(note));
+    const frame = frameOf(note);
+    if (el) el.dataset.frame = frame || '';
+    if (!frame) continue;
+    const d = FRAMES[frame].shape(cardBox(note));
     back.push(`<path d="${d}" fill="${colorHex(note.color) || '#ffd166'}"></path>`);
     line.push(`<path d="${d}"></path>`);
   }
-  puzzleLayer.innerHTML = back.join('');
-  if (puzzleTop) puzzleTop.innerHTML = line.join('');
+  frameLayer.innerHTML = back.join('');
+  if (frameTop) frameTop.innerHTML = line.join('');
 }
 
-function togglePuzzle(noteId) {
+function setFrame(noteId, frame) {
   const note = findActiveNote(noteId);
   if (!note) return;
+  const next = frame && FRAMES[frame] ? frame : null;
   mark();
-  note.puzzle = !note.puzzle;
+  note.frame = next;
+  if ('puzzle' in note) delete note.puzzle;
+  if (!next) {
+    for (const n of activeNotes()) {
+      if (n.frameGroup === note.id || n.id === note.frameGroup) n.frameGroup = null;
+    }
+  }
   persist();
   renderBoard();
-  toast(note.puzzle ? 'Puzzle edge on. Its knobs stand out round the card.' : 'Puzzle edge off.');
+  toast(next ? FRAMES[next].name + ' on.' : 'Frame off.');
 }
 
 function applyView() {
@@ -5287,8 +5336,8 @@ function applyView() {
   flowLayer.style.transform = canvas.style.transform;
   flowInside.style.transform = canvas.style.transform;
   pinLayer.style.transform = canvas.style.transform;
-  if (puzzleLayer) puzzleLayer.style.transform = canvas.style.transform;
-  if (puzzleTop) puzzleTop.style.transform = canvas.style.transform;
+  if (frameLayer) frameLayer.style.transform = canvas.style.transform;
+  if (frameTop) frameTop.style.transform = canvas.style.transform;
   $('zoom-label').textContent = Math.round(view.z * 100) + '%';
   paintBoardScroll();
 }
@@ -8329,7 +8378,9 @@ function linkMenuItems(target) {
       note && note.class !== 'index' && !note.list && !note.doc
         ? { key: 'doc', label: 'Make it a document' }
         : null,
-      { key: 'puzzle', label: note && note.puzzle ? 'Take off the puzzle edge' : 'Add a puzzle edge' },
+      { key: 'frame-puzzle', label: (note && note.frame === 'puzzle' ? '✓ ' : '') + 'Frame: puzzle edge' },
+      { key: 'frame-none', label: 'Take off the frame', off: !(note && note.frame) },
+      { key: 'frame-unsnap', label: 'Unsnap from the piece', off: !(note && note.frame && (note.frameGroup || framePartners(note).length)) },
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -8663,8 +8714,24 @@ function runLinkMenu(key, target) {
     addDocSection(target.noteId);
     return;
   }
-  if (key === 'puzzle' && target.kind === 'note') {
-    togglePuzzle(target.noteId);
+  if (target.kind === 'note' && key === 'frame-unsnap') {
+    const note = findActiveNote(target.noteId);
+    const anchor = note && (note.frameGroup || note.id);
+    if (note && anchor) {
+      mark();
+      for (const n of activeNotes()) {
+        if (n.id === anchor || n.frameGroup === anchor) n.frameGroup = null;
+      }
+      persist();
+      renderBoard();
+      toast('The pieces are apart now.');
+    }
+    return;
+  }
+  if (target.kind === 'note' && (key === 'frame-puzzle' || key === 'frame-none')) {
+    const note = findActiveNote(target.noteId);
+    const off = key === 'frame-none' || (note && note.frame === 'puzzle');
+    setFrame(target.noteId, off ? null : key.replace('frame-', ''));
     return;
   }
   if (key === 'info') {
@@ -8891,6 +8958,16 @@ function startDrag(event, el) {
   }).filter(Boolean);
   // A document carries its wheel: the cards around it move with it.
   const seen = new Set(items.map((item) => item.note.id));
+  // Snapped pieces move as one.
+  for (const item of [...items]) {
+    for (const mate of framePartners(item.note)) {
+      if (seen.has(mate.id)) continue;
+      const node = canvas.querySelector(`.note[data-id="${CSS.escape(mate.id)}"]`);
+      if (!node) continue;
+      seen.add(mate.id);
+      items.push({ note: mate, el: node, ox: mate.x, oy: mate.y });
+    }
+  }
   for (const item of [...items]) {
     if (!item.note.doc) continue;
     for (const spoke of activeNotes()) {
@@ -8928,6 +9005,7 @@ function startResize(event, el, dir) {
     oh: note.h,
     ox: note.x,
     oy: note.y,
+    partners: framePartners(note),
     moved: false,
   };
   event.preventDefault();
@@ -9305,8 +9383,16 @@ window.addEventListener('pointermove', (event) => {
     drag.el.style.top = Math.round(y) + 'px';
     drag.el.style.width = Math.round(w) + 'px';
     drag.el.style.height = Math.round(h) + 'px';
+    for (const mate of drag.partners || []) {
+      const node = canvas.querySelector(`.note[data-id="${CSS.escape(mate.id)}"]`);
+      if (!node) continue;
+      node.style.left = drag.el.style.left;
+      node.style.top = drag.el.style.top;
+      node.style.width = drag.el.style.width;
+      node.style.height = drag.el.style.height;
+    }
   }
-  renderPuzzle();
+  renderFrames();
   drawFlowLinesSoon();
 });
 
@@ -9347,7 +9433,16 @@ window.addEventListener('pointerup', (event) => {
       item.note.x = Math.round(parseFloat(item.el.style.left));
       item.note.y = Math.round(parseFloat(item.el.style.top));
     }
+    let snapped = 0;
+    for (const item of finished.items) {
+      if (!frameOf(item.note) || item.note.frameGroup) continue;
+      if (snapPieces(item.note)) snapped += 1;
+    }
     persist();
+    if (snapped) {
+      renderBoard();
+      toast('Two pieces snapped together. They move as one.');
+    }
     return;
   }
 
@@ -9355,6 +9450,12 @@ window.addEventListener('pointerup', (event) => {
   finished.note.y = Math.round(parseFloat(finished.el.style.top));
   finished.note.w = Math.round(parseFloat(finished.el.style.width));
   finished.note.h = Math.round(parseFloat(finished.el.style.height));
+  for (const mate of finished.partners || []) {
+    mate.x = finished.note.x;
+    mate.y = finished.note.y;
+    mate.w = finished.note.w;
+    mate.h = finished.note.h;
+  }
   persist();
   renderSizePanel();
 });

@@ -749,10 +749,16 @@ export function cleanNotes(list) {
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
       attachments: cleanAttachments(n.attachments),
-      puzzle: n.puzzle === true,
+      frame: n.frame === 'puzzle' || n.puzzle === true ? 'puzzle' : null,
+      frameGroup: n.frameGroup ? String(n.frameGroup) : null,
     }));
   const ids = new Set(notes.map((n) => n.id));
   const byId = new Map(notes.map((n) => [n.id, n]));
+  // A snapped piece belongs to a framed card that is still here.
+  for (const n of notes) {
+    const host = n.frameGroup ? byId.get(n.frameGroup) : null;
+    n.frameGroup = n.frame && host && host.frame && host.id !== n.id ? host.id : null;
+  }
   for (const n of notes) {
     // A flow link stays on one board, and it never makes a loop.
     if (n.flowParentId && (!ids.has(n.flowParentId) || n.flowParentId === n.id)) n.flowParentId = null;

@@ -2,12 +2,15 @@ Syncraft v1
 
 Built 2026-12-13.
 
-A card can wear a puzzle-piece edge (build 44). Right-click the card, then choose
-`Add a puzzle edge`. The piece has a socket on the top and the left and a tab on the
-right and the bottom, so a card set against another one reads as a piece that fits.
-The piece is filled behind the card and its line is drawn over the card, and the line
-follows the card while it is dragged. `Take off the puzzle edge` puts the card back.
-The choice is saved with the board.
+A card can wear a frame (builds 44 and 45). The puzzle edge is the first one. Right-click
+the card, then choose `Frame: puzzle edge`. The piece has a socket on the top and the
+left and a tab on the right and the bottom. The card's own border steps aside, and the
+piece's shape and line are the card's edge.
+
+Set two pieces edge to edge and drop one near the other: they snap together. Then one
+card moves as one piece with the other, and a resize of one sizes both. `Unsnap from the
+piece` puts them apart, and `Take off the frame` also puts the card back to a plain card.
+The frame and the snap are saved with the board.
 
 A tablet, slate or phone keeps the space for the work (build 43). Up to 900 px wide
 the library folds away behind `☰` and opens over the board; a press on the board, or
