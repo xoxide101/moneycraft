@@ -193,7 +193,7 @@
     back.addEventListener('dblclick', (e) => { const t = e.target.closest('[data-grid] [data-i]'); if (t) { chosen = items[+t.dataset.i]; insert(); } });
     back.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) { q = e.target.value; clearTimeout(timer); timer = setTimeout(() => load(), 250); } });
     back.addEventListener('change', (e) => { if (e.target.matches('[data-cat]')) { cat = e.target.value; load(); } });
-    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { shut(); e.stopPropagation(); } if (e.key === 'Enter' && chosen && !e.target.matches('[data-q]')) insert(); });
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { shut(); e.preventDefault(); e.stopPropagation(); } if (e.key === 'Enter' && chosen && !e.target.matches('[data-q]')) insert(); });
     (into || document.body || document.documentElement).append(back); $('[data-q]').focus();
     (async () => { $('[data-count]').textContent = 'Looking for the clip-art server…'; server = await findServer(); if (server) cats = await serverCats(server); else if (source === 'server') source = 'local'; await drawTabs(); await load(); })().catch((e) => { console.error(e); $('[data-count]').textContent = 'The clip art could not be read: ' + (e.message || e); });
   }

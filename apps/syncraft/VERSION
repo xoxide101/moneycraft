@@ -37,7 +37,7 @@ and /api/categories. Menu -> Clip-art server... sets the address. The picker als
 shows My pictures and the pictures kept in this browser.
 
 The shared clip-art picker now takes an `into` option: the element where its
-window goes. Syncraft gives it the note window. The name box saves on Enter. The
+window goes. Syncraft gives it the note window. Esc closes the clip-art window only. The name box saves on Enter. The
 zoom buttons sit in the top bar row, so they no longer cover Fit, the download
 link and the menu.
 
