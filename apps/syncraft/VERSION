@@ -7,17 +7,18 @@ top bar scrolls in its own row and the stage tabs scroll in their row. Before th
 page scrolled sideways at 320 and 360 px, because the top bar is wider than the screen.
 The bar keeps its zoom; it is one swipe to the right.
 
-A card can wear a frame (builds 44 to 46). The puzzle border is the first one. Right-click
+A card can wear a frame (builds 44 to 49). The puzzle border is the first one. Right-click
 the card, then choose `Frame: puzzle edge`. The border is an empty band round the card:
-it is 12 to 30 wide, and it grows with the card. The corners are cut on the slant, and
-each side has a knob in its middle: a socket on the top and the left, a tab on the right
-and the bottom. Both lines of the band are drawn, so the band is see-through. The card's
-own border steps aside, and no part of the frame covers the card or its text.
+it is 12 to 30 wide, and it grows with the card. Every side is the same (build 49): the
+corners are cut on the slant with a mitre line in each one, and a round knob stands out
+in the middle of each side. Both lines of the band are drawn, so the band is see-through.
+The card's own border steps aside, and no part of the frame covers the card or its text.
 
-Set two pieces edge to edge and drop one near the other: they snap together. Then one
-card moves as one piece with the other, and a resize of one sizes both. `Unsnap from the
-piece` puts them apart, and `Take off the frame` also puts the card back to a plain card.
-The frame and the snap are saved with the board.
+Set two pieces edge to edge and drop one near the other: they snap together. The knob of
+the left or top card then sits in a dent of the card beside it, so the two pieces lock.
+Then one card moves as one piece with the other, and a resize of one sizes both.
+`Unsnap from the piece` puts them apart, and `Take off the frame` also puts the card back
+to a plain card. The frame and the snap are saved with the board.
 
 A tablet, slate or phone keeps the space for the work (build 43). Up to 900 px wide
 the library folds away behind `☰` and opens over the board; a press on the board, or

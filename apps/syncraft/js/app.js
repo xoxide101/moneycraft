@@ -5206,9 +5206,10 @@ for (const axis of ['y', 'x']) wireBoardScroll(axis);
 addEventListener('resize', paintBoardScroll);
 
 /* ---------------------------------------------------------------------- frames */
-// A frame is SVG drawn round a card: filled behind it, lined over it, so what stands
-// out is filled and what cuts in reads as a line. The puzzle edge is one frame. To
-// add another, add an entry to FRAMES: a name and shape(box) in board coordinates.
+// A frame is SVG drawn round a card: a band outside the card, drawn with lines only,
+// so it is see-through and no part of it sits on the card. The puzzle edge is one
+// frame. To add another, add an entry to FRAMES: a name and shape(box) in board
+// coordinates.
 const frameLayer = $('frame-layer');
 const frameTop = $('frame-top');
 
@@ -5218,8 +5219,10 @@ function frameThickness(w, h) {
   return Math.max(12, Math.min(30, Math.round(Math.min(w, h) * 0.11)));
 }
 
-// One knob on the middle of a side: out for a tab, in for a socket.
-function frameSide(x0, y0, x1, y1, ox, oy, kind, r) {
+// One piece in the middle of a side: a knob out for a tab, a dent in for a socket.
+// Both are the same size, so a knob fills a dent when two cards join. The head is two
+// smooth curves, so it stays round at any size.
+function frameSide(x0, y0, x1, y1, ox, oy, kind, w, hk) {
   const mx = (x0 + x1) / 2;
   const my = (y0 + y1) / 2;
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
@@ -5227,38 +5230,49 @@ function frameSide(x0, y0, x1, y1, ox, oy, kind, r) {
   const uy = (y1 - y0) / len;
   const dir = kind === 'socket' ? -1 : 1;
   const at = (along, out) => `${(mx + ux * along + ox * out * dir).toFixed(1)} ${(my + uy * along + oy * out * dir).toFixed(1)}`;
-  // A narrow neck and a round head, like a jigsaw piece.
-  const head = r * 0.85;
-  return ` L ${at(-r * 1.2, 0)} L ${at(-head, r * 0.75)}`
-    + ` A ${head.toFixed(1)} ${head.toFixed(1)} 0 1 0 ${at(head, r * 0.75)}`
-    + ` L ${at(r * 1.2, 0)} L ${x1} ${y1}`;
+  const k = 0.5523;   // the curve of a quarter circle
+  return ` L ${at(-w, 0)}`
+    + ` C ${at(-w, hk * k)} ${at(-w * k, hk)} ${at(0, hk)}`
+    + ` C ${at(w * k, hk)} ${at(w, hk * k)} ${at(w, 0)}`
+    + ` L ${x1} ${y1}`;
 }
 
-// The frame of a card: an empty band round the card with a knob in the middle of each
-// side. Both lines of the band are drawn, so the band is see-through and nothing sits
-// on the card.
-function frameShape(box) {
+// The frame of a card: an empty band round the card with one piece in the middle of
+// each side, the same on all four. A mitre runs from each cut corner to the card's
+// corner, so the band reads as a frame. Both lines are drawn and nothing is filled, so
+// the band is see-through and no part of it sits on the card.
+// sides: 'tab' (a knob out) or 'socket' (a dent in), one per side. All tabs by default.
+function frameShape(box, sides = {}) {
   const { x, y, w, h } = box;
   const t = frameThickness(w, h);
-  const k = Math.round(t * 0.6);
-  const c = Math.round(t * 0.5);   // the corners are cut on the slant, like a frame
+  // A knob: half its width, and how far it stands out. A dent is the same size, and it
+  // stays inside the band, so it never cuts the card's edge.
+  const kw = Math.round(t * 0.55);
+  const kh = Math.round(t * 0.7);
+  const c = Math.round(t * 0.7);   // the corners are cut on the slant, like a frame
   const x0 = x - t;
   const y0 = y - t;
   const x1 = x + w + t;
   const y1 = y + h + t;
-  // The outer line: a socket on the top and the left, a tab on the right and the bottom.
+  const kind = (side) => (sides[side] === 'socket' ? 'socket' : 'tab');
+  // The outer line: one piece in the middle of every side.
   const outer = `M ${x0 + c} ${y0}`
-    + frameSide(x0 + c, y0, x1 - c, y0, 0, -1, 'socket', k)
+    + frameSide(x0 + c, y0, x1 - c, y0, 0, -1, kind('top'), kw, kh)
     + ` L ${x1} ${y0 + c}`
-    + frameSide(x1, y0 + c, x1, y1 - c, 1, 0, 'tab', k)
+    + frameSide(x1, y0 + c, x1, y1 - c, 1, 0, kind('right'), kw, kh)
     + ` L ${x1 - c} ${y1}`
-    + frameSide(x1 - c, y1, x0 + c, y1, 0, 1, 'tab', k)
+    + frameSide(x1 - c, y1, x0 + c, y1, 0, 1, kind('bottom'), kw, kh)
     + ` L ${x0} ${y1 - c}`
-    + frameSide(x0, y1 - c, x0, y0 + c, -1, 0, 'socket', k)
+    + frameSide(x0, y1 - c, x0, y0 + c, -1, 0, kind('left'), kw, kh)
     + ' Z';
   // The inner line is the card's own edge, so the band shows its thickness.
   const inner = `M ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h} L ${x} ${y + h} Z`;
-  return `${outer} ${inner}`;
+  // A mitre in each corner, from the cut to the card, like the joint of a frame.
+  const half = c / 2;
+  const mite = [[x0 + half, y0 + half], [x1 - half, y0 + half], [x1 - half, y1 - half], [x0 + half, y1 - half]]
+    .map(([mx, my], i) => ` M ${mx} ${my} L ${[x, x + w, x + w, x][i]} ${[y, y, y + h, y + h][i]}`)
+    .join('');
+  return `${outer} ${inner}${mite}`;
 }
 
 // The box of a card, from the card itself while it moves, so a frame follows a drag.
@@ -5317,6 +5331,23 @@ function snapPieces(note) {
   return null;
 }
 
+// The sides of a card that face a joined card. The card on the left or the top shows a
+// dent on that side, so the knob of its neighbour shows through it and the two lock.
+function frameSeams(note, box) {
+  const sides = {};
+  const near = (a, b) => Math.abs(a - b) <= 30;
+  const t = frameThickness(box.w, box.h);
+  for (const other of framePartners(note)) {
+    const ob = cardBox(other);
+    const gap = t + frameThickness(ob.w, ob.h);
+    const row = near(box.y + box.h / 2, ob.y + ob.h / 2);
+    const col = near(box.x + box.w / 2, ob.x + ob.w / 2);
+    if (row && near(box.x, ob.x + ob.w + gap)) sides.left = 'socket';
+    if (col && near(box.y, ob.y + ob.h + gap)) sides.top = 'socket';
+  }
+  return sides;
+}
+
 function renderFrames() {
   if (!frameLayer) return;
   const line = [];
@@ -5325,7 +5356,8 @@ function renderFrames() {
     const frame = frameOf(note);
     if (el) el.dataset.frame = frame || '';
     if (!frame) continue;
-    const d = FRAMES[frame].shape(cardBox(note));
+    const box = cardBox(note);
+    const d = FRAMES[frame].shape(box, frameSeams(note, box));
     line.push(`<path d="${d}"></path>`);
   }
   frameLayer.innerHTML = '';

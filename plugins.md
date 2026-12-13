@@ -194,6 +194,17 @@ wide (`frameThickness`, 11% of the card's short side). Its two lines are the car
 and the outer line, with cut corners and one knob a side, so the band is see-through and
 nothing covers the card. Two bands that meet leave a gap of both widths.
 
+**Build 49.** One shape on all four sides. Before this, the top and the left had a dent
+and the right and the bottom a knob, which read as two different borders. `frameSide`
+now draws one knob with two smooth curves (no arc, so it stays round at any size), half
+width `0.55t` and height `0.7t`, so a dent stays inside the band. A mitre line runs from
+each cut corner to the card's corner. `frameShape(box, sides)` takes one kind a side, all
+knobs by default. `frameSeams` gives a card a dent on the side that faces a joined card
+on its left or above it, so the knob of that card fills the dent and the pieces lock.
+
+Every window was checked at 360 px: all thirteen are `100vw` at 620 px and under, none
+overflows, and the page does not widen (`pageWidth` 360).
+
 ---
 
 ## 5. Try a real clip-art server
