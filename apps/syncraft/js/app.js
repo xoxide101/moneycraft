@@ -6085,6 +6085,8 @@ function openEditor(id) {
     pictureMax: 400000,
     app: 'Syncraft',
     scripts: { symbols: [], barcode: [] },
+    // No barcode engine ships with this app, so no Barcode button.
+    barcode: false,
     // The note window is modal: its own small windows (Link, Table, Symbols, Background)
     // must go inside it, or they do nothing.
     into: editorDialog,

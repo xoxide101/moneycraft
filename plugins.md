@@ -113,7 +113,7 @@ readable and clickable at 360 px wide.
 
 ---
 
-## 4. Move Syncraft's local changes into the master copies
+## 4. Move Syncraft's local changes into the master copies  (done — Syncraft now takes the masters)
 
 Syncraft patches the shared files. Move each change up, then Syncraft can use the
 master copy with no local edit.
@@ -132,6 +132,11 @@ picker. It uses `js/vendor/clipart-picker.js` as it is.
 - Copy the new master `craft-editor.js` into a test app. Run its vendor check
   (Syncraft: `node check-vendor.mjs`) and its tests (`npm test`).
 - The bar must read `Picture`, `Clip art`, `Document`, and have no Barcode button.
+
+**Done (build 37).** Syncraft now carries the PluginsCraft masters of
+`craft-editor.js` (v2), `clipart-picker.js`, `craft-color-tool.js` and the new
+`craft-docs.js`. Local edits left: the store prefix in the colour tool, and
+`barcode: false` at `CraftEditor.mount()` (this app ships no barcode engine).
 
 ---
 

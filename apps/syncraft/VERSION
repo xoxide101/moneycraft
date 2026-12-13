@@ -2,6 +2,17 @@ Syncraft v1
 
 Built 2026-12-12.
 
+The shared editor is now the new master from PluginsCraft (v2), with the clip-art
+picker and the colour tool beside it, and the new `craft-docs.js` (documents in and
+out). The bar is a row of rounded groups; it never grows wider than its box, and the
+app's own CSS can no longer stretch its buttons. `☰` at the end of the bar picks the
+sections to show (Everything, Writing, Mail, Simple, or a mix), kept in this app
+alone. Tables have `⇲ Size` (100%, −10%, three quarters, half, contents, even
+columns, and left / centred / right), more borders, and `⚙ More` (cell padding,
+banded rows, header column, cell text, sort by column, copy for Excel or CSV, table
+to text). Document opens Word, OpenDocument, RTF, web pages, Markdown, text, CSV and
+JSON. The colour tool opens inside the note window.
+
 The shared editor now takes an `into` option: the element where its small windows
 go (Link, Table, Symbols, Background, asks). Syncraft gives it the note window, so
 those windows work while the note is open. The colour tool (`craft-color-tool.js`)
