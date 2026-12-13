@@ -4,7 +4,7 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=15';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=16';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, shortCode } from './cards.js?v=19';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
@@ -3994,10 +3994,38 @@ function renderInk() {
   if (selInk !== null && selInk >= strokes.length) selInk = null;
   drawInk(inkLayer, strokes, penOn, penOn ? -1 : selInk);
   inkLayer.style.display = sectionView ? 'none' : '';
+  renderInkEdit();
+}
+
+// The picked line shows a small panel: its colour and its thickness. Both
+// change the line at once, so a drawing can be fixed after it is drawn.
+function renderInkEdit() {
+  const panel = $('ink-edit');
+  if (!panel) return;
+  const stroke = selInk !== null ? inkStrokes()[selInk] : null;
+  panel.hidden = !stroke;
+  if (!stroke) return;
+  const colour = $('ink-edit-color');
+  if (colour) colour.value = stroke.color || '#1f2228';
+  const width = $('ink-edit-width');
+  if (width) width.value = String(Number(stroke.width) || 3);
+}
+
+function changePickedInk(patch) {
+  const board = activeBoard();
+  const stroke = selInk !== null && board && Array.isArray(board.ink) ? board.ink[selInk] : null;
+  if (!stroke) return;
+  mark();
+  if (patch.color) stroke.color = patch.color;
+  if (patch.width) stroke.width = Math.max(1, Math.min(24, patch.width));
+  persist();
+  renderInk();
+  toast('The line changed.');
 }
 
 function setPen(on) {
   penOn = !!on;
+  if (penOn) setEraser(false, true);
   inkToggle.classList.toggle('on', penOn);
   inkToggle.setAttribute('aria-pressed', penOn ? 'true' : 'false');
   inkLayer.classList.toggle('pen', penOn);
@@ -5041,8 +5069,52 @@ function boardPoint(event) {
   ];
 }
 
+// Rub out: a drag over the board removes the lines it touches.
+let eraserOn = false;
+let rubStart = false;
+
+function setEraser(on, quiet = false) {
+  eraserOn = !!on;
+  if (eraserOn && penOn) setPen(false);
+  const button = $('ink-erase');
+  if (button) {
+    button.classList.toggle('on', eraserOn);
+    button.setAttribute('aria-pressed', eraserOn ? 'true' : 'false');
+  }
+  inkLayer.classList.toggle('erase', eraserOn);
+  if (!quiet) toast(eraserOn ? 'Rub out is on. Drag over the lines to remove them.' : 'Rub out is off.');
+}
+
+function rubInkAt(event) {
+  const board = activeBoard();
+  if (!board || !Array.isArray(board.ink) || !board.ink.length) return;
+  const index = inkAt(event.clientX, event.clientY);
+  if (index === null || !board.ink[index]) return;
+  if (!rubStart) {
+    rubStart = true;
+    mark();
+  }
+  board.ink.splice(index, 1);
+  if (selInk !== null && selInk >= board.ink.length) selInk = null;
+  renderInk();
+}
+
+function endRub() {
+  if (!rubStart) return;
+  rubStart = false;
+  persist();
+  renderInk();
+  renderChrome();
+  toast('Line removed. Undo brings it back.');
+}
+
 function inkStart(event) {
-  if (!penOn || sectionView || event.button !== 0 || event.isPrimary === false) return;
+  if (sectionView || event.button !== 0 || event.isPrimary === false) return;
+  if (eraserOn) {
+    rubInkAt(event);
+    return;
+  }
+  if (!penOn) return;
   const board = activeBoard();
   if (!board) return;
   event.preventDefault();
@@ -5056,6 +5128,10 @@ function inkStart(event) {
 }
 
 function inkMove(event) {
+  if (eraserOn) {
+    if (event.buttons === 1) rubInkAt(event);
+    return;
+  }
   if (!inkDraw || event.pointerId !== inkDraw.pointerId) return;
   event.preventDefault();
   const point = boardPoint(event);
@@ -6812,14 +6888,65 @@ function renderCaptureChips() {
   }).join('');
 }
 
+// Where the picture sits in its card, and how large it shows. 50/50 is the
+// middle, and a size of 1 fills the card.
+function picturePlace(capture) {
+  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  return {
+    x: Math.max(0, Math.min(100, num(capture && capture.picX, 50))),
+    y: Math.max(0, Math.min(100, num(capture && capture.picY, 50))),
+    z: Math.max(1, Math.min(4, num(capture && capture.picZoom, 1))),
+  };
+}
+
+function paintPicture(el, place) {
+  el.style.setProperty('--pic-x', place.x + '%');
+  el.style.setProperty('--pic-y', place.y + '%');
+  el.style.setProperty('--pic-z', place.z);
+}
+
+// A drag on the preview moves the picture inside its frame, so the person sees
+// the crop before it is saved.
+function dragPictureIn(frame) {
+  frame.addEventListener('pointerdown', (event) => {
+    if (!captureDraft || !captureDraft.image || event.button !== 0) return;
+    event.preventDefault();
+    const rect = frame.getBoundingClientRect();
+    const start = { x: event.clientX, y: event.clientY };
+    const from = picturePlace(captureDraft);
+    const move = (e) => {
+      if (!captureDraft) return;
+      const dx = ((e.clientX - start.x) / Math.max(1, rect.width) / from.z) * 100;
+      const dy = ((e.clientY - start.y) / Math.max(1, rect.height) / from.z) * 100;
+      captureDraft.picX = Math.max(0, Math.min(100, Math.round((from.x - dx) * 10) / 10));
+      captureDraft.picY = Math.max(0, Math.min(100, Math.round((from.y - dy) * 10) / 10));
+      paintPicture(frame, picturePlace(captureDraft));
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+}
+
 function renderCapturePreview() {
   capturePreviewEl.replaceChildren();
   if (!captureDraft) return;
   if (captureDraft.image) {
+    const frame = document.createElement('div');
+    frame.className = 'capture-frame';
+    frame.title = 'Drag the picture to move it inside the card';
     const img = document.createElement('img');
     img.src = captureDraft.image;
     img.alt = captureDraft.fileName || 'Captured image';
-    capturePreviewEl.append(img);
+    paintPicture(frame, picturePlace(captureDraft));
+    frame.append(img);
+    dragPictureIn(frame);
+    capturePreviewEl.append(frame);
   }
   if (captureDraft.fileName) {
     const line = document.createElement('div');
@@ -6838,6 +6965,10 @@ function renderCapturePreview() {
   const has = Boolean(captureDraft.image);
   capturePicturePick.textContent = has ? 'Change the picture…' : 'Choose a picture…';
   capturePictureOff.hidden = !has;
+  const place = $('capture-place');
+  if (place) place.hidden = !has;
+  const zoom = $('capture-picture-zoom');
+  if (zoom && has) zoom.value = String(Math.round(picturePlace(captureDraft).z * 100));
 }
 
 function renderCaptureResults() {
@@ -6871,6 +7002,9 @@ function openCaptureEditor(note) {
       text: note.text || '',
       title: note.title || '',
       image: capture.image || '',
+      picX: capture.picX,
+      picY: capture.picY,
+      picZoom: capture.picZoom,
       fileName: capture.fileName || '',
       mime: capture.mime || '',
       type: capture.type,
@@ -6906,6 +7040,9 @@ function openCaptureDialog(draft, editId = null) {
     fileName,
     mime: draft.mime || '',
     size: draft.size || 0,
+    picX: Number.isFinite(draft.picX) ? draft.picX : 50,
+    picY: Number.isFinite(draft.picY) ? draft.picY : 50,
+    picZoom: Number.isFinite(draft.picZoom) && draft.picZoom > 0 ? draft.picZoom : 1,
     type,
     form: FORM_NAMES.includes(draft.form) ? draft.form : CAPTURE_FORM[type] || 'Idea',
     subcategory: truncateTitle(draft.subcategory) || 'General',
@@ -6931,7 +7068,7 @@ function saveCaptureEdit() {
   const note = findActiveNote(captureEditId);
   if (!note || !note.capture || !captureDraft) return false;
   const { type, form, link } = captureDraft;
-  const beforeCapture = { type: note.capture.type, form: note.capture.form, linkId: note.capture.linkId, linkLabel: note.capture.linkLabel, linkKind: note.capture.linkKind, image: note.capture.image, fileName: note.capture.fileName, mime: note.capture.mime };
+  const beforeCapture = { type: note.capture.type, form: note.capture.form, linkId: note.capture.linkId, linkLabel: note.capture.linkLabel, linkKind: note.capture.linkKind, image: note.capture.image, fileName: note.capture.fileName, mime: note.capture.mime, picX: note.capture.picX, picY: note.capture.picY, picZoom: note.capture.picZoom };
   const beforeNote = { title: note.title, subcategory: note.subcategory, info: note.info, color: note.color };
   mark();
   note.capture.type = type;
@@ -6942,6 +7079,9 @@ function saveCaptureEdit() {
   note.capture.image = captureDraft.image || '';
   note.capture.fileName = captureDraft.fileName || '';
   note.capture.mime = captureDraft.mime || '';
+  note.capture.picX = picturePlace(captureDraft).x;
+  note.capture.picY = picturePlace(captureDraft).y;
+  note.capture.picZoom = picturePlace(captureDraft).z;
   note.title = truncateTitle(captureTitleEl.value.trim());
   note.subcategory = truncateTitle(captureSubcategoryEl.value) || 'General';
   note.info = String(captureInfoEl.value || '').trim().slice(0, 2000);
@@ -8567,6 +8707,9 @@ function linkMenuItems(target) {
       selected.size > 1 ? { key: 'frame-picked', label: 'Frame the selection (' + selected.size + ' cards)' } : null,
       selected.size > 1 ? { key: 'frame-picked-off', label: 'Take off the selection frame', off: !framesHoldingPicked().length } : null,
       note ? { key: 'picture', label: note.capture && note.capture.image ? 'Change the picture…' : 'Add a picture…' } : null,
+      note && note.capture && note.capture.image ? { key: 'picture-place', label: 'Move or crop the picture…' } : null,
+      note && note.capture && note.capture.image ? { key: 'picture-grow', label: 'Grow the card for the picture' } : null,
+      note && note.capture && note.capture.image && note.capture.picGrow ? { key: 'picture-grow-off', label: 'Keep the picture small again' } : null,
       note && note.capture && note.capture.image ? { key: 'picture-off', label: 'Take the picture off' } : null,
       note && note.chart ? { key: 'chart-data', label: 'Change the chart data…' } : null,
       { key: 'thread', label: 'Show this thread' },
@@ -8922,6 +9065,25 @@ function runLinkMenu(key, target) {
   }
   if (target.kind === 'note' && key === 'picture-off') {
     takePictureOff(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture-place') {
+    openCaptureEditor(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture-grow') {
+    growCardForPicture(findActiveNote(target.noteId));
+    return;
+  }
+  if (target.kind === 'note' && key === 'picture-grow-off') {
+    const note = findActiveNote(target.noteId);
+    if (note && note.capture) {
+      mark();
+      note.capture.picGrow = false;
+      persist();
+      renderBoard();
+      toast('The picture sits at the top of the card again.');
+    }
     return;
   }
   if (target.kind === 'note' && key === 'chart-data') {
@@ -10303,6 +10465,24 @@ capturePictureOff.addEventListener('click', () => {
   captureDraft.fileName = '';
   captureDraft.mime = '';
   captureDraft.size = 0;
+  captureDraft.picX = 50;
+  captureDraft.picY = 50;
+  captureDraft.picZoom = 1;
+  renderCapturePreview();
+});
+
+$('capture-picture-zoom').addEventListener('input', (event) => {
+  if (!captureDraft || !captureDraft.image) return;
+  captureDraft.picZoom = Math.max(1, Math.min(4, (Number(event.target.value) || 100) / 100));
+  const frame = capturePreviewEl.querySelector('.capture-frame');
+  if (frame) paintPicture(frame, picturePlace(captureDraft));
+});
+
+$('capture-picture-centre').addEventListener('click', () => {
+  if (!captureDraft) return;
+  captureDraft.picX = 50;
+  captureDraft.picY = 50;
+  captureDraft.picZoom = 1;
   renderCapturePreview();
 });
 
@@ -10321,9 +10501,38 @@ function takePictureOff(note) {
   note.capture.image = '';
   note.capture.fileName = '';
   note.capture.mime = '';
+  note.capture.picX = 50;
+  note.capture.picY = 50;
+  note.capture.picZoom = 1;
+  note.capture.picGrow = false;
   persist();
   renderBoard();
   toast('The picture is off the card.');
+}
+
+// The card grows until the whole picture fits its width. The person can stop it
+// with the corner handles, or with the menu item that keeps the picture small.
+function growCardForPicture(note) {
+  if (!note || !note.capture || !note.capture.image) return;
+  const img = new Image();
+  img.onload = () => {
+    const ratio = img.naturalHeight / Math.max(1, img.naturalWidth);
+    const wide = Math.max(160, note.w - 20);
+    const want = Math.round(wide * ratio) + 110;
+    if (want <= note.h + 4) {
+      toast('The card is as tall as the picture now.');
+      return;
+    }
+    mark();
+    note.capture.picGrow = true;
+    note.h = Math.min(NOTE_MAX_H, want);
+    if (!persist()) return;
+    renderBoard();
+    selectNote(note.id);
+    toast('The card grew for the picture. Keep it this tall or use its handles.');
+  };
+  img.onerror = () => toast('The shape of this picture could not be read.');
+  img.src = note.capture.image;
 }
 
 $('card-picture-input').addEventListener('change', async (event) => {
@@ -10351,6 +10560,9 @@ $('card-picture-input').addEventListener('change', async (event) => {
       image,
     };
   }
+  note.capture.picX = 50;
+  note.capture.picY = 50;
+  note.capture.picZoom = 1;
   if (!persist()) {
     toast('The browser is full. This picture was not saved.');
     return;
@@ -11484,6 +11696,12 @@ inkLayer.addEventListener('pointerup', inkEnd);
 inkLayer.addEventListener('pointercancel', inkEnd);
 window.addEventListener('pointerup', (event) => { if (inkDraw) inkEnd(event); });
 inkToggle.addEventListener('click', () => setPen(!penOn));
+$('ink-erase').addEventListener('click', () => setEraser(!eraserOn));
+inkLayer.addEventListener('pointerup', endRub);
+window.addEventListener('pointerup', endRub);
+$('ink-edit-color').innerHTML = inkColorEl.innerHTML;
+$('ink-edit-color').addEventListener('change', (event) => changePickedInk({ color: event.target.value }));
+$('ink-edit-width').addEventListener('change', (event) => changePickedInk({ width: Number(event.target.value) || 3 }));
 inkColorEl.addEventListener('change', () => { penColor = String(inkColorEl.value || '#1f2228'); });
 inkUndo.addEventListener('click', removeLastStroke);
 inkClear.addEventListener('click', clearInk);

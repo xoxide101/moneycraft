@@ -2,7 +2,7 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=15';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=16';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -688,7 +688,7 @@ export function renderNote(note, ctx) {
   const isLoose = Boolean(note.loose);
   const capture = note.capture || null;
   const el = document.createElement('article');
-  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (capture && capture.image && capture.picGrow ? ' pic-grow' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
   el.dataset.id = note.id;
   el.dataset.class = note.class;
   el.dataset.color = note.color;
@@ -798,6 +798,11 @@ export function renderNote(note, ctx) {
   if (capture && capture.image) {
     const media = document.createElement('div');
     media.className = 'capture-media';
+    const place = picturePlace(capture);
+    media.style.setProperty('--pic-x', place.x + '%');
+    media.style.setProperty('--pic-y', place.y + '%');
+    media.style.setProperty('--pic-z', place.z);
+    media.title = 'Right-click the card to move or crop the picture';
     const img = document.createElement('img');
     img.src = capture.image;
     img.alt = capture.fileName || 'Captured image';
@@ -860,6 +865,17 @@ export function renderNote(note, ctx) {
   }
   el.append(flowPinButton(), ...resizeHandles());
   return el;
+}
+
+// Where the picture sits in its card, and how large it shows. 50/50 is the
+// middle, and a size of 1 fills the card.
+export function picturePlace(capture) {
+  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  return {
+    x: Math.max(0, Math.min(100, num(capture && capture.picX, 50))),
+    y: Math.max(0, Math.min(100, num(capture && capture.picY, 50))),
+    z: Math.max(1, Math.min(4, num(capture && capture.picZoom, 1))),
+  };
 }
 
 export function restMark() {

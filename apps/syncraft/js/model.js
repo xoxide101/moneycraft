@@ -610,6 +610,13 @@ export function wordText(xml) {
   return lines.join('\n');
 }
 
+// A number for a picture's place and size, kept inside its limits.
+function clampPlace(value, fallback, low, high) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(low, Math.min(high, Math.round(number * 10) / 10));
+}
+
 export function cleanCapture(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const type = CAPTURE_TYPES.includes(raw.type) ? raw.type : 'Note';
@@ -626,6 +633,10 @@ export function cleanCapture(raw) {
     fileName: raw.fileName ? truncateTitle(raw.fileName) : '',
     mime: raw.mime ? String(raw.mime).slice(0, 80) : '',
     image,
+    picX: clampPlace(raw.picX, 50, 0, 100),
+    picY: clampPlace(raw.picY, 50, 0, 100),
+    picZoom: clampPlace(raw.picZoom, 1, 1, 4),
+    picGrow: Boolean(raw.picGrow),
   };
 }
 

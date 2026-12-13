@@ -25,6 +25,19 @@ Right-click a card and choose `Add a picture…` or `Change the picture…`, or 
 picture off`. A picture card's own `Edit details` window has the same buttons, so the
 picture changes there too. A picture stays under 1.3 MB.
 
+Move or crop a picture in its card (build 54). Right-click a picture card and choose
+`Move or crop the picture…`. Drag the picture in the small window to pick the part that
+shows, move the size slider to zoom in, and press `Centre it` to go back to the middle.
+The card keeps the crop when it moves, and the board keeps it after a reload.
+`Grow the card for the picture` makes the card tall enough for the whole picture, and
+`Keep the picture small again` puts the picture back at the top of the card. The corner
+handles still change the size.
+
+A drawing can change after it is drawn (build 54). Click a line to pick it: the bar then
+shows its colour and its thickness, and a change to either one changes that line. The
+new `⌫` button turns on rub out. Drag over the lines you want to remove; a press on Esc,
+or a click on the button, stops it. Undo brings a rubbed line back.
+
 A chart card changes its data (build 53). Right-click it and choose `Change the chart
 data…`, or use the `Data` button on the card. Write one name and one value for each
 pair, with a `;` between pairs, like `Plan 3; Build 6; Test 4`. The type is the list on

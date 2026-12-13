@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=155" />
+    <link rel="stylesheet" href="./app.css?v=156" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -183,8 +183,18 @@
             <option value="#1971c2">Blue</option>
             <option value="#2f9e44">Green</option>
           </select>
+          <button id="ink-erase" class="zb" type="button" title="Rub out: drag over a line to remove it" aria-pressed="false">⌫</button>
           <button id="ink-undo" class="zb" type="button" title="Remove the last stroke">↶</button>
           <button id="ink-clear" class="zb" type="button" title="Clear the ink on this board">🗑</button>
+          <span id="ink-edit" class="ink-edit" hidden>
+            <select id="ink-edit-color" title="Colour of the picked line" aria-label="Colour of the picked line"></select>
+            <select id="ink-edit-width" title="Thickness of the picked line" aria-label="Thickness of the picked line">
+              <option value="1">Thin</option>
+              <option value="3">Normal</option>
+              <option value="6">Bold</option>
+              <option value="12">Heavy</option>
+            </select>
+          </span>
           <span class="ink-sep" aria-hidden="true"></span>
           <button id="flow-toggle" class="zb" type="button" title="Flow: drag a pin to a card above. Click a string to style or cut it." aria-pressed="false">⛓</button>
           <button id="flow-unlink" class="zb" type="button" title="Cut the selected string, or the strings on the selected card">✂</button>
@@ -294,6 +304,13 @@
         <div class="capture-picture">
           <button type="button" class="btn outline" id="capture-picture-pick">Choose a picture…</button>
           <button type="button" class="btn outline" id="capture-picture-off" hidden>Take the picture off</button>
+        </div>
+        <div class="capture-place" id="capture-place" hidden>
+          <label class="capture-zoom">
+            <span>Picture size</span>
+            <input id="capture-picture-zoom" type="range" min="100" max="300" step="5" value="100" />
+          </label>
+          <button type="button" class="btn outline" id="capture-picture-centre">Centre it</button>
         </div>
         <label class="field">
           <span>Title (optional)</span>
@@ -650,6 +667,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=164"></script>
+    <script type="module" src="./js/app.js?v=165"></script>
   </body>
 </html>
