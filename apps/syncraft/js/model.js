@@ -897,7 +897,13 @@ export const CHART_TYPES = [
   { v: 'donut', label: 'Donut' },
   { v: 'line', label: 'Line' },
   { v: 'area', label: 'Area' },
+  { v: 'step', label: 'Line steps' },
   { v: 'scatter', label: 'Scatter' },
+  { v: 'bubble', label: 'Bubbles' },
+  { v: 'lollipop', label: 'Stems' },
+  { v: 'funnel', label: 'Funnel' },
+  { v: 'pyramid', label: 'Pyramid' },
+  { v: 'radar', label: 'Radar' },
 ];
 
 export const DOC_KINDS = [

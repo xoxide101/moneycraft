@@ -3747,6 +3747,8 @@ body.sectioning .stage .object-bar { display: none; }
 .editor-preview-frame .capture-media:active { cursor: grabbing; }
 .editor-preview-note { margin: 0; font: 11px var(--ui); color: var(--dim); text-align: center; }
 .editor-ink-count { margin: 0; font-size: 12px; }
+.editor-pane .capture-results { max-height: 240px; overflow: auto; }
+.editor-pane .capture-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .editor-picture-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .editor-pane-block {

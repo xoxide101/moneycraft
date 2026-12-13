@@ -2,6 +2,19 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A chart has six more shapes (build 60): Line steps, Bubbles, Stems, Funnel, Pyramid
+and Radar. The chart window shows every shape in the card preview, so you see the
+change before Save.
+
+The card window has a `Details` tab (build 60). It holds the type chips, the step in
+the ladder and the search for a link. A plain card gets a type here, and its picture,
+files, chart and ink stay. The old capture window now opens only when you add a new
+thing; `Edit details` on a card opens this tab.
+
+The picture and chart preview waits 140 ms after a key, so typing stays smooth.
+The dead picture code is gone: the old card picture menu, its hidden file box and its
+five helper functions.
+
 The previews in the card window show the card itself (build 59). The Picture tab and the
 Chart tab draw the card with its own width and height, then make it smaller to fit the
 window. So the preview has the same shape as the card on the board, with its tape, its

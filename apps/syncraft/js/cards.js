@@ -2,7 +2,7 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=17';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=18';
 import { SVG_NS, strokeEl } from './ink.js?v=2';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -514,7 +514,7 @@ export function excerptEl(note, ctx) {
   return el;
 }
 
-// A chart card: a small set of values drawn as one of nine chart types.
+// A chart card: a small set of values drawn as one of fifteen chart types.
 export function chartSeries(note) {
   const data = (note.chart && note.chart.data) || [];
   return data.length ? data : [{ label: 'A', value: 3 }, { label: 'B', value: 5 }, { label: 'C', value: 2 }];
@@ -607,6 +607,73 @@ export function chartSvg(note, width, height) {
     pts.forEach((p, i) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.6" fill="${colour(0)}"/>`));
     data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
     parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else if (type === 'step') {
+    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
+    const pts = data.map((item, i) => [pad.l + i * step, pad.t + innerH - (Math.max(0, Number(item.value) || 0) / max) * innerH]);
+    const d = pts.map((p, i) => (i === 0 ? `M ${p[0]} ${p[1]}` : `H ${p[0]} V ${p[1]}`)).join(' ');
+    parts.push(`<path d="${d}" fill="none" stroke="${colour(0)}" stroke-width="2"/>`);
+    pts.forEach((p) => parts.push(`<circle cx="${p[0]}" cy="${p[1]}" r="2.4" fill="${colour(0)}"/>`));
+    data.forEach((item, i) => parts.push(label(item.label, pts[i][0], pad.t + innerH + 12)));
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else if (type === 'bubble') {
+    const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const x = pad.l + i * step;
+      const y = pad.t + innerH - (value / max) * innerH;
+      const r = 3 + Math.sqrt(value / max) * 10;
+      parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${colour(i)}" fill-opacity="0.55" stroke="${colour(i)}"/>`);
+      parts.push(label(item.label, x, pad.t + innerH + 12));
+    });
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else if (type === 'lollipop') {
+    const gap = innerW / Math.max(1, data.length);
+    data.forEach((item, i) => {
+      const value = Math.max(0, Number(item.value) || 0);
+      const h = (value / max) * innerH;
+      const x = pad.l + i * gap + gap / 2;
+      const y = pad.t + innerH - h;
+      parts.push(`<line x1="${x}" y1="${pad.t + innerH}" x2="${x}" y2="${y}" stroke="${colour(i)}" stroke-width="2"/>`);
+      parts.push(`<circle cx="${x}" cy="${y}" r="4" fill="${colour(i)}"/>`);
+      parts.push(label(item.label, x, pad.t + innerH + 12));
+    });
+    parts.push(`<line x1="${pad.l}" y1="${pad.t + innerH}" x2="${pad.l + innerW}" y2="${pad.t + innerH}" stroke="#d8d0bd"/>`);
+  } else if (type === 'funnel' || type === 'pyramid') {
+    const rows = Math.max(1, data.length);
+    const rowH = innerH / rows;
+    const ordered = type === 'pyramid' ? [...data].reverse() : data;
+    const widths = ordered.map((item) => Math.max(14, (Math.max(0, Number(item.value) || 0) / max) * innerW));
+    // A funnel starts as wide as the chart. A pyramid starts at a narrow tip.
+    let above = type === 'pyramid' ? Math.max(14, widths[0] * 0.45) : innerW;
+    widths.forEach((bottom, i) => {
+      const y = pad.t + i * rowH;
+      const x0 = pad.l + (innerW - above) / 2;
+      const x1 = pad.l + (innerW - bottom) / 2;
+      parts.push(`<path d="M ${x0} ${y} L ${x0 + above} ${y} L ${x1 + bottom} ${y + rowH - 2} L ${x1} ${y + rowH - 2} Z" fill="${colour(i)}" opacity="0.9"/>`);
+      parts.push(`<text x="${pad.l + innerW / 2}" y="${y + rowH / 2 + 3}" text-anchor="middle" font-size="8" fill="#fffdf7">${esc(String(ordered[i].label).slice(0, 12))}</text>`);
+      above = bottom;
+    });
+  } else if (type === 'radar') {
+    const cx = W / 2;
+    const cy = H / 2 + 2;
+    const r = Math.min(innerW, innerH) / 2 - 2;
+    const n = Math.max(3, data.length);
+    const at = (i, share) => {
+      const ang = -Math.PI / 2 + (i / n) * Math.PI * 2;
+      return [cx + Math.cos(ang) * r * share, cy + Math.sin(ang) * r * share];
+    };
+    [0.33, 0.66, 1].forEach((ring) => {
+      const points = Array.from({ length: n }, (_, i) => at(i, ring).join(',')).join(' ');
+      parts.push(`<polygon points="${points}" fill="none" stroke="#e4dbc7"/>`);
+    });
+    data.forEach((item, i) => {
+      const [x, y] = at(i, 1);
+      parts.push(`<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#e4dbc7"/>`);
+      parts.push(label(item.label, cx + (x - cx) * 1.16, cy + (y - cy) * 1.16 + 3));
+    });
+    const shares = data.map((item) => Math.max(0.05, Math.min(1, (Math.max(0, Number(item.value) || 0)) / max)));
+    const shape = data.map((item, i) => at(i, shares[i]).join(',')).join(' ');
+    parts.push(`<polygon points="${shape}" fill="${colour(0)}" fill-opacity="0.28" stroke="${colour(0)}" stroke-width="2"/>`);
   } else {
     const step = data.length > 1 ? innerW / (data.length - 1) : innerW;
     data.forEach((item, i) => {
