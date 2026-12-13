@@ -279,11 +279,10 @@
     if (has('insert')) bar.append(G('insert',
       btn('―', 'A line across', () => cmd('insertHorizontalRule')),
       btn('🔗', 'Link', async () => { saveSel(); const u = await ask('Link', 'The web address:', { input: { value: 'https://' } }); if (u) { backSel(); document.execCommand('createLink', false, u); changed(); } }),
-      btn('🖼', 'Picture in the text', () => { saveSel(); const i = h('input', { type: 'file', accept: 'image/*' }); i.onchange = () => { const f = i.files[0]; if (!f) return; const max = opts.pictureMax || 1.5e6; if (f.size > max) return toast('Pictures in the text: up to ' + (max / 1e6).toFixed(1) + ' MB'); const r = new FileReader(); r.onload = () => { backSel(); document.execCommand('insertImage', false, r.result); changed(); }; r.readAsDataURL(f); }; i.click(); }),
+      btn('Picture', 'Put a picture from your computer in the text', () => { saveSel(); const i = h('input', { type: 'file', accept: 'image/*' }); i.onchange = () => { const f = i.files[0]; if (!f) return; const max = opts.pictureMax || 1.5e6; if (f.size > max) return toast('Pictures in the text: up to ' + (max / 1e6).toFixed(1) + ' MB'); const r = new FileReader(); r.onload = () => { backSel(); document.execCommand('insertImage', false, r.result); changed(); }; r.readAsDataURL(f); }; i.click(); }),
       has('table') ? tk.insertBtn : null,
-      btn('🖼 Clip art', 'A picture from the clip-art library (the server, this browser, My pictures)', () => clipart((src, pic) => { backSel(); document.execCommand('insertHTML', false, `<img src="${src}" alt="${String(pic.name || 'clip art').replace(/["<>&]/g, '')}" style="max-width:100%">`); changed(); })),
+      btn('Clip art', 'A picture from the clip-art library (the server, this browser, My pictures)', () => clipart((src, pic) => { backSel(); document.execCommand('insertHTML', false, `<img src="${src}" alt="${String(pic.name || 'clip art').replace(/["<>&]/g, '')}" style="max-width:100%">`); changed(); })),
       btn('Ω', 'Symbols (dingbats, arrows, signs)', () => symbols('dingbat')), btn('😊', 'Emoji', () => symbols('emoji')),
-      btn('▥ Barcode', 'A barcode or QR code (website, contact, Wi-Fi, …): BarcodeCraft', () => barcode()),
       list('Date and time (put in as text)', '📅 Date', DATES(), (v) => { backSel(); document.execCommand('insertText', false, v); changed(); }),
       btn('🎨 Background', 'A colour or a picture behind the page, the table or the chosen cells', () => bgPanel())));
     let pasteMode = 'clean'; try { pasteMode = localStorage.getItem(LS_PREFIX + 'craft-editor-paste') || 'clean'; } catch (e) { /* */ }

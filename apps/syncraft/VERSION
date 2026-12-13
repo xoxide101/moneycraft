@@ -27,6 +27,10 @@ server; sync is off by default. build.json holds the build number. A click on
 the bottom ladder scrolls the library to the matching part and marks the row.
 window.__SYNCRAFT__, ?export=state and the Copy agent snapshot menu item give
 another tool the board as JSON, and dispatch() makes one change at a time.
+The shared editor file (js/vendor/craft-editor.js) now carries a local change: the
+insert buttons read Picture and Clip art, and the Barcode button is gone. A new
+copy of that vendor file must get the same change back.
+
 The note dialog now has an **Insert** row above the text box: Picture…, Clip art…,
 Document…, Table and Link…. The toolbar buttons read as words too.
 

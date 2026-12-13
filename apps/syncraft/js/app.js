@@ -6080,13 +6080,6 @@ function openEditor(id) {
     ask: (title, text, options) => askName(title, (options && options.input && options.input.value) || '', text || ''),
     toast: (message) => toast(message),
   });
-  // Words, not small icons, so every tool is easy to find.
-  for (const button of editorApi.bar.querySelectorAll('button')) {
-    const label = button.textContent.trim();
-    if (/Barcode/.test(label)) button.remove();
-    else if (/Clip art/.test(label)) button.textContent = 'Clip art';
-    else if (label === '🖼') button.textContent = 'Picture';
-  }
   editorDialog.showModal();
   editorDialog.scrollTop = 0;
   requestAnimationFrame(() => {
