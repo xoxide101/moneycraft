@@ -20,6 +20,16 @@ in the middle of each side. The knob has a narrow neck and a wide round head (bu
 like the piece of a jigsaw. Both lines of the band are drawn, so the band is see-through.
 The card's own border steps aside, and no part of the frame covers the card or its text.
 
+A frame can go round a whole selection (build 52). Pick two or more cards, right-click
+one of them, then choose `Frame the selection`. One band goes round all of them, and it
+stays outside the pieces' own bands. `Take off the selection frame` takes it away. The
+band is saved with the board, so a card can move inside it.
+
+Pieces join in any direction (build 52). Four border pieces make a 2 by 2 block: the
+outside is straight, each seam has one knob, and the four corners meet in the middle.
+Before this a card could join only a piece that no other card had joined, so a block
+was out of reach.
+
 Set two pieces edge to edge and drop one near the other: they snap together. The knob of
 the left or top card then sits in a dent of the card beside it, so the two pieces lock.
 Then one card moves as one piece with the other, and a resize of one sizes both.

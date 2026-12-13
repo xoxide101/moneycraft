@@ -5332,27 +5332,38 @@ function framePartners(note) {
   return activeNotes().filter((n) => n.id !== note.id && frameOf(n) && (n.frameGroup || n.id) === anchor);
 }
 
-// Two framed cards that touch share one piece: the left or top card is the host.
+// Put two cards in one group. The group id is the id of the card that hosts it, and a
+// card that joins brings its own cards with it.
+function joinPieces(note, other) {
+  const group = other.frameGroup || other.id;
+  const mine = note.frameGroup || note.id;
+  if (mine !== group) {
+    for (const n of activeNotes()) {
+      if (n !== note && (n.frameGroup || n.id) === mine) n.frameGroup = group;
+    }
+    note.frameGroup = group;
+  }
+  return other;
+}
+
+// Two framed cards that touch share one piece. A card joins the group of the card it
+// touches, so a group can grow into a row, a chain or a block.
 function snapPieces(note) {
   const near = (a, b) => Math.abs(a - b) <= 30;
   const gapOf = (a, b) => frameThickness(a.w, a.h) + frameThickness(b.w, b.h);
   const cx = (n) => n.x + n.w / 2;
   const cy = (n) => n.y + n.h / 2;
   for (const other of activeNotes()) {
-    if (other.id === note.id || !frameOf(other) || other.frameGroup) continue;
+    if (other.id === note.id || !frameOf(other)) continue;
     if (near(note.x, other.x + other.w + gapOf(note, other)) && near(cy(note), cy(other))) {
       note.x = other.x + other.w + gapOf(note, other);
       note.y = Math.round(other.y + (other.h - note.h) / 2);
-      other.frameGroup = other.frameGroup || note.id;
-      note.frameGroup = null;
-      return other;
+      return joinPieces(note, other);
     }
     if (near(note.y, other.y + other.h + gapOf(note, other)) && near(cx(note), cx(other))) {
       note.y = other.y + other.h + gapOf(note, other);
       note.x = Math.round(other.x + (other.w - note.w) / 2);
-      other.frameGroup = note.id;
-      note.frameGroup = null;
-      return other;
+      return joinPieces(note, other);
     }
   }
   return null;
@@ -5383,7 +5394,8 @@ function frameSeams(note, box) {
 function renderFrames() {
   if (!frameLayer) return;
   const line = [];
-  for (const note of shownNotes()) {
+  const shown = shownNotes();
+  for (const note of shown) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
     const frame = frameOf(note);
     if (el) el.dataset.frame = frame || '';
@@ -5391,6 +5403,11 @@ function renderFrames() {
     const box = cardBox(note);
     const d = FRAMES[frame].shape(box, frameSeams(note, box));
     line.push(`<path d="${d}"></path>`);
+  }
+  // A frame round a set of cards is one band round the whole selection. It holds every
+  // card whose centre is inside it, so a band with no card inside is not drawn.
+  for (const frame of boardFrameList()) {
+    if (shown.some((note) => frameHolds(frame, note))) line.push(`<path d="${framePath(frame, {})}"></path>`);
   }
   frameLayer.innerHTML = '';
   if (frameTop) frameTop.innerHTML = line.join('');
@@ -5412,6 +5429,78 @@ function setFrame(noteId, frame) {
   renderBoard();
   const hint = next === 'border' ? ' Sides that touch no piece are straight.' : '';
   toast(next ? FRAMES[next].name + ' on.' + hint : 'Frame off.');
+}
+
+// A frame round a set of cards: one band round the whole selection, in board
+// coordinates, saved with the board. It belongs to the board and not to a card, so a
+// card can move inside it and the band stays where the user put it.
+function boardFrameList() {
+  const page = activePage();
+  if (page) {
+    if (!Array.isArray(page.frames)) page.frames = [];
+    return page.frames;
+  }
+  if (active.kind === 'inbox') {
+    if (!Array.isArray(data.inbox.frames)) data.inbox.frames = [];
+    return data.inbox.frames;
+  }
+  return [];
+}
+
+const frameHolds = (frame, box) => box.x + box.w / 2 > frame.x && box.x + box.w / 2 < frame.x + frame.w
+  && box.y + box.h / 2 > frame.y && box.y + box.h / 2 < frame.y + frame.h;
+
+// The boxes of the cards the user picked, with the band of a framed card, so a frame
+// round the selection sits outside the pieces and does not cross their bands.
+function pickedBoxes() {
+  const notes = activeNotes();
+  const out = [];
+  for (const id of selected) {
+    const note = notes.find((n) => n.id === id);
+    if (!note) continue;
+    const box = cardBox(note);
+    box.pad = frameOf(note) ? frameThickness(box.w, box.h) : 0;
+    out.push(box);
+  }
+  return out;
+}
+
+// The saved frames that hold every picked card.
+function framesHoldingPicked() {
+  const boxes = pickedBoxes();
+  if (!boxes.length) return [];
+  return boardFrameList().filter((frame) => boxes.every((box) => frameHolds(frame, box)));
+}
+
+function frameSelection() {
+  const boxes = pickedBoxes();
+  if (boxes.length < 2) {
+    toast('Pick two or more cards first.');
+    return;
+  }
+  const x = Math.min(...boxes.map((b) => b.x - b.pad));
+  const y = Math.min(...boxes.map((b) => b.y - b.pad));
+  const w = Math.max(...boxes.map((b) => b.x + b.w + b.pad)) - x;
+  const h = Math.max(...boxes.map((b) => b.y + b.h + b.pad)) - y;
+  mark();
+  boardFrameList().push({ id: uid(), x, y, w, h });
+  persist();
+  renderBoard();
+  toast('One piece round the selection.');
+}
+
+function unframeSelection() {
+  const boxes = pickedBoxes();
+  if (!boxes.length) return;
+  const list = boardFrameList();
+  const keep = list.filter((frame) => !boxes.every((box) => frameHolds(frame, box)));
+  if (keep.length === list.length) return;
+  mark();
+  list.length = 0;
+  list.push(...keep);
+  persist();
+  renderBoard();
+  toast('The frame is off.');
 }
 
 function applyView() {
@@ -5811,7 +5900,7 @@ async function addSubBoard(pageId) {
   const name = await askName('New sub-board', '', 'It sits under "' + hit.page.name + '" and holds its own cards.');
   if (name == null || !String(name).trim()) return;
   mark();
-  const page = { id: uid(), name: truncateTitle(String(name).trim()), parentId: pageId, notes: [], links: [], ink: [], tree: { ignored: [], order: {} } };
+  const page = { id: uid(), name: truncateTitle(String(name).trim()), parentId: pageId, notes: [], links: [], ink: [], frames: [], tree: { ignored: [], order: {} } };
   hit.section.pages.push(page);
   boardClosed.delete(pageId);
   expanded.add('sec:' + hit.section.id);
@@ -8466,6 +8555,8 @@ function linkMenuItems(target) {
       { key: 'frame-border', label: (note && note.frame === 'border' ? '✓ ' : '') + 'Frame: border piece' },
       { key: 'frame-none', label: 'Take off the frame', off: !(note && note.frame) },
       { key: 'frame-unsnap', label: 'Unsnap from the piece', off: !(note && note.frame && (note.frameGroup || framePartners(note).length)) },
+      selected.size > 1 ? { key: 'frame-picked', label: 'Frame the selection (' + selected.size + ' cards)' } : null,
+      selected.size > 1 ? { key: 'frame-picked-off', label: 'Take off the selection frame', off: !framesHoldingPicked().length } : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'props', label: 'Edit this card' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -8811,6 +8902,14 @@ function runLinkMenu(key, target) {
       renderBoard();
       toast('The pieces are apart now.');
     }
+    return;
+  }
+  if (target.kind === 'note' && key === 'frame-picked') {
+    frameSelection();
+    return;
+  }
+  if (target.kind === 'note' && key === 'frame-picked-off') {
+    unframeSelection();
     return;
   }
   if (target.kind === 'note' && (key === 'frame-puzzle' || key === 'frame-border' || key === 'frame-none')) {
@@ -10264,7 +10363,7 @@ async function importOneNote(files) {
       palette[i % palette.length],
       { title: note.title },
     ));
-    const page = { id: uid(), name, notes, ink: [] };
+    const page = { id: uid(), name, notes, ink: [], frames: [] };
     section.pages.push(page);
     made.push(page);
   }

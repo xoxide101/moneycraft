@@ -224,6 +224,20 @@ A socket is a real dent now: `frameSide` draws a tab with arc sweep 1 and a sock
 sweep 0, so the knob of one card and the dent of the next sit on the same circle. In
 build 50 a socket drew a second knob, and a joined pair showed two knobs side by side.
 
+**Build 52.** A frame round a set of cards. Pick two or more cards and right-click one
+of them: `Frame the selection` puts one band round the whole selection, and `Take off
+the selection frame` takes it away. The band is saved with the board (`page.frames` and
+`inbox.frames`: id, x, y, w, h), not on a card, so a card can move inside it and the
+band stays where the user put it. `pickedBoxes` adds the band of a framed card, so the
+selection band sits outside the pieces and the two sets of lines do not cross.
+`renderFrames` draws it with `framePath(box, {})` and skips a band with no card centre
+inside; `cleanFrames` drops a band with no card inside and holds at most 40.
+
+A group of pieces grows in any direction now. `snapPieces` used to join only a card that
+hosted no group, so a 2 by 2 block was out of reach; `joinPieces` moves a card and its
+own cards into the group of the card it touches. Four border pieces make a 2 by 2 block:
+the outside is straight, each seam has one knob, and the four corners meet in the middle.
+
 Every window was checked at 360 px: all thirteen are `100vw` at 620 px and under, none
 overflows, and the page does not widen (`pageWidth` 360).
 

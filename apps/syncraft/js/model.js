@@ -216,12 +216,14 @@ export function normalize(raw, deps) {
                 ink: cleanInk(p.ink),
                 links: cleanLinks ? cleanLinks(p.links, notes) : [],
                 tree: cleanTree(p.tree),
+                frames: cleanFrames(p.frames, notes),
               };
             }),
         })),
     }));
   out.inbox.notes = cleanNotes(raw.inbox && raw.inbox.notes);
   out.inbox.ink = cleanInk(raw.inbox && raw.inbox.ink);
+  out.inbox.frames = cleanFrames(raw.inbox && raw.inbox.frames, out.inbox.notes);
   out.inbox.links = cleanLinks ? cleanLinks(raw.inbox && raw.inbox.links, out.inbox.notes) : [];
       if (!out.notebooks.length) {
     out.binders = [];
@@ -717,6 +719,22 @@ export function cleanAttachments(list) {
       size: Number(item.size) > 0 ? Number(item.size) : 0,
       data: item.data.slice(0, 600 * 1024),
     }));
+}
+
+// A frame round a set of cards: a box on the board that holds the cards inside it. A
+// frame with no card inside is dropped, so a card that goes away leaves no band behind.
+export function cleanFrames(list, notes = []) {
+  const held = (Array.isArray(notes) ? notes : []).map((n) => ({
+    x: number(n.x, 0) + number(n.w, 0) / 2,
+    y: number(n.y, 0) + number(n.h, 0) / 2,
+  }));
+  const seen = new Set();
+  return (Array.isArray(list) ? list : [])
+    .filter((f) => f && f.id && !seen.has(String(f.id)) && seen.add(String(f.id)))
+    .slice(0, 40)
+    .map((f) => ({ id: String(f.id), x: number(f.x, 0), y: number(f.y, 0), w: number(f.w, 0), h: number(f.h, 0) }))
+    .filter((f) => f.w > 20 && f.h > 20
+      && held.some((p) => p.x > f.x && p.x < f.x + f.w && p.y > f.y && p.y < f.y + f.h));
 }
 
 export function cleanNotes(list) {
