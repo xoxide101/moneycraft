@@ -622,7 +622,7 @@ export function chartSvg(note, width, height) {
 
 export function chartEl(note, ctx) {
   const el = document.createElement('article');
-  el.className = 'note chart' + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.className = 'note chart' + (note.capture && note.capture.image ? ' has-media' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
   el.dataset.id = note.id;
   el.dataset.class = note.class;
   el.style.left = note.x + 'px';
@@ -634,6 +634,22 @@ export function chartEl(note, ctx) {
   const body = document.createElement('div');
   body.className = 'chart-body';
   body.innerHTML = chartSvg(note, note.w, note.h);
+
+  // A chart card can hold a picture too. It sits at the top, above the drawing.
+  let media = null;
+  if (note.capture && note.capture.image) {
+    media = document.createElement('div');
+    media.className = 'capture-media';
+    const place = picturePlace(note.capture);
+    media.style.setProperty('--pic-x', place.x + '%');
+    media.style.setProperty('--pic-y', place.y + '%');
+    media.style.setProperty('--pic-z', place.z);
+    media.title = 'Right-click the card to move or crop the picture';
+    const img = document.createElement('img');
+    img.src = note.capture.image;
+    img.alt = note.capture.fileName || 'Picture on the card';
+    media.append(img);
+  }
 
   const bar = document.createElement('div');
   bar.className = 'chart-bar';
@@ -654,8 +670,15 @@ export function chartEl(note, ctx) {
   dataBtn.textContent = 'Data';
   dataBtn.title = 'Change the values of this chart';
   bar.append(pick, dataBtn);
+  if (Array.isArray(note.attachments) && note.attachments.length) {
+    const files = document.createElement('span');
+    files.className = 'chart-files';
+    files.textContent = '▤ ' + note.attachments.length;
+    files.title = note.attachments.map((item) => item.name).join(', ');
+    bar.append(files);
+  }
 
-  el.append(body, bar, ...resizeHandles());
+  el.append(...(media ? [media] : []), body, bar, ...resizeHandles());
   return el;
 }
 

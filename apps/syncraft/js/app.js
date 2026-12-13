@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=17';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, shortCode, picturePlace } from './cards.js?v=20';
+import { renderNote, chartSeries, shortCode, picturePlace, chartSvg } from './cards.js?v=22';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -4068,24 +4068,9 @@ function addChart() {
   toast('Chart added. Pick a type, or change its data.');
 }
 
-async function editChartData(note) {
+function editChartData(note) {
   if (!note || !note.chart) return;
-  const current = chartSeries(note).map((item) => item.label + ' ' + item.value).join('; ');
-  const text = await askName('Chart data', current, 'One pair for each item: name value. Use ; between pairs.');
-  if (text == null) return;
-  const data = String(text).split(';').map((part) => part.trim()).filter(Boolean).slice(0, 12).map((part) => {
-    const hit = part.match(/^(.*?)\s+(-?\d+(?:\.\d+)?)$/);
-    return hit ? { label: hit[1].trim().slice(0, 24) || 'Item', value: Number(hit[2]) } : { label: part.slice(0, 24), value: 1 };
-  });
-  if (!data.length) {
-    toast('Write at least one pair, like: Plan 3; Build 6.');
-    return;
-  }
-  mark();
-  note.chart.data = data;
-  persist();
-  renderBoard();
-  toast('Chart data saved.');
+  openEditor(note.id, { tab: 'chart' });
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -6707,7 +6692,7 @@ if (window.CraftEditor && window.CraftEditor.register) {
   });
 }
 
-function openEditor(id) {
+function openEditor(id, opts = {}) {
   const note = findActiveNote(id);
   if (!note || note.class === 'index') return;
   if (note.loose) {
@@ -6736,7 +6721,25 @@ function openEditor(id) {
   editorCaptureNote.textContent = note.capture ? `Captured ${note.capture.type}` : '';
   editorAttachments = cleanAttachments(note.attachments);
   renderEditorAttachments();
-  setAttachOpen(false);
+  setAttachOpen(true);
+  const capture = note.capture || {};
+  editorPicture = {
+    image: String(capture.image || ''),
+    fileName: String(capture.fileName || ''),
+    mime: String(capture.mime || ''),
+    picX: Number.isFinite(capture.picX) ? capture.picX : 50,
+    picY: Number.isFinite(capture.picY) ? capture.picY : 50,
+    picZoom: Number.isFinite(capture.picZoom) && capture.picZoom > 0 ? capture.picZoom : 1,
+    picGrow: Boolean(capture.picGrow),
+    picOnly: Boolean(capture.picOnly),
+  };
+  editorPictureDirty = false;
+  renderEditorPicture();
+  editorChart = note.chart
+    ? { type: note.chart.type || 'bar', data: chartSeries(note).map((item) => ({ label: item.label, value: item.value })) }
+    : null;
+  renderEditorChart();
+  showEditorTab(opts.tab || 'text');
   editorApi = window.CraftEditor.mount(editorMount, {
     html: note.html ? sanitizeRich(note.html) : textToHtml(note.text),
     groups: ['file', 'style', 'font', 'paragraph', 'insert', 'table', 'history'],
@@ -6766,6 +6769,159 @@ function openEditor(id) {
   });
 }
 
+// The picture and the chart of the open card are drafts. Save writes them,
+// and Cancel leaves the card as it was.
+let editorPicture = null;
+let editorPictureDirty = false;
+let editorChart = null;
+
+// One window, one tab for each kind of thing a card can hold.
+function showEditorTab(name) {
+  const wanted = ['text', 'picture', 'files', 'chart'].includes(name) ? name : 'text';
+  for (const btn of editorDialog.querySelectorAll('[data-editor-tab]')) {
+    const on = btn.dataset.editorTab === wanted;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  for (const pane of editorDialog.querySelectorAll('[data-editor-pane]')) {
+    pane.hidden = pane.dataset.editorPane !== wanted;
+  }
+  if (wanted === 'files') setAttachOpen(true);
+  editorDialog.scrollTop = 0;
+}
+
+function renderEditorPicture() {
+  const preview = $('editor-picture-preview');
+  if (!preview || !editorPicture) return;
+  preview.replaceChildren();
+  const has = Boolean(editorPicture.image);
+  if (has) {
+    const frame = document.createElement('div');
+    frame.className = 'capture-frame';
+    frame.title = 'Drag the picture to move it inside the card';
+    const img = document.createElement('img');
+    img.src = editorPicture.image;
+    img.alt = editorPicture.fileName || 'Picture on the card';
+    paintPicture(frame, picturePlace(editorPicture));
+    frame.append(img);
+    const grip = document.createElement('span');
+    grip.className = 'capture-grip';
+    grip.title = 'Drag this corner to zoom the picture';
+    frame.append(grip);
+    dragPictureIn(frame, () => editorPicture, () => { editorPictureDirty = true; });
+    zoomPictureGrip(frame, grip, () => editorPicture, $('editor-picture-zoom'), () => { editorPictureDirty = true; });
+    preview.append(frame);
+  } else {
+    preview.textContent = 'This card has no picture.';
+  }
+  const pick = $('editor-picture-pick');
+  if (pick) pick.textContent = has ? 'Change the picture…' : 'Choose a picture…';
+  const off = $('editor-picture-off');
+  if (off) off.hidden = !has;
+  const place = $('editor-picture-place');
+  if (place) place.hidden = !has;
+  const zoom = $('editor-picture-zoom');
+  if (zoom && has) zoom.value = String(Math.round(picturePlace(editorPicture).z * 100));
+  const grow = $('editor-picture-grow');
+  if (grow) {
+    grow.textContent = editorPicture.picGrow ? '✓ Grow the card for the picture' : 'Grow the card for the picture';
+    grow.disabled = !has;
+  }
+  const growOff = $('editor-picture-grow-off');
+  if (growOff) growOff.hidden = !editorPicture.picGrow;
+  const only = $('editor-picture-only');
+  if (only) {
+    only.textContent = editorPicture.picOnly ? 'Show the whole card again' : 'Show the picture alone';
+    only.disabled = !has;
+  }
+}
+
+function chartTextFrom(data) {
+  return (Array.isArray(data) ? data : []).map((item) => item.label + ' ' + item.value).join('\n');
+}
+
+function parseChartText(text) {
+  return String(text || '')
+    .split(/\n|;/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 12)
+    .map((part) => {
+      const hit = part.match(/^(.*?)\s+(-?\d+(?:\.\d+)?)$/);
+      return hit
+        ? { label: hit[1].trim().slice(0, 24) || 'Item', value: Number(hit[2]) }
+        : { label: part.slice(0, 24), value: 1 };
+    });
+}
+
+function renderChartPreview() {
+  const box = $('editor-chart-preview');
+  if (!box || !editorChart) return;
+  box.innerHTML = chartSvg({ chart: { type: editorChart.type, data: editorChart.data } }, 520, 220);
+}
+
+function renderEditorChart() {
+  const body = $('editor-chart-body');
+  if (!body) return;
+  if (!editorChart) {
+    body.innerHTML = '<p class="muted">This card has no chart.</p>'
+      + '<div class="editor-row-btns"><button type="button" class="btn" data-chart-add="1">Add a chart</button></div>';
+    return;
+  }
+  body.innerHTML = '<label class="field"><span>Chart type</span><select data-chart-type-edit="1">'
+    + CHART_TYPES.map((item) => `<option value="${item.v}"${item.v === editorChart.type ? ' selected' : ''}>${item.label}</option>`).join('')
+    + '</select></label>'
+    + '<label class="field"><span>Values</span><textarea rows="6" spellcheck="false" data-chart-values="1">'
+    + esc(chartTextFrom(editorChart.data))
+    + '</textarea></label>'
+    + '<div class="editor-chart-preview" id="editor-chart-preview"></div>'
+    + '<div class="editor-row-btns"><button type="button" class="btn small" data-chart-off="1">Take the chart off</button></div>';
+  renderChartPreview();
+}
+
+// Save writes the picture draft onto the card. The card keeps the rest of its
+// capture details, so a link card stays a link card.
+function applyEditorPicture(note) {
+  if (!editorPicture || !editorPictureDirty) return;
+  const draft = editorPicture;
+  if (draft.image) {
+    if (!note.capture) {
+      note.capture = {
+        type: 'Image',
+        form: CAPTURE_FORM.Image || 'Sketch',
+        linkId: null,
+        linkLabel: '',
+        linkKind: '',
+        fileName: '',
+        mime: '',
+        image: '',
+        picX: 50,
+        picY: 50,
+        picZoom: 1,
+        picGrow: false,
+        picOnly: false,
+      };
+    }
+    note.capture.image = draft.image;
+    note.capture.fileName = draft.fileName || '';
+    note.capture.mime = draft.mime || '';
+    note.capture.picX = picturePlace(draft).x;
+    note.capture.picY = picturePlace(draft).y;
+    note.capture.picZoom = picturePlace(draft).z;
+    note.capture.picGrow = Boolean(draft.picGrow);
+    note.capture.picOnly = Boolean(draft.picOnly);
+  } else if (note.capture) {
+    note.capture.image = '';
+    note.capture.fileName = '';
+    note.capture.mime = '';
+    note.capture.picX = 50;
+    note.capture.picY = 50;
+    note.capture.picZoom = 1;
+    note.capture.picGrow = false;
+    note.capture.picOnly = false;
+  }
+}
+
 function closeEditor() {
   if (editorDialog.open) editorDialog.close();
 }
@@ -6791,6 +6947,8 @@ function renderEditorAttachments() {
   const toggle = $('editor-attach-toggle');
   const hint = $('editor-attach-hint');
   if (toggle) toggle.textContent = 'Files · ' + editorAttachments.length;
+  const tab = $('editor-tab-files');
+  if (tab) tab.textContent = 'Files' + (editorAttachments.length ? ' · ' + editorAttachments.length : '');
   if (hint) {
     hint.textContent = editorAttachments.length
       ? editorAttachments[0].name + (editorAttachments.length > 1 ? ' and ' + (editorAttachments.length - 1) + ' more' : '')
@@ -6913,7 +7071,7 @@ function saveEditor(closeAfter = true) {
     return false;
   }
   const html = sanitizeRich(rawHtml) || textToHtml(text);
-  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || editorAttachments.length || /<(img|table|hr)\b/i.test(html);
+  const hasBody = text.trim() || editorTitle.value.trim() || editorInfoEl.value.trim() || editorTagsEl.value.trim() || editorTodosEl.value.trim() || editorAttachments.length || (editorPicture && editorPicture.image) || editorChart || /<(img|table|hr)\b/i.test(html);
   if (!hasBody && !note.capture) {
     mark();
     const notes = activeNotes();
@@ -6931,7 +7089,7 @@ function saveEditor(closeAfter = true) {
     toast('Empty note removed.');
     return true;
   }
-  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments };
+  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments, h: note.h, capture: note.capture ? JSON.parse(JSON.stringify(note.capture)) : null, chart: note.chart ? JSON.parse(JSON.stringify(note.chart)) : null };
   const wasDone = new Map(cleanTodos(note.todos).map((task) => [task.text, task.done]));
   mark();
   note.text = text;
@@ -6955,6 +7113,15 @@ function saveEditor(closeAfter = true) {
   for (const task of note.todos) if (!task.done && wasDone.get(task.text)) task.done = true;
   note.color = isColor(editorColor) ? editorColor : note.color;
   note.attachments = editorAttachments.map((item) => ({ ...item }));
+  applyEditorPicture(note);
+  if (editorChart) {
+    note.chart = {
+      type: CHART_TYPES.some((item) => item.v === editorChart.type) ? editorChart.type : 'bar',
+      data: (Array.isArray(editorChart.data) ? editorChart.data : []).slice(0, 12).map((item) => ({ label: String(item.label || 'Item').slice(0, 24), value: Number(item.value) || 0 })),
+    };
+  } else if (note.chart) {
+    delete note.chart;
+  }
   if (!persist()) {
     note.text = before.text;
     note.html = before.html;
@@ -6966,15 +7133,22 @@ function saveEditor(closeAfter = true) {
     note.color = before.color;
     note.stage = before.stage;
     note.attachments = before.attachments;
+    if (before.capture) note.capture = before.capture;
+    else delete note.capture;
+    if (before.chart) note.chart = before.chart;
+    else delete note.chart;
     return false;
   }
   editorWasNew = false;
   renderAll();
   // The new text can make the card taller. Move it off a neighbour if needed.
-  if (nudgeIntoPlace(note)) {
+  // A save that does not make the card taller keeps the card where it is.
+  if (note.h > before.h + 1 && nudgeIntoPlace(note)) {
     persist();
     renderAll();
   }
+  if (editorPictureDirty && editorPicture && editorPicture.image && editorPicture.picGrow) growCardForPicture(note);
+  editorPictureDirty = false;
   selectNote(note.id);
   if (closeAfter) closeEditor();
   toast('Note saved.');
@@ -6989,6 +7163,9 @@ editorDialog.addEventListener('close', () => {
   editorApi = null;
   editorNoteId = null;
   editorAttachments = [];
+  editorPicture = null;
+  editorPictureDirty = false;
+  editorChart = null;
   editorMount.replaceChildren();
 });
 // The attached files list: add, view, open in a new window, remove.
@@ -7027,6 +7204,135 @@ $('attach-close')?.addEventListener('click', () => $('attach-dialog').close());
 $('attach-window')?.addEventListener('click', openAttachmentWindow);
 
 $('editor-save').addEventListener('click', () => { if (saveEditor()) closeEditor(); });
+
+// The tab strip: Text, Picture, Files, Chart. Each tab shows what you can edit.
+editorDialog.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-editor-tab]');
+  if (!tab) return;
+  showEditorTab(tab.dataset.editorTab);
+});
+
+// The picture tab works on a draft. Save writes it onto the card.
+$('editor-picture-pick')?.addEventListener('click', () => $('editor-picture-input')?.click());
+$('editor-picture-input')?.addEventListener('change', async (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file || !editorPicture) return;
+  const image = await pictureFromFile(file);
+  if (!image) return;
+  editorPicture.image = image;
+  editorPicture.fileName = file.name;
+  editorPicture.mime = file.type;
+  editorPicture.picX = 50;
+  editorPicture.picY = 50;
+  editorPicture.picZoom = 1;
+  editorPicture.picGrow = false;
+  editorPicture.picOnly = false;
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-web')?.addEventListener('click', async () => {
+  if (!editorPicture) return;
+  const value = await askName('Picture from a web address', '', 'Paste the address of the picture. It must start with https://');
+  if (value == null) return;
+  const url = webPictureUrl(value);
+  if (!url) {
+    toast('That is not a web address for a picture.');
+    return;
+  }
+  editorPicture.image = url;
+  editorPicture.fileName = pictureNameFromUrl(url);
+  editorPicture.mime = '';
+  editorPicture.picX = 50;
+  editorPicture.picY = 50;
+  editorPicture.picZoom = 1;
+  editorPicture.picGrow = false;
+  editorPicture.picOnly = false;
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-off')?.addEventListener('click', () => {
+  if (!editorPicture) return;
+  editorPicture.image = '';
+  editorPicture.fileName = '';
+  editorPicture.mime = '';
+  editorPicture.picX = 50;
+  editorPicture.picY = 50;
+  editorPicture.picZoom = 1;
+  editorPicture.picGrow = false;
+  editorPicture.picOnly = false;
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-zoom')?.addEventListener('input', (event) => {
+  if (!editorPicture || !editorPicture.image) return;
+  editorPicture.picZoom = Math.max(1, Math.min(4, (Number(event.target.value) || 100) / 100));
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-centre')?.addEventListener('click', () => {
+  if (!editorPicture) return;
+  editorPicture.picX = 50;
+  editorPicture.picY = 50;
+  editorPicture.picZoom = 1;
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-grow')?.addEventListener('click', () => {
+  if (!editorPicture || !editorPicture.image) return;
+  editorPicture.picGrow = true;
+  editorPictureDirty = true;
+  renderEditorPicture();
+  toast('The card grows when you save.');
+});
+$('editor-picture-grow-off')?.addEventListener('click', () => {
+  if (!editorPicture) return;
+  editorPicture.picGrow = false;
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-only')?.addEventListener('click', () => {
+  if (!editorPicture || !editorPicture.image) return;
+  editorPicture.picOnly = !editorPicture.picOnly;
+  editorPictureDirty = true;
+  renderEditorPicture();
+});
+$('editor-picture-in-text')?.addEventListener('click', () => {
+  showEditorTab('text');
+  requestAnimationFrame(() => {
+    editorApi?.focus();
+    editorApi?.insert('picture');
+  });
+});
+$('editor-picture-as-file')?.addEventListener('click', () => {
+  showEditorTab('files');
+  requestAnimationFrame(() => $('editor-attach-input')?.click());
+});
+
+// The chart tab works on a draft too. A card can gain or lose its chart here.
+$('editor-pane-chart')?.addEventListener('click', (event) => {
+  if (event.target.closest('[data-chart-add]')) {
+    editorChart = { type: 'bar', data: [{ label: 'Plan', value: 3 }, { label: 'Build', value: 6 }, { label: 'Test', value: 4 }] };
+    renderEditorChart();
+    return;
+  }
+  if (event.target.closest('[data-chart-off]')) {
+    editorChart = null;
+    renderEditorChart();
+  }
+});
+$('editor-pane-chart')?.addEventListener('input', (event) => {
+  const values = event.target.closest('[data-chart-values]');
+  if (!values || !editorChart) return;
+  editorChart.data = parseChartText(values.value);
+  renderChartPreview();
+});
+$('editor-pane-chart')?.addEventListener('change', (event) => {
+  const type = event.target.closest('[data-chart-type-edit]');
+  if (!type || !editorChart) return;
+  editorChart.type = CHART_TYPES.some((item) => item.v === type.value) ? type.value : 'bar';
+  renderChartPreview();
+});
 $('editor-cancel').addEventListener('click', closeEditor);
 $('editor-form').addEventListener('submit', (event) => event.preventDefault());
 
@@ -7083,20 +7389,23 @@ function paintPicture(el, place) {
 
 // A drag on the preview moves the picture inside its frame, so the person sees
 // the crop before it is saved.
-function dragPictureIn(frame) {
+function dragPictureIn(frame, draftOf = () => captureDraft, onChange = () => {}) {
   frame.addEventListener('pointerdown', (event) => {
-    if (!captureDraft || !captureDraft.image || event.button !== 0) return;
+    const draft = draftOf();
+    if (!draft || !draft.image || event.button !== 0) return;
     event.preventDefault();
     const rect = frame.getBoundingClientRect();
     const start = { x: event.clientX, y: event.clientY };
-    const from = picturePlace(captureDraft);
+    const from = picturePlace(draft);
     const move = (e) => {
-      if (!captureDraft) return;
+      const now = draftOf();
+      if (!now) return;
       const dx = ((e.clientX - start.x) / Math.max(1, rect.width) / from.z) * 100;
       const dy = ((e.clientY - start.y) / Math.max(1, rect.height) / from.z) * 100;
-      captureDraft.picX = Math.max(0, Math.min(100, Math.round((from.x - dx) * 10) / 10));
-      captureDraft.picY = Math.max(0, Math.min(100, Math.round((from.y - dy) * 10) / 10));
-      paintPicture(frame, picturePlace(captureDraft));
+      now.picX = Math.max(0, Math.min(100, Math.round((from.x - dx) * 10) / 10));
+      now.picY = Math.max(0, Math.min(100, Math.round((from.y - dy) * 10) / 10));
+      paintPicture(frame, picturePlace(now));
+      onChange();
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -7111,23 +7420,25 @@ function dragPictureIn(frame) {
 
 // A corner grip on the crop window zooms the picture. A drag away from the
 // middle makes it larger, and a drag toward the middle makes it smaller.
-function zoomPictureGrip(frame, grip) {
+function zoomPictureGrip(frame, grip, draftOf = () => captureDraft, zoomEl = $('capture-picture-zoom'), onChange = () => {}) {
   grip.addEventListener('pointerdown', (event) => {
-    if (!captureDraft || !captureDraft.image || event.button !== 0) return;
+    const draft = draftOf();
+    if (!draft || !draft.image || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     const rect = frame.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const startDist = Math.max(10, Math.hypot(event.clientX - cx, event.clientY - cy));
-    const from = picturePlace(captureDraft).z;
+    const from = picturePlace(draft).z;
     const move = (e) => {
-      if (!captureDraft) return;
+      const now = draftOf();
+      if (!now) return;
       const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-      captureDraft.picZoom = Math.max(1, Math.min(4, Math.round(from * (dist / startDist) * 100) / 100));
-      paintPicture(frame, picturePlace(captureDraft));
-      const zoom = $('capture-picture-zoom');
-      if (zoom) zoom.value = String(Math.round(captureDraft.picZoom * 100));
+      now.picZoom = Math.max(1, Math.min(4, Math.round(from * (dist / startDist) * 100) / 100));
+      paintPicture(frame, picturePlace(now));
+      if (zoomEl) zoomEl.value = String(Math.round(now.picZoom * 100));
+      onChange();
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -9284,7 +9595,8 @@ function runLinkMenu(key, target) {
     return;
   }
   if (target.kind === 'note' && key === 'picture-place') {
-    openCaptureEditor(findActiveNote(target.noteId));
+    const note = findActiveNote(target.noteId);
+    if (note) openEditor(note.id, { tab: 'picture' });
     return;
   }
   if (target.kind === 'note' && key === 'picture-grow') {
@@ -10775,8 +11087,9 @@ function takePictureOff(note) {
   toast('The picture is off the card.');
 }
 
-// The card grows until the whole picture fits its width. The person can stop it
-// with the corner handles, or with the menu item that keeps the picture small.
+// The card grows until the whole picture fits its width, or until the next card
+// below it. The person can stop it with the corner handles, or with the menu item
+// that keeps the picture small.
 function growCardForPicture(note) {
   if (!note || !note.capture || !note.capture.image) return;
   const img = new Image();
@@ -10788,9 +11101,22 @@ function growCardForPicture(note) {
       toast('The card is as tall as the picture now.');
       return;
     }
+    // The card grows into free space only, so it never covers a card below it.
+    const room = roomBelow(note, shownNotes());
+    const target = Math.min(NOTE_MAX_H, want, room);
+    if (target <= note.h + 4) {
+      if (note.capture.picGrow) {
+        mark();
+        note.capture.picGrow = false;
+        persist();
+        renderBoard();
+      }
+      toast('No free space below this card. Move a card first.');
+      return;
+    }
     mark();
     note.capture.picGrow = true;
-    note.h = Math.min(NOTE_MAX_H, want);
+    note.h = target;
     if (!persist()) return;
     renderBoard();
     selectNote(note.id);

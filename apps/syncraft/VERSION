@@ -2,6 +2,15 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A double-click on a card opens one window with four tabs (build 57): Text, Picture, Files
+and Chart. The Text tab holds the words, the stage, the tags, the to-do list, the colour
+and the rich text. The Picture tab puts a picture on the card, from this computer or from
+a web address, and moves, crops, grows or hides it. The Files tab keeps a file with the
+card. The Chart tab sets a chart type and its values, adds a chart to the card, or takes
+it off. Every tab is one draft: Save writes them all, and Cancel leaves the card as it
+was. The Picture tab also has the two other places for an image: `Put a picture in the
+text` and `Keep a picture as a file`.
+
 The bottom bar now goes inside the work (build 56). Open `Shelves`, then click a shelf:
 the list shows its binders. Click a binder: the list shows its folders. Click a folder:
 the list shows its boards, and a click on a board opens it. The top bar shows the shelf,

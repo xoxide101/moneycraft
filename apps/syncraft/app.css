@@ -3677,6 +3677,71 @@ body.sectioning .stage .object-bar { display: none; }
 .clip-empty { margin: 4px 0; font-size: 11px; color: #9aa0aa; }
 .editor-dialog menu { flex: 0 0 auto; }
 
+/* One window for a card, with one tab for each kind of thing it can hold. */
+.editor-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  margin: 8px 0 8px;
+  border-bottom: 1px solid #e6e2d8;
+}
+
+.editor-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  font: 600 11px var(--ui);
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.editor-tab:hover { color: var(--ink); background: #2b2f36; }
+.editor-tab.on { color: var(--ink); border-bottom-color: var(--accent); }
+
+.editor-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+}
+
+.editor-pane[hidden] { display: none; }
+.editor-pane-head h3 { margin: 0 0 2px; font-size: 13px; }
+.editor-pane-head p { margin: 0; font-size: 11px; }
+.editor-pane .capture-preview { max-height: 190px; }
+.editor-pane .editor-attach { margin-top: 0; }
+.editor-picture-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.editor-pane-block {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #e6e2d8;
+}
+
+.editor-pane-block h4 { margin: 0 0 2px; font-size: 12px; }
+.editor-pane-block p { margin: 0 0 6px; font-size: 11px; }
+.editor-row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.editor-chart-preview {
+  padding: 6px;
+  border: 1px solid #e6e2d8;
+  border-radius: 8px;
+  background: #fffdf7;
+  overflow: auto;
+}
+
+.editor-chart-preview svg { display: block; max-width: 100%; height: auto; }
+
+@media (max-width: 620px) {
+  .editor-pane { flex: 0 0 auto; overflow: visible; }
+  .editor-tab { padding: 6px 9px; font-size: 10px; }
+}
+
 @media (max-width: 620px) {
   /* A small screen: every window takes the width it needs and scrolls inside. */
   .dialog { width: 100vw; max-width: 100vw; max-height: 100vh; border-radius: 0; }
@@ -4365,6 +4430,9 @@ body.flow .list-anchor {
   transform: none;
 }
 
+/* A picture on a chart card sits in a band above the drawing. */
+.note.chart.has-media .capture-media { flex: 0 0 auto; height: 38%; margin: 0; }
+
 .chart-body {
   flex: 1 1 auto;
   display: flex;
@@ -4374,6 +4442,7 @@ body.flow .list-anchor {
 }
 
 .chart-body svg { max-width: 100%; }
+.chart-files { margin-left: auto; font: 10px var(--ui); color: var(--dim); }
 
 .chart-bar {
   display: flex;
