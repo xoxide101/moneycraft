@@ -7766,7 +7766,7 @@ figcaption { margin-top: 4px; font-size: 12px; color: #6b6f78; }
 .files { margin: 0; padding-left: 20px; }
 .files .meta { display: block; margin: 0; }
 .print { position: fixed; top: 16px; right: 16px; border: 0; border-radius: 999px; padding: 9px 16px; background: #23262b; color: #fff; font: inherit; cursor: pointer; }
-@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 0 6mm; } .print { display: none; } figure, table, pre, .tasks li, .files li { break-inside: avoid; } h1, h2 { break-after: avoid; } figure img { max-height: 200mm; } }`;
+@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 6mm; } .print { display: none; } figure, table, pre, .tasks li, .files li { break-inside: avoid; } h1, h2 { break-after: avoid; } figure img { max-height: 200mm; } }`;
   window.open(blobPage(title, page, css, false), '_blank', 'noopener');
 }
 
