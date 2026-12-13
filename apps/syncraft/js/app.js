@@ -7361,6 +7361,7 @@ function attachmentAt(i) {
 // sheet, a short Word page or a block of text. "Open as its own page" puts the
 // same reading on a page of its own, so a long file is easy to read.
 let attachView = null;
+let attachItem = null;
 let attachToken = 0;
 let attachPdfUrl = '';
 
@@ -7494,7 +7495,7 @@ async function zipReadText(file, pick) {
 }
 
 // One page of its own. The paper is white, so a long file reads with ease.
-function blobPage(title, content) {
+function blobPage(title, content, extraCss = '', head = true) {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${esc(title)}</title>
 <style>
 body { margin: 0; padding: 24px; background: #f3efe4; color: #23262b; font: 14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -7508,7 +7509,8 @@ img { max-width: 100%; height: auto; border-radius: 6px; }
 .cap { margin: 12px 0 0; font-size: 13px; color: #5d6068; }
 object { width: 100%; height: 78vh; border: 0; }
 svg { max-width: 100%; height: auto; }
-</style></head><body><div class="paper"><h1>${esc(title)}</h1>${content}</div></body></html>`;
+${extraCss}
+</style></head><body><div class="paper">${head ? `<h1>${esc(title)}</h1>` : ''}${content}</div></body></html>`;
   return keepPageUrl(URL.createObjectURL(new Blob([html], { type: 'text/html' })));
 }
 
@@ -7516,7 +7518,7 @@ async function buildAttachView(item) {
   const kind = fileKindOf(item);
   const size = bytesWords(Number(item.size) || 0);
   if (kind === 'picture') {
-    return { title: item.name, kind: 'Picture · ' + size, openable: true, content: `<img src="${item.data}" alt="${esc(item.name)}" />` };
+    return { title: item.name, kind: 'Picture · ' + size, openable: true, searchable: false, content: `<img src="${item.data}" alt="${esc(item.name)}" />` };
   }
   if (kind === 'pdf') {
     attachPdfUrl = keepPageUrl(URL.createObjectURL(new Blob([dataUrlBytes(item.data)], { type: 'application/pdf' })));
@@ -7524,20 +7526,21 @@ async function buildAttachView(item) {
       title: item.name,
       kind: 'PDF · ' + size,
       openable: true,
+      searchable: false,
       url: attachPdfUrl,
       content: `<object class="attach-frame" data="${attachPdfUrl}" type="application/pdf"><p class="muted">This browser cannot show a PDF here. Use Open as its own page.</p></object>`,
     };
   }
   if (kind === 'sheet') {
     const rows = csvRows(dataUrlText(item.data));
-    return { title: item.name, kind: 'Sheet · ' + size + ' · ' + rows.length + ' rows', openable: true, content: tableHtml(rows) };
+    return { title: item.name, kind: 'Sheet · ' + size + ' · ' + rows.length + ' rows', openable: true, searchable: true, content: tableHtml(rows) };
   }
   if (kind === 'text') {
     const text = dataUrlText(item.data);
     const body = text.trim()
       ? `<pre class="attach-read">${esc(text.slice(0, 20000))}</pre>`
       : '<p class="muted">This file has no text to read.</p>';
-    return { title: item.name, kind: 'Text · ' + size, openable: Boolean(text.trim()), content: body };
+    return { title: item.name, kind: 'Text · ' + size, openable: Boolean(text.trim()), searchable: true, content: body };
   }
   const file = new File([dataUrlBytes(item.data)], item.name, { type: item.type || '' });
   if (kind === 'word') {
@@ -7545,7 +7548,7 @@ async function buildAttachView(item) {
     const body = text.trim()
       ? `<pre class="attach-read">${esc(text.slice(0, 20000))}</pre>`
       : '<p class="muted">This Word file has no text to read. Save it as .txt and add it again.</p>';
-    return { title: item.name, kind: 'Word · ' + size, openable: Boolean(text.trim()), content: body };
+    return { title: item.name, kind: 'Word · ' + size, openable: Boolean(text.trim()), searchable: true, content: body };
   }
   if (kind === 'book') {
     const entries = await zipReadText(file, (name) => name === 'xl/sharedStrings.xml' || /^xl\/worksheets\/[^/]+\.xml$/.test(name));
@@ -7555,12 +7558,13 @@ async function buildAttachView(item) {
     const body = rows.length
       ? tableHtml(rows)
       : '<p class="muted">This sheet has no rows to show. Save it as .csv and add it again.</p>';
-    return { title: item.name, kind: 'Sheet · ' + size + ' · ' + rows.length + ' rows', openable: rows.length > 0, content: body };
+    return { title: item.name, kind: 'Sheet · ' + size + ' · ' + rows.length + ' rows', openable: rows.length > 0, searchable: true, content: body };
   }
   return {
     title: item.name,
     kind: 'File · ' + size,
     openable: false,
+    searchable: false,
     content: '<p class="muted">This kind of file has no reader here. Open it from your computer to read it.</p>',
   };
 }
@@ -7572,6 +7576,7 @@ async function showAttachment(item) {
   const token = attachToken;
   attachPdfUrl = '';
   attachView = null;
+  attachItem = item;
   $('attach-title').textContent = item.name;
   const kindLine = $('attach-kind');
   if (kindLine) kindLine.textContent = bytesWords(Number(item.size) || 0);
@@ -7579,6 +7584,9 @@ async function showAttachment(item) {
   body.innerHTML = '<p class="muted">Reading the file…</p>';
   const pageBtn = $('attach-window');
   if (pageBtn) pageBtn.disabled = true;
+  const saveBtn = $('attach-save');
+  if (saveBtn) saveBtn.disabled = false;
+  resetAttachFind();
   if (!dialog.open) dialog.showModal();
   const view = await buildAttachView(item);
   if (token !== attachToken) return;
@@ -7589,6 +7597,8 @@ async function showAttachment(item) {
     pageBtn.disabled = !view.openable;
     pageBtn.title = view.openable ? 'Open this file on a page of its own' : 'This file has no reader here';
   }
+  const findRow = $('attach-find-row');
+  if (findRow) findRow.hidden = !view.searchable;
 }
 
 function openAttachmentWindow() {
@@ -7596,6 +7606,160 @@ function openAttachmentWindow() {
   const target = attachView.url || blobPage(attachView.title, attachView.content);
   window.open(target, '_blank', 'noopener');
 }
+
+// A copy of the file goes to the computer, under its own name.
+function saveAttachCopy() {
+  if (!attachItem) return;
+  const link = document.createElement('a');
+  link.href = attachItem.data;
+  link.download = attachItem.name || 'file';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  toast('Saved a copy of ' + link.download + '.');
+}
+
+// Find a word in the reader. Each match is marked, and Next steps through them.
+let attachHits = [];
+let attachHitAt = -1;
+let attachFindTimer = 0;
+
+function clearAttachHits() {
+  const body = $('attach-body');
+  if (body) {
+    for (const mark of body.querySelectorAll('mark.attach-hit')) mark.replaceWith(document.createTextNode(mark.textContent));
+    body.normalize();
+  }
+  attachHits = [];
+  attachHitAt = -1;
+}
+
+function resetAttachFind() {
+  clearAttachHits();
+  clearTimeout(attachFindTimer);
+  attachFindTimer = 0;
+  const input = $('attach-find');
+  if (input) input.value = '';
+  const count = $('attach-find-count');
+  if (count) count.textContent = '';
+  const next = $('attach-find-next');
+  if (next) next.disabled = true;
+}
+
+function stepAttachHit(step) {
+  const count = $('attach-find-count');
+  if (!attachHits.length) {
+    if (count) count.textContent = 'No match';
+    return;
+  }
+  attachHitAt = (attachHitAt + step + attachHits.length) % attachHits.length;
+  attachHits.forEach((mark, i) => mark.classList.toggle('now', i === attachHitAt));
+  attachHits[attachHitAt].scrollIntoView({ block: 'center' });
+  if (count) count.textContent = attachHitAt + 1 + ' of ' + attachHits.length;
+}
+
+function findInAttach(term) {
+  const body = $('attach-body');
+  clearAttachHits();
+  const next = $('attach-find-next');
+  if (next) next.disabled = true;
+  const needle = String(term || '').trim().toLowerCase();
+  if (!body || !needle) {
+    const count = $('attach-find-count');
+    if (count) count.textContent = '';
+    return;
+  }
+  // Walk the text of the file, not the page around it.
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+      if (node.parentElement && node.parentElement.closest('object, style, script')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const text = node.nodeValue;
+    const lower = text.toLowerCase();
+    let at = lower.indexOf(needle);
+    if (at < 0) continue;
+    const frag = document.createDocumentFragment();
+    let from = 0;
+    for (; at >= 0; at = lower.indexOf(needle, from)) {
+      if (at > from) frag.append(text.slice(from, at));
+      const mark = document.createElement('mark');
+      mark.className = 'attach-hit';
+      mark.textContent = text.slice(at, at + needle.length);
+      frag.append(mark);
+      attachHits.push(mark);
+      from = at + needle.length;
+    }
+    if (from < text.length) frag.append(text.slice(from));
+    node.replaceWith(frag);
+  }
+  if (!attachHits.length) {
+    const count = $('attach-find-count');
+    if (count) count.textContent = 'No match';
+    return;
+  }
+  if (next) next.disabled = false;
+  stepAttachHit(1);
+}
+
+// The whole card on one sheet: title, details, picture, chart, text, tasks and
+// the names of its files. Print makes a PDF of it.
+function openCardPage(note) {
+  if (!note) return;
+  const cap = note.capture || {};
+  const title = String(note.title || '').trim() || contentTitle(note) || 'Card';
+  const meta = [note.subcategory, cap.type, cap.form, STAGE_LABEL[note.stage]].filter(Boolean).join(' · ');
+  const tags = cleanTags(note.tags)
+    .map((tag) => `<span class="tag">${esc(tag.startsWith('!') ? '★ ' + tag.slice(1) : '#' + tag)}</span>`)
+    .join('');
+  const link = cap.linkId && (cap.linkLabel || cap.linkKind)
+    ? `<p class="meta">Linked to <b>${esc(cap.linkLabel || cap.linkKind)}</b></p>`
+    : '';
+  const picture = cap.image
+    ? `<figure><img src="${cap.image}" alt="${esc(cap.alt || cap.fileName || 'Picture')}" />${cap.alt ? `<figcaption>${esc(cap.alt)}</figcaption>` : ''}</figure>`
+    : '';
+  const chart = note.chart ? `<figure>${chartSvg({ ...note, w: 720, h: 380 }, 720, 380)}</figure>` : '';
+  const textHtml = note.html ? sanitizeRich(note.html) : textToHtml(note.text || '');
+  const todos = cleanTodos(note.todos);
+  const tasks = todos.length
+    ? '<h2>Tasks</h2><ul class="tasks">' + todos.map((task) => `<li class="${task.done ? 'done' : ''}">${task.done ? '☑' : '☐'} ${esc(task.text)}</li>`).join('') + '</ul>'
+    : '';
+  const files = Array.isArray(note.attachments) && note.attachments.length
+    ? '<h2>Files</h2><ul class="files">' + note.attachments.map((item) => `<li>${esc(item.name)}<span class="meta">${esc(KIND_WORD[fileKindOf(item)] || 'File')} · ${bytesWords(Number(item.size) || 0)}</span></li>`).join('') + '</ul>'
+    : '';
+  const info = String(note.info || '').trim();
+  const page = `<div class="top"><h1>${esc(title)}</h1>${meta ? `<p class="meta">${esc(meta)}</p>` : ''}${tags ? `<p class="tags">${tags}</p>` : ''}${link}</div>`
+    + picture + chart
+    + (textHtml ? `<div class="body">${textHtml}</div>` : '')
+    + (info ? `<h2>Details</h2><p>${esc(info)}</p>` : '')
+    + tasks + files
+    + '<button type="button" class="print" onclick="window.print()">Print or save as a PDF</button>';
+  const css = `
+.top { border-bottom: 1px solid #e4dbc7; padding-bottom: 12px; }
+.top h1 { margin: 0 0 6px; font-size: 22px; }
+h2 { margin: 22px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #7a7d84; }
+.meta { margin: 0 0 6px; font-size: 13px; color: #6b6f78; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.tag { border-radius: 999px; padding: 1px 9px; background: #f0e8d4; font-size: 12px; }
+figure { margin: 16px 0 0; }
+figcaption { margin-top: 4px; font-size: 12px; color: #6b6f78; }
+.body { margin-top: 10px; }
+.tasks { list-style: none; margin: 0; padding: 0; }
+.tasks li { margin: 2px 0; }
+.tasks li.done { color: #8b8f96; }
+.files { margin: 0; padding-left: 20px; }
+.files .meta { display: block; margin: 0; }
+.print { position: fixed; top: 16px; right: 16px; border: 0; border-radius: 999px; padding: 9px 16px; background: #23262b; color: #fff; font: inherit; cursor: pointer; }
+@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 0; } .print { display: none; } }`;
+  window.open(blobPage(title, page, css, false), '_blank', 'noopener');
+}
+
+const KIND_WORD = { picture: 'Picture', pdf: 'PDF', sheet: 'Sheet', book: 'Sheet', word: 'Word', text: 'Text', other: 'File' };
 
 async function addAttachmentFiles(files) {
   for (const file of [...files]) {
@@ -7808,6 +7972,19 @@ $('editor-attach-list')?.addEventListener('click', (event) => {
 });
 $('attach-close')?.addEventListener('click', () => $('attach-dialog').close());
 $('attach-window')?.addEventListener('click', openAttachmentWindow);
+$('attach-save')?.addEventListener('click', saveAttachCopy);
+$('attach-find')?.addEventListener('input', (event) => {
+  clearTimeout(attachFindTimer);
+  const term = event.target.value;
+  attachFindTimer = setTimeout(() => findInAttach(term), 160);
+});
+$('attach-find')?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  clearTimeout(attachFindTimer);
+  findInAttach(event.target.value);
+});
+$('attach-find-next')?.addEventListener('click', () => stepAttachHit(1));
 
 $('editor-save').addEventListener('click', () => { if (saveEditor()) closeEditor(); });
 
@@ -9881,6 +10058,7 @@ function linkMenuItems(target) {
       // The double-click window edits the text, the picture, the files, the
       // chart and the ink. The menu keeps only what the window does not do.
       note && note.class !== 'index' ? { key: 'window', label: 'Open the card window…' } : null,
+      note && note.class !== 'index' ? { key: 'page', label: 'Open the card on a page' } : null,
       note && note.class !== 'index' ? { key: 'card-ink', label: cardInkId === note.id ? 'Stop drawing on this card' : 'Draw on this card' } : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -10231,6 +10409,11 @@ function runLinkMenu(key, target) {
   if (target.kind === 'note' && key === 'window') {
     const note = findActiveNote(target.noteId);
     if (note) openEditor(note.id);
+    return;
+  }
+  if (target.kind === 'note' && key === 'page') {
+    const note = findActiveNote(target.noteId);
+    if (note) openCardPage(note);
     return;
   }
   if (target.kind === 'note' && key === 'card-ink') {

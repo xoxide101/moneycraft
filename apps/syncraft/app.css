@@ -1281,6 +1281,28 @@ body.sectioning .stage .zoom { display: none; }
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* Find in a long file: a small row above the reader. */
+.attach-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.attach-find[hidden] { display: none; }
+.attach-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #d9d2c2;
+  border-radius: 6px;
+  background: #fffdf7;
+  font: 12px var(--ui);
+  color: #23262b;
+}
+.attach-find-count { font: 11px var(--ui); color: var(--dim); white-space: nowrap; }
+mark.attach-hit { background: #ffe9a8; color: #23262b; border-radius: 2px; }
+mark.attach-hit.now { background: #f5b942; }
+
 .attach-frame { width: 100%; height: 60vh; border: 0; border-radius: 6px; background: #fff; }
 .attach-table { border-collapse: collapse; background: #fffdf7; color: #23262b; font-size: 12px; width: 100%; }
 .attach-table td,

@@ -2,6 +2,13 @@ Syncraft v1
 
 Built 2026-12-13.
 
+Find, a copy and a card page (build 64). A Word, text or sheet file in the reader
+now has a find row. Type a word and the reader marks each match. Next steps
+through the matches. A `Save a copy` button puts the file on your computer under
+its own name. Right-click a card and choose `Open the card on a page` to get the
+whole card on one sheet: title, details, picture, chart, text, tasks and the
+names of its files. A button on that sheet prints it or saves it as a PDF.
+
 One zip reader (build 63). The Word reader and the Excel reader now share one
 function, so a .docx and a .xlsx are read the same way. The old copy of the zip
 code is gone.
