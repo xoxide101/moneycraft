@@ -145,6 +145,12 @@ Picture, Clip art, Table and Link; Document still opens SynCraft's own list. The
 local edits are unchanged: the store prefix in the colour tool, `barcode: false` in
 `app.js`. `craft-editor.js` itself has no local change.
 
+**Build 39.** The note window is wider and taller (up to 1220 × 1000 px). The app's
+Insert row above the text is removed, because the editor's bar, menu row and
+right-click menu carry the inserts. The app's list of board documents is now the
+`Board doc` button in the editor bar, so it does not clash with the editor's own
+`Document` button.
+
 ---
 
 ## 5. Try a real clip-art server

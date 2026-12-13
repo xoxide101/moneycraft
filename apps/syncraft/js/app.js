@@ -5930,68 +5930,6 @@ new MutationObserver((list) => {
   }
 }).observe(document.body, { childList: true });
 
-// The cursor in the note. A button in the dialog takes the click, so the place
-// in the text is kept here and put back before anything goes in.
-let editorRange = null;
-
-document.addEventListener('selectionchange', () => {
-  if (!editorDialog || !editorDialog.open || !editorMount) return;
-  const s = document.getSelection();
-  if (!s || !s.rangeCount) return;
-  const node = s.anchorNode;
-  if (node && editorMount.contains(node)) editorRange = s.getRangeAt(0).cloneRange();
-});
-
-function editorBox() {
-  return editorMount ? editorMount.querySelector('.cre-box') : null;
-}
-
-function focusEditorBox() {
-  const box = editorBox();
-  if (!box) return null;
-  box.focus();
-  if (editorRange) {
-    const s = document.getSelection();
-    s.removeAllRanges();
-    s.addRange(editorRange);
-  }
-  return box;
-}
-
-function insertInEditor(html) {
-  const box = focusEditorBox();
-  if (!box) return;
-  document.execCommand('insertHTML', false, html);
-  editorRange = null;
-}
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function insertPictureFile(file) {
-  if (!file) return;
-  if (!String(file.type).startsWith('image/')) {
-    toast('Choose a picture file.');
-    return;
-  }
-  if (file.size > 1.5e6) {
-    toast('A picture in the text can be up to 1.5 MB.');
-    return;
-  }
-  const data = await readDataUrl(file);
-  if (!data) {
-    toast('That picture could not be read.');
-    return;
-  }
-  insertInEditor(`<img src="${data}" alt="${esc(file.name)}" style="max-width:100%">`);
-}
-
 // A copy of a document on this board goes into the text at the cursor.
 function noteCopyHtml(note) {
   const title = esc(displayTitle(note));
@@ -6044,7 +5982,7 @@ function openDocPicker(tools) {
 if (window.CraftEditor && window.CraftEditor.register) {
   window.CraftEditor.register('syncraft-copy-document', {
     group: 'insert',
-    make: (tools) => tools.btn('Document', 'Put a copy of a document from this board, or a picture from this note, into the text', () => openDocPicker(tools)),
+    make: (tools) => tools.btn('Board doc', 'Put a copy of a document from this board, or a picture from this note, into the text', () => openDocPicker(tools)),
   });
 }
 
@@ -6323,35 +6261,9 @@ editorDialog.addEventListener('close', () => {
   if (editorApi) editorApi.destroy();
   editorApi = null;
   editorNoteId = null;
-  editorRange = null;
   editorAttachments = [];
   editorMount.replaceChildren();
 });
-// The insert row above the text: picture, clip art, a document, a table, a link.
-document.querySelector('.editor-insert')?.addEventListener('click', async (event) => {
-  const btn = event.target.closest('[data-insert]');
-  if (!btn) return;
-  const what = btn.dataset.insert;
-  if (what === 'document') {
-    // This app's own list: a document from this board, or a picture from this note.
-    openDocPicker({ backSel: () => focusEditorBox(), changed: () => {} });
-    return;
-  }
-  // Picture, clip art, table and link use the editor's own inserts. So the pill,
-  // the bar, the menu row and the right-click menu all do the same thing.
-  if (!editorApi || !editorApi.insert) {
-    toast('The editor is not open.');
-    return;
-  }
-  focusEditorBox();
-  editorApi.insert(what);
-});
-$('editor-picture-input')?.addEventListener('change', async (event) => {
-  const file = event.target.files && event.target.files[0];
-  event.target.value = '';
-  if (file) await insertPictureFile(file);
-});
-
 // The attached files list: add, view, open in a new window, remove.
 $('editor-attach-toggle')?.addEventListener('click', () => {
   setAttachOpen(!$('editor-attach').classList.contains('open'));

@@ -2,7 +2,13 @@ Syncraft v1
 
 Built 2026-12-13.
 
-The shared editor is the PluginsCraft master again (build 38). It has a menu row above
+The note window is wider and taller (build 39): up to 1220 px wide and 1000 px high, so
+the text box has the room. The Insert row above the text is gone, because the editor
+has its own inserts. Picture, Clip art, Document, Table, Link, Symbols, Emoji, Date
+and Background sit in the editor's bar, its menu row and its right-click menu. The
+app's own list of board documents is the `Board doc` button in the bar.
+
+The shared editor is the PluginsCraft master (build 38). It has a menu row above
 the tools: File, Edit, View, Insert, Format, Table, Help. Every tool has a name
 there, even a tool switched off on the bar. `☰` › Rows sets Auto, or 2 to 6 rows
 that line up at both edges. One strip works on a picture, clip art, a table or a
