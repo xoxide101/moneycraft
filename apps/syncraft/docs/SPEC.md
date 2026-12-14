@@ -219,6 +219,11 @@ new form, not to make a new one.
   then to the left. A loose card takes no number.   A link stays on its own board
   and cannot make a loop. The string follows its card while the card moves. The
   string is saved with the page.
+- Insert › Attach a document reads Markdown, text, CSV, JSON, HTML, Word,
+  PowerPoint, OpenDocument and Excel sheets, SYLK, DIF, EPUB, MHTML, FB2, RTF,
+  mail, a contact card and a calendar. Its words become the lines of one
+  document card. A slide show gives a line for each slide, and a sheet gives a
+  line for each row.
 - File › Open a OneNote export reads an HTML export. Each file becomes a page
   in the OneNote notebook, and each heading becomes a note. A `.one` notebook
   file is not read.

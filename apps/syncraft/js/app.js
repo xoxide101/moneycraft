@@ -9980,8 +9980,8 @@ function commitCapture() {
   return true;
 }
 
-// Attach a document: md, txt, csv, json, html or Word. Its text becomes lines
-// on one card, so the user can highlight sections and make the wheel.
+// Attach a document: Word, PowerPoint, a sheet, EPUB, mail and the like. Its
+// words become lines on one card, so the user can highlight lines and make the wheel.
 function pickDocFile() {
   const input = $('attach-document-input');
   if (!input) return;
@@ -9995,17 +9995,98 @@ async function docxText(file) {
   return entries['word/document.xml'] ? wordText(entries['word/document.xml']) : '';
 }
 
-async function readDocFile(file) {
-  if (/\.docx$/i.test(file.name)) return docxText(file);
-  if (String(file.type).startsWith('text/') || /\.(md|markdown|txt|text|csv|tsv|json|html?|xml|log|ya?ml)$/i.test(file.name)) {
-    return file.text();
+// Lines of a sheet, one line for each row: A1 | B1 | C1. A gap keeps its place.
+function sheetLines(cells) {
+  const rows = new Map();
+  for (const [ref, value] of Object.entries(cells || {})) {
+    const hit = /^([A-Z]+)(\d+)$/.exec(ref);
+    const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    if (!hit || !text) continue;
+    const col = hit[1].split('').reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0);
+    const row = Number(hit[2]);
+    if (!rows.has(row)) rows.set(row, new Map());
+    rows.get(row).set(col, text);
   }
-  return '';
+  return [...rows.keys()]
+    .sort((a, b) => a - b)
+    .map((row) => {
+      const cellsOf = rows.get(row);
+      const last = Math.max(...cellsOf.keys());
+      const parts = [];
+      for (let col = 1; col <= last; col += 1) parts.push(cellsOf.get(col) || '');
+      return parts.join(' | ').replace(/[ |]+$/, '');
+    })
+    .filter(Boolean);
+}
+
+// Lines of a slide show: one heading for each slide, then its words.
+function slideLines(slides) {
+  const out = [];
+  for (const [at, slide] of (slides || []).entries()) {
+    out.push(`# ${String((slide && slide.title) || '').trim() || `Slide ${at + 1}`}`);
+    const sub = String((slide && slide.subtitle) || '').trim();
+    if (sub && sub !== String((slide && slide.title) || '').trim()) out.push(sub);
+    const body = String((slide && slide.body) || '').trim() || htmlLines((slide && slide.html) || '');
+    for (const line of body.split('\n')) if (line.trim()) out.push(line.trim());
+  }
+  return out;
+}
+
+// One cell of a table row, as words.
+function labelsOf(row) {
+  return [...row.children].map((cell) => String(cell.textContent || '').replace(/\s+/g, ' ').trim());
+}
+
+// HTML as plain lines: a heading keeps a #, a bullet keeps a -, a cell its row.
+function htmlLines(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  for (const drop of doc.querySelectorAll('script,style')) drop.remove();
+  const out = [];
+  for (const br of doc.querySelectorAll('br')) br.replaceWith('\n');
+  const words = (node) => String(node.textContent || '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  for (const el of doc.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,tr')) {
+    if (el.tagName !== 'TR' && el.closest('tr') && el.tagName !== 'TD') continue;
+    if (el.tagName === 'LI' && el.closest('li') !== el) continue;
+    const lines = words(el);
+    if (!lines.length) continue;
+    if (el.tagName === 'LI') out.push(...lines.map((line) => '- ' + line));
+    else if (/^H[1-6]$/.test(el.tagName)) out.push('#'.repeat(Number(el.tagName[1])) + ' ' + lines.join(' '));
+    else if (el.tagName === 'TR') out.push(labelsOf(el).join(' | '));
+    else out.push(...lines);
+  }
+  return out.length ? out.join('\n') : String(doc.body ? doc.body.textContent : '').trim();
+}
+
+// A CraftWorks reader result as lines for one document card.
+function readerLines(result) {
+  if (!result) return '';
+  if (result.kind === 'sheet') return sheetLines(result.cells).join('\n');
+  if (result.kind === 'slides') return slideLines(result.slides).join('\n');
+  // HTML keeps the blocks apart; its plain copy runs the paragraphs together.
+  if (String(result.html || '').trim()) return htmlLines(result.html);
+  return String(result.text || '');
+}
+
+// The text of one file, and a flag when only its words came out (an old file).
+async function readDocFile(file) {
+  const plain = { text: '', textOnly: false };
+  if (/\.docx$/i.test(file.name)) return { text: await docxText(file), textOnly: false };
+  if (String(file.type).startsWith('text/') || /\.(md|markdown|txt|text|csv|tsv|json|html?|xml|log|ya?ml)$/i.test(file.name)) {
+    return { text: await file.text(), textOnly: false };
+  }
+  // The other formats come from the CraftWorks reader: PowerPoint, OpenDocument
+  // sheets, old Word and Excel, EPUB, MHTML, FB2, mail, vCard and calendar.
+  const reader = window.CraftWorksImport;
+  if (!reader || typeof reader.read !== 'function') return plain;
+  const got = await reader.read(file, { maxPicture: 400 * 1024 }).catch(() => null);
+  if (!got) return plain;
+  return { text: readerLines(got), textOnly: Boolean(got.textOnly) };
 }
 
 async function addDocFromFile(file) {
   if (!file) return;
-  const text = await readDocFile(file);
+  const got = await readDocFile(file);
+  const text = got.text;
   if (!String(text || '').trim()) {
     toast('That file has no text to read. For Word, save it as .docx or .txt.');
     return;
@@ -10027,7 +10108,8 @@ async function addDocFromFile(file) {
   persist();
   renderAll();
   centerViewOnNote(note);
-  toast(`Attached ${file.name}. ${sections.length} lines. Highlight lines, then press Wheel.`);
+  const only = got.textOnly ? ' Only the text came out of this file; the layout and the pictures stay behind.' : '';
+  toast(`Attached ${file.name}. ${sections.length} lines. Highlight lines, then press Wheel.${only}`);
 }
 
 $('attach-document-input').addEventListener('change', (event) => {
@@ -13404,7 +13486,7 @@ const APP_MENUS = {
     { label: 'New idea', hint: 'N', action: centerNote },
     { label: 'Add from clipboard…', action: captureFromClipboard },
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
-    { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
+    { label: 'Attach a document…', action: pickDocFile, hint: 'Word, slides, sheet, EPUB' },
     { label: 'Map this board as a document', action: makeBoardMapDoc },
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { label: 'Mind map from a web address…', action: mindMapFromWeb },
@@ -13452,7 +13534,7 @@ const APP_MENUS = {
     { label: 'New idea', hint: 'N', action: centerNote },
     { label: 'Add from clipboard…', action: captureFromClipboard },
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
-    { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
+    { label: 'Attach a document…', action: pickDocFile, hint: 'Word, slides, sheet, EPUB' },
     { label: 'Map this board as a document', action: makeBoardMapDoc },
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { label: 'Mind map from a web address…', action: mindMapFromWeb },

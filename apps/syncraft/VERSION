@@ -2,6 +2,20 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Attach a document now reads many more files (build 96). The CraftWorks reader
+sits in `js/vendor/craftworks-import.js` and reads PowerPoint (`.pptx`, `.pptm`,
+`.ppsx`, `.odp`), OpenDocument and Excel sheets (`.ods`, `.xlsx`, `.xls`, `.wks`),
+SYLK, DIF, EPUB, MHTML, FB2, RTF, mail (`.eml`), a contact card (`.vcf`) and a
+calendar (`.ics`). A slide show becomes one line for each slide: its title, then
+its words. A sheet becomes one line for each row, with ` | ` between the cells,
+and a gap keeps its place. A mail file keeps its headers, and a line break stays
+a line break. An old binary file gives its words only, and the message says so.
+The zip reader stops at 2,000 entries, 50 MB for one entry and 200 MB in all. The
+reader is a copy of CraftWorks v1.9 (MIT); a new copy there means a new copy here.
+Checked with a deck, a sheet, a book, a mail file and a picture-free run: each
+file made one card with the right lines, and no card moved. Pictures inside these
+files do not come along yet.
+
 A link in a Trillium note works both ways (build 95). A link to another note of
 the same book becomes a string between the two cards, and the words of the link
 stay on the card. A relation attribute does the same. `Send this page to Trillium…`
@@ -10,9 +24,10 @@ or mail link keeps its address as `[words](address)`, so the card opens it, and
 the export writes it back as a real link. A long line is not cut inside a link.
 Nothing is joined without the import, and one Ctrl+Z takes the whole import out.
 Checked on the ISFX Home export: the 8 mail links come back as links, in the same
-7 notes, and the web links stay in 7 notes. Two notes do not match: Microsoft
-Activation has 2 links less (a link with no words has nothing to keep), and Chris
-Titus has 11 more. I did not find that second cause yet.
+7 notes, and the web links stay in 7 notes. All 75 links that hold words come back
+with their words and their address. Microsoft Activation loses 2 links that hold
+only a picture. A correction: build 95 said Chris Titus has 11 links more. That
+was my own wrong count, and the note is right.
 
 A Trillium book now makes the whole trip (build 94). A note too long for one
 document card becomes a group of parts of 560 lines, in order, so no line is

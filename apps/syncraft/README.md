@@ -488,7 +488,10 @@ Double-click a line to change its text. Right-click the card to add a line.
 
 **Attach a document** with **Insert → Attach a document…** or **File → Attach a
 document…**. The app reads Markdown, text, CSV, JSON, HTML and Word (`.docx`)
-files. Each line becomes a line on one document card, and a Markdown heading
+files. It also reads PowerPoint (`.pptx`, `.odp`), sheets (`.ods`, `.xlsx`,
+`.xls`, SYLK, DIF), EPUB, MHTML, FB2, RTF, mail (`.eml`), a contact card
+(`.vcf`) and a calendar (`.ics`), through its copy of the CraftWorks reader
+(`js/vendor/craftworks-import.js`, MIT). Each line becomes a line on one document card, and a Markdown heading
 becomes a heading line. The card sits in the middle of the board.
 
 Markdown marks show as marks: **bold** is bold, *italic* is italic, `code` is
