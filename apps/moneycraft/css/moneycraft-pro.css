@@ -1,0 +1,68 @@
+/* MoneyCraft Pro Studio Theme & Financial Data Layering (css/moneycraft-pro.css)
+ * Unified Craft Suite Benchmark: Soft Studio Gray + Deep Publisher Teal (#077568 / #0d9488) */
+:root {
+  --mc-pro-accent: #077568;
+  --mc-pro-accent-hi: #0d9488;
+}
+
+.appbar .dot { background: #0d9488 !important; box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.22) !important; }
+.ribbon-tab.active, .ribbon-tab[aria-selected="true"] {
+  border-bottom-color: #0d9488 !important;
+  color: #0d9488 !important;
+}
+.btn.primary, button.primary {
+  background: #077568 !important;
+  border-color: #077568 !important;
+  color: #ffffff !important;
+}
+.btn.primary:hover, button.primary:hover {
+  background: #0d9488 !important;
+  border-color: #0d9488 !important;
+}
+
+/* Floating Studio Financial Data Layers Trigger & Drawer */
+.mc-dl-fab {
+  position: fixed; right: 16px; bottom: 16px; z-index: 2147483015;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: 6px;
+  border: 1px solid #0d9488; background: #077568; color: #ffffff;
+  font: 600 12px/1 "Segoe UI", system-ui, sans-serif; cursor: pointer;
+  box-shadow: 0 8px 22px rgba(7, 117, 104, 0.34);
+}
+.mc-dl-fab:hover { background: #0d9488; }
+.mc-dl-fab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+
+.mc-dl-pop {
+  position: fixed; right: 16px; bottom: 56px; width: 332px; max-height: 76vh; overflow: auto;
+  z-index: 2147483020; background: #18202c; color: #f1f5f9;
+  border: 1px solid #334155; border-radius: 8px;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.45);
+  padding: 11px 13px; display: grid; gap: 8px;
+  font: 12px/1.35 "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  .mc-dl-pop { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
+}
+.mc-dl-head {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.3); padding-bottom: 6px;
+}
+.mc-dl-row {
+  display: flex; align-items: center; gap: 7px; padding: 6px 8px;
+  border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.08);
+}
+.mc-dl-row label { flex: 1; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; margin: 0; }
+.mc-dl-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.mc-dl-btn {
+  padding: 4px 9px; border-radius: 5px; border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(148, 163, 184, 0.12); color: inherit; font: 600 11.5px/1.3 inherit; cursor: pointer;
+}
+.mc-dl-btn.pri { background: #077568; border-color: #077568; color: #ffffff; }
+
+/* Financial Layering Modes */
+body.mc-compact-ledger table td, body.mc-compact-ledger table th { padding: 4px 8px !important; font-size: 12px !important; }
+body.mc-compact-ledger .card { padding: 12px 14px !important; }
+body.mc-privacy-mask .mc-amt-masked { filter: blur(6px); user-select: none; transition: filter 0.15s; }
+body.mc-privacy-mask .mc-amt-masked:hover { filter: none; }
+.mc-layer-dimmed { opacity: 0.22 !important; }
