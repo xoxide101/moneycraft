@@ -1,7 +1,7 @@
-// Test library: one book, mapped to one chapter. The book is "The C Programming
-// Language" by Kernighan and Ritchie, chapter 1, "A Tutorial Introduction".
-// One card per section, then the cards the method asks for: the reason, the
-// trap, the try, the break and the pointer forward.
+// Test library: one book, mapped whole. "The C Programming Language" by
+// Kernighan and Ritchie, second edition. One group for each chapter, one card
+// for each section. Chapter 1 keeps the five cards the method asks for: the
+// reason, the trap, the try, the break and the pointer forward.
 
 export const books = [
   {
@@ -22,6 +22,116 @@ export const books = [
       ['Try it', 'Type the temperature table. Change 20 to 5 and read the new step. Then delete a \';\' and read the error.'],
       ['What breaks', 'A single = in a test is an assignment, not a compare. The compiler warns; the program still runs.'],
       ['Carry forward', '1.9 comes back in chapter 4 with more checks on getline, and in chapter 5 with pointers.'],
+    ],
+  },
+  {
+    group: 'Chapter 2: Types, Operators, and Expressions',
+    topics: [
+      ['2.1 Variable names', 'Letters, digits and _ only, and not a digit first. Case counts, so Count and count differ.'],
+      ['2.2 Data types and sizes', 'char, short, int, long, float, double. A size depends on the machine, so use sizeof.'],
+      ['2.3 Constants', '123, 0x1f, 1.5e-3, \'x\', "\\n". enum names a set of small numbers.'],
+      ['2.4 Declarations', 'A type, then the names. const marks a value the program may not change.'],
+      ['2.5 Arithmetic operators', '+ - * / %. The last one needs whole numbers; it gives the rest.'],
+      ['2.6 Relational and logical', '< > <= >= == != && || !. The && and || tests stop at the first answer.'],
+      ['2.7 Type conversions', 'A char in arithmetic becomes int. A cast, (double) x, asks for the change on purpose.'],
+      ['2.8 Increment and decrement', '++i adds one before the use, i++ after. Do not use a value twice in one line.'],
+      ['2.9 Bitwise operators', '& | ^ ~ << >> work on bits. They are not && and ||.'],
+      ['2.10 Assignment operators', 'x += 5 writes x once. The value of the expression is the new x.'],
+      ['2.11 Conditional expressions', 'a ? b : c gives b or c, so one line can replace a small if.'],
+      ['2.12 Precedence and order', 'Learn the table. Add brackets when the reader would stop to think.'],
+    ],
+  },
+  {
+    group: 'Chapter 3: Control Flow',
+    topics: [
+      ['3.1 Statements and blocks', 'A block inside { } counts as one statement.'],
+      ['3.2 If-else', 'An else goes with the nearest if. Brackets make the reader sure.'],
+      ['3.3 Else-if', 'A chain of tests, read from the top. The first true one wins.'],
+      ['3.4 Switch', 'One case for each value. A missing break falls through to the next case.'],
+      ['3.5 While and for', 'for (start; test; step) keeps the three parts together. while waits for a step made elsewhere.'],
+      ['3.6 Do-while', 'The body runs once before the test, so it is never skipped.'],
+      ['3.7 Break and continue', 'break leaves the loop. continue goes to the next turn.'],
+      ['3.8 Goto and labels', 'Only to leave two loops at once. Everywhere else it hides the flow.'],
+    ],
+  },
+  {
+    group: 'Chapter 4: Functions and Program Structure',
+    topics: [
+      ['4.1 Basics of functions', 'A return type, a name, arguments and one value back.'],
+      ['4.2 Non-integer returns', 'A function that returns double must say so first, or the compiler guesses int.'],
+      ['4.3 External variables', 'Defined once outside a function, used by many. Each file that uses it declares extern.'],
+      ['4.4 Scope rules', 'A name lives in its block. An inner name hides an outer name of the same spelling.'],
+      ['4.5 Header files', 'A .h file holds what many .c files need. Include it, do not copy it.'],
+      ['4.6 Static variables', 'static keeps a name inside its file, or keeps the value of a local between calls.'],
+      ['4.7 Register variables', 'A hint for speed. Modern compilers decide this alone.'],
+      ['4.8 Block structure', 'A function is not a block inside a block, as it is in Pascal.'],
+      ['4.9 Initialization', 'An external array starts at zero. A local array starts at whatever was there.'],
+      ['4.10 Recursion', 'A function that calls itself. Every call needs a stop that comes first.'],
+      ['4.11 The C preprocessor', '#include, #define and #if run on the text before the compiler sees it.'],
+    ],
+  },
+  {
+    group: 'Chapter 5: Pointers and Arrays',
+    topics: [
+      ['5.1 Pointers and addresses', '&x is the address of x. *p is the value at the address in p.'],
+      ['5.2 Pointers and arguments', 'Pass &x and a function can change x. Pass x and it gets a copy.'],
+      ['5.3 Pointers and arrays', 'a[i] means *(a + i). An array name is the address of its first element.'],
+      ['5.4 Address arithmetic', 'p + 1 moves by one element, not one byte.'],
+      ['5.5 Character pointers', 'char *s points at a string. Copy the bytes, not only the pointer.'],
+      ['5.6 Pointer arrays', 'char *line[100] holds 100 strings, each of any length.'],
+      ['5.7 Multi-dimensional arrays', 'int a[3][4] is one block of 12 ints, read as three rows.'],
+      ['5.8 Initializing pointer arrays', 'char *name[] = {"one", "two"}; the strings stay fixed.'],
+      ['5.9 Pointers vs arrays', 'A pointer can move to another string. An array name cannot.'],
+      ['5.10 Command-line arguments', 'argc counts the words, argv holds them. argv[0] is the program name.'],
+      ['5.11 Pointers to functions', 'int (*cmp)(void *, void *) passes a function, so the caller picks the order.'],
+      ['5.12 Complicated declarations', 'Read from the name outward. The tool cdecl says it in words.'],
+    ],
+  },
+  {
+    group: 'Chapter 6: Structures',
+    topics: [
+      ['6.1 Basics of structures', 'struct point { int x, y; }; then struct point p; p.x = 1;'],
+      ['6.2 Structures and functions', 'Pass by value for a copy, or pass a pointer when the function must change it.'],
+      ['6.3 Arrays of structures', 'struct key tab[100] is a table of records.'],
+      ['6.4 Pointers to structures', 'p->x is short for (*p).x.'],
+      ['6.5 Self-referential structures', 'A node holds a pointer to the next node. That is a list or a tree.'],
+      ['6.6 Table lookup', 'A sorted array with binary search, or a hash table of pointers.'],
+      ['6.7 Typedef', 'typedef int Length gives a type a name that says its job.'],
+      ['6.8 Unions', 'One space shared by many types. Read only the member that was written.'],
+      ['6.9 Bit-fields', 'unsigned flag : 1 packs small values into one word.'],
+    ],
+  },
+  {
+    group: 'Chapter 7: Input and Output',
+    topics: [
+      ['7.1 Standard input and output', 'stdin and stdout. getchar reads one, putchar writes one.'],
+      ['7.2 Formatted output', 'printf with %d, %s and %f, and a width such as %6.2f.'],
+      ['7.3 Variable-length arguments', 'The ... list and va_list. printf is built this way.'],
+      ['7.4 Formatted input', 'scanf with %d and %s. It returns how many values it read.'],
+      ['7.5 File access', 'fopen and fclose. A NULL from fopen means the file is not there.'],
+      ['7.6 Error handling', 'fprintf(stderr, ...) writes the fault, and exit(1) says it failed.'],
+      ['7.7 Line input and output', 'fgets and fputs keep the newline, so the next read starts at the right place.'],
+      ['7.8 Miscellaneous functions', 'getline, strcat, strcmp, malloc and rand, all in the library.'],
+    ],
+  },
+  {
+    group: 'Chapter 8: The UNIX System Interface',
+    topics: [
+      ['8.1 File descriptors', 'A small number for each open file: 0 in, 1 out, 2 error.'],
+      ['8.2 Read and write', 'read(fd, buf, n) answers with the count it read, or 0 at the end.'],
+      ['8.3 open, creat, close, unlink', 'The calls under fopen. A mode such as 0644 sets who may read.'],
+      ['8.4 lseek', 'Move to a byte, so a file can be read out of order.'],
+      ['8.5 fopen and getc', 'A small copy of the library on top of read, built in the chapter.'],
+      ['8.6 Listing directories', 'opendir and readdir. Skip "." and ".." or the walk loops.'],
+      ['8.7 A storage allocator', 'A free list in about 40 lines, the shape under malloc.'],
+    ],
+  },
+  {
+    group: 'Appendices and the shelf',
+    topics: [
+      ['A: Reference manual', 'The grammar, the types and the rules, for a look-up and not for a read.'],
+      ['B: Standard library', 'The headers and the calls. Check the name before you write your own.'],
+      ['Where to go next', 'The C answer book for the exercises, then a book on the system calls.'],
     ],
   },
 ];

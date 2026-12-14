@@ -40,6 +40,8 @@ const SEE = [
   ['web', 'Forms and Validation', 'CSRF token', 'Computer Security > Accounts and Passwords'],
   ['web', 'Performance', 'Budget', 'Computers > Memory and Storage'],
   ['web', 'Accessibility', 'Contrast', 'Computer Security > Browser and Privacy'],
+  ['books', 'Chapter 8: The UNIX System Interface', '8.1 File descriptors', 'Computers > Operating Systems'],
+  ['books', 'Chapter 7: Input and Output', '7.5 File access', 'Computer Security > Backups against Ransomware'],
 ];
 
 // Strings inside one board: two topics that belong together.
@@ -98,6 +100,11 @@ const GROUP_LINKS = {
     ['HTML and Semantics', 'CSS Layout'],
     ['HTTP and the Browser', 'Deployment and Domains'],
     ['Forms and Validation', 'Accessibility'],
+  ],
+  books: [
+    ['Chapter 1: A Tutorial Introduction', 'Chapter 4: Functions and Program Structure'],
+    ['Chapter 2: Types, Operators, and Expressions', 'Chapter 5: Pointers and Arrays'],
+    ['Chapter 5: Pointers and Arrays', 'Chapter 6: Structures'],
   ],
 };
 
@@ -179,7 +186,7 @@ function board(subject, key, groups) {
   return {
     page: {
       id: id('p'),
-      name: subject,
+      name: key === 'books' ? 'The C Programming Language' : subject,
       parentId: null,
       notes,
       ink: [],

@@ -3201,6 +3201,7 @@ function openNoteCard(id) {
 
 let seeDialog = null;
 let seeFor = null;
+const SEE_BOOK_KEY = 'syncraft.see-book.v1';
 
 // The books that hold a group. One of them can be the target of a See also line.
 function seeBooks() {
@@ -3270,6 +3271,11 @@ function openSeeDialog(noteId) {
     dialog.querySelector('#see-save').addEventListener('click', () => {
       const book = dialog.querySelector('#see-book').value;
       const group = dialog.querySelector('#see-group').value;
+      try {
+        if (book) localStorage.setItem(SEE_BOOK_KEY, book);
+      } catch (e) {
+        /* a full store changes nothing here */
+      }
       applySee(seeFor, book, group);
       dialog.close();
     });
@@ -3284,7 +3290,16 @@ function openSeeDialog(noteId) {
     option.textContent = book.name;
     bookSelect.append(option);
   }
-  const away = books.find((book) => !here || !here.notebook || book.id !== here.notebook.id) || books[0];
+  // The book you used last comes back, if it is still here.
+  let last = '';
+  try {
+    last = localStorage.getItem(SEE_BOOK_KEY) || '';
+  } catch (e) {
+    last = '';
+  }
+  const away = books.find((book) => book.name === last)
+    || books.find((book) => !here || !here.notebook || book.id !== here.notebook.id)
+    || books[0];
   bookSelect.value = away.name;
   fillSeeGroups(away.name);
   seeDialog.showModal();
@@ -3303,30 +3318,54 @@ function applySee(noteId, book, group) {
 
 // A card that ends with `See also: Book > Group` carries a button. It opens the
 // page of that book and the group on it, so the three subjects join by a click.
+// The jump does its best when a name has changed. It takes a book by its name, or
+// by a part of it, then a group, then a page, then the first page. Every step that
+// falls short says what it did, so a broken link is never a dead button.
 function openSeeAlso(bookName, groupName) {
   const book = String(bookName || '').trim().toLowerCase();
   const group = String(groupName || '').trim().toLowerCase();
-  for (const notebook of data.notebooks) {
-    if (String(notebook.name || '').trim().toLowerCase() !== book) continue;
-    for (const section of notebook.sections) {
-      for (const page of section.pages) {
-        const hit = (page.notes || []).find((n) => n.class === 'index' && String(n.title || '').trim().toLowerCase() === group);
-        if (!hit) continue;
-        selectPage(page.id);
-        // The page draws once more after a page opens. The group step waits for
-        // that draw, then opens the row in the outline, as a click does.
-        setTimeout(() => {
-          const row = document.querySelector('[data-outline-index="' + hit.id + '"]');
-          if (row) row.click();
-          else openNoteCard(hit.id);
-        }, 150);
-        return;
-      }
-    }
-    toast('That book has no group called ' + groupName + '.');
+  const books = data.notebooks;
+  const named = (item) => String(item.name || '').trim().toLowerCase();
+  let target = books.find((item) => named(item) === book)
+    || books.find((item) => book && (named(item).includes(book) || book.includes(named(item))));
+  if (!target) {
+    toast('No book called ' + bookName + ' is here. Make the line again from the card menu.');
     return;
   }
-  toast('This work has no book called ' + bookName + '.');
+  const pages = [];
+  for (const section of target.sections) {
+    for (const page of section.pages) pages.push(page);
+  }
+  if (!pages.length) {
+    toast('The book ' + target.name + ' has no page yet.');
+    return;
+  }
+  let pageHit = null;
+  let groupHit = null;
+  for (const page of pages) {
+    const hit = (page.notes || []).find((n) => n.class === 'index' && String(n.title || '').trim().toLowerCase() === group);
+    if (hit) {
+      pageHit = page;
+      groupHit = hit;
+      break;
+    }
+  }
+  const loose = !pageHit;
+  if (!pageHit) pageHit = pages.find((page) => String(page.name || '').trim().toLowerCase() === group) || null;
+  if (!pageHit) pageHit = pages[0];
+  selectPage(pageHit.id);
+  if (!groupHit) {
+    const place = pageHit.name === target.name ? target.name : target.name + ' › ' + pageHit.name;
+    toast(loose ? 'Opened ' + place + '. The group ' + groupName + ' is gone.' : 'Opened ' + place + '.');
+    return;
+  }
+  // The page draws once more after a page opens. The group step waits for that
+  // draw, then opens the row in the outline, as a click does.
+  setTimeout(() => {
+    const row = document.querySelector('[data-outline-index="' + groupHit.id + '"]');
+    if (row) row.click();
+    else openNoteCard(groupHit.id);
+  }, 150);
 }
 
 document.addEventListener('syncraft:see-also', (event) => {

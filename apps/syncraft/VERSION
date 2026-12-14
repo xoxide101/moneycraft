@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Two changes and a book (build 104). The `See also` jump is harder to break: it takes a book by its name, then by a part of it, then a group, then a page, then the first page, and it says what it did. Checked four ways: a lower-case name opened the group; a missing group opened the page with `The group Nope is gone`; a half name, `Web`, found Web Development; a missing book only raised a message and changed nothing. The book you pick in the dialog comes back next time (`syncraft.see-book.v1`). Checked: Computers was saved and the next dialog opened on Computers. The test library holds the whole of The C Programming Language: 9 groups, 94 cards, 3 strings, one card for each section of chapters 1 to 8 and the appendices.
+
+
+
 Two changes (build 103). A card menu has `Point at another book (See also)…`: it asks for a book and a group, then writes `See also: Book > Group` at the end of the card, so the button is made in two clicks. Checked: the menu on a Books card wrote `See also: Web Development > Performance`, the button showed, and a click opened the Web Development page and its Performance group with 15 cards. The room of a deleted page now comes back on the quiet timer, not inside the save: `VACUUM` runs just before the file is written, two seconds after the last change. Checked: 311 KB, 377 KB with a 50 KB filler page, 311 KB after the delete.
 
 
