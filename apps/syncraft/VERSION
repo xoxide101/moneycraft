@@ -2,6 +2,15 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A model on your own computer first (build 81). `⋯` › `AI insights…` now has a
+`Model source` list: Ollama, LM Studio, a llama.cpp server, NoGPU and WebLLM in
+the page. The first four are local servers. Each one needs an address and a
+model, and no key. WebLLM needs no server and no key: the model comes into the
+page, and the first answer downloads it, so it needs a browser with WebGPU.
+`Other, with an address and a key` takes any service that speaks the OpenAI chat
+API. A local server must allow a call from this page; if it does not, the panel
+says it could not reach the address.
+
 Three kinds of notes (build 80). Right-click a card and pick `Note type: fleeting`,
 `literature` or `permanent`. The card then shows a small badge with that word.
 `⋯` › `Process the fleeting notes` opens the first fleeting note of this board in

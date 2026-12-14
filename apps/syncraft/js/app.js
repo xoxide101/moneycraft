@@ -9,7 +9,7 @@ import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfCo
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=29';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
 import { openSpace } from './space.js?v=12';
-import { aiConfig, saveAiConfig, aiReady, askBoard } from './ai.js?v=1';
+import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
 
@@ -10586,9 +10586,11 @@ function openAiPanel() {
   dialog.innerHTML = `
     <div class="ai-form">
       <div class="ai-head"><b>AI insights</b><button type="button" class="btn" id="ai-close">Close</button></div>
-      <div class="ai-row"><span>AI address</span><input id="ai-url" type="url" autocomplete="off" value="${esc(cfg.url)}" /></div>
+      <div class="ai-row"><span>Model source</span><select id="ai-provider"></select></div>
+      <p class="ai-note" id="ai-hint"></p>
+      <div class="ai-row" id="ai-url-row"><span>Address</span><input id="ai-url" type="url" autocomplete="off" value="${esc(cfg.url)}" /></div>
       <div class="ai-row"><span>Model</span><input id="ai-model" type="text" autocomplete="off" value="${esc(cfg.model)}" placeholder="the model name" /></div>
-      <div class="ai-row"><span>Key</span><input id="ai-key" type="password" autocomplete="off" value="${esc(cfg.key)}" /></div>
+      <div class="ai-row" id="ai-key-row"><span>Key</span><input id="ai-key" type="password" autocomplete="off" value="${esc(cfg.key)}" /></div>
       <div class="ai-row"><span>What it knows</span><textarea id="ai-about" rows="2" placeholder="How should the AI answer? For example: keep it short and name the cards.">${esc(cfg.about)}</textarea></div>
       <p class="ai-note">The key stays in this browser, under <code>syncraft.ai</code>. The app sends it only to the address above.</p>
       <div class="ai-chips">
@@ -10611,10 +10613,32 @@ function openAiPanel() {
   const reply = dialog.querySelector('#ai-reply');
   const send = dialog.querySelector('#ai-send');
   const fields = () => ({
+    provider: dialog.querySelector('#ai-provider').value,
     url: dialog.querySelector('#ai-url').value,
     model: dialog.querySelector('#ai-model').value,
     key: dialog.querySelector('#ai-key').value,
     about: dialog.querySelector('#ai-about').value,
+  });
+  // Each model source fills the address, the model and the hint. A local
+  // server needs no key, so that row goes away.
+  const providerEl = dialog.querySelector('#ai-provider');
+  const urlRow = dialog.querySelector('#ai-url-row');
+  const keyRow = dialog.querySelector('#ai-key-row');
+  const hintEl = dialog.querySelector('#ai-hint');
+  const paintProvider = (key) => {
+    const preset = aiProvider(key);
+    hintEl.textContent = preset.hint;
+    urlRow.hidden = key === 'webllm';
+    keyRow.hidden = !preset.needsKey;
+  };
+  providerEl.innerHTML = AI_PROVIDERS.map((item) => `<option value="${item.key}">${esc(item.name)}</option>`).join('');
+  providerEl.value = cfg.provider;
+  paintProvider(cfg.provider);
+  providerEl.addEventListener('change', () => {
+    const preset = aiProvider(providerEl.value);
+    dialog.querySelector('#ai-url').value = preset.url;
+    dialog.querySelector('#ai-model').value = preset.model;
+    paintProvider(providerEl.value);
   });
   dialog.querySelector('#ai-save').addEventListener('click', () => {
     saveAiConfig(fields());
@@ -10640,9 +10664,9 @@ function openAiPanel() {
     send.textContent = 'Thinking…';
     show('Thinking…');
     try {
-      show(await askBoard(now, now.about, boardSummaryText(), ask));
+      show(await askBoard(now, now.about, boardSummaryText(), ask, (step) => show(step)));
     } catch (error) {
-      const hint = error && error.status ? '' : ' The service may block a call from a page. Check the address, or send the call through a small server.';
+      const hint = error && error.status ? '' : ' The page could not reach the address. Check that the server runs, and that it allows a call from this page.';
       show(String((error && error.message) || error) + hint);
     } finally {
       send.disabled = false;

@@ -5994,3 +5994,19 @@ body.space3d-on {
   background: rgba(180, 83, 9, 0.16);
   color: #7c2d12;
 }
+
+/* The model source: a local server, or a service with a key. */
+.ai-row[hidden] {
+  display: none;
+}
+
+.ai-row select {
+  width: 100%;
+  height: 30px;
+  padding: 0 6px;
+  font: inherit;
+  color: var(--ink);
+  background: #191b20;
+  border: 1px solid #3a3f48;
+  border-radius: 8px;
+}
