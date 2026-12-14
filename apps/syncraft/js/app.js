@@ -304,6 +304,7 @@ const editorStageEl = $('editor-stage');
 const editorColorsEl = $('editor-colors');
 const editorTodosEl = $('editor-todos');
 const editorCaptureNote = $('editor-capture-note');
+const editorDocEl = $('editor-doc');
 let captureDraft = null;
 let pendingFocusCard = null;
 let editorApi = null;
@@ -6939,6 +6940,7 @@ function openEditor(id, opts = {}) {
   if (editorDialog.open) editorDialog.close();
   document.querySelectorAll('.cre-pop').forEach((pop) => pop.remove());
   editorMount.replaceChildren();
+  renderEditorDoc(note);
   editorNoteId = note.id;
   editorWasNew = !String(note.text || '').trim() && !note.html && !String(note.title || '').trim() && !String(note.info || '').trim() && !cleanTodos(note.todos).length;
   editorTitle.value = String(note.title || '').trim() || (String(note.text || '').trim() || note.html ? contentTitle(note) : '');
@@ -7022,6 +7024,73 @@ function openEditor(id, opts = {}) {
     editorDialog.scrollTop = 0;
     refreshEditorPreview();
   });
+}
+
+// A document card keeps its lines in the document, not in the text box, so the
+// card window lists them. A click on a line closes the window and opens that
+// line for a change on the board, where the line keeps its kind, its marks and
+// its pins.
+function renderEditorDoc(note) {
+  if (!editorDocEl) return;
+  const lines = note && note.doc ? note.doc.sections || [] : [];
+  if (!note || !note.doc) {
+    editorDocEl.hidden = true;
+    editorDocEl.replaceChildren();
+    return;
+  }
+  editorDocEl.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'edoc-head';
+  head.textContent = 'Document card · ' + lines.length + (lines.length === 1 ? ' line' : ' lines')
+    + ' · click a line to change it on the board. Double-click a line on the board does the same.';
+  const list = document.createElement('div');
+  list.className = 'edoc-list';
+  for (const line of lines) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'edoc-row';
+    row.style.setProperty('--edoc-depth', String(Math.min(6, Number(line.level || line.depth) || 0)));
+    const kind = document.createElement('span');
+    kind.className = 'edoc-kind';
+    kind.textContent = String(line.kind || 'text').slice(0, 9);
+    const words = document.createElement('span');
+    words.className = 'edoc-text';
+    words.textContent = String(line.text || line.title || '').trim() || '(an empty line)';
+    row.append(kind, words);
+    row.addEventListener('click', () => openDocLineFromWindow(note.id, line.id));
+    list.append(row);
+  }
+  editorDocEl.replaceChildren(head, list);
+}
+
+function openDocLineFromWindow(noteId, secId) {
+  editorDialog.close();
+  requestAnimationFrame(() => {
+    const row = canvas.querySelector('.doc-sec[data-sec="' + CSS.escape(secId) + '"]');
+    const span = row && row.querySelector('.doc-text');
+    if (!span) {
+      toast('That line is not on the board now.');
+      return;
+    }
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    editDocSection(noteId, span);
+  });
+}
+
+// The card's words at a glance in Properties, for a plain card and for a
+// document card.
+function noteTextPreview(note) {
+  if (note.doc && (note.doc.sections || []).length) {
+    const lines = note.doc.sections
+      .filter((line) => String(line.text || '').trim())
+      .slice(0, 6)
+      .map((line) => '<span class="prop-line">' + esc(String(line.text).trim().slice(0, 90)) + '</span>');
+    return '<span class="prop-quiet">Document · ' + note.doc.sections.length + ' lines · change a line on the board</span>'
+      + (lines.length ? '<br>' + lines.join('<br>') : '');
+  }
+  const text = String(note.text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) return '<span class="prop-quiet">No text</span>';
+  return esc(text.slice(0, 260)) + (text.length > 260 ? '…' : '');
 }
 
 // The picture and the chart of the open card are drafts. Save writes them,
@@ -13546,6 +13615,7 @@ function propsNote(id) {
       ? words.map((word) => `<span class="prop-chip">${esc(word)}</span>`).join(' ')
       : '<span class="prop-quiet">No words</span>'),
     todos.length ? propRow('To-dos', done + ' of ' + todos.length + ' done') : '',
+    propRow('Text', noteTextPreview(note)),
     note.doc ? propRow('Document', (note.doc.sections || []).length + ' lines') : '',
     note.excerpt ? propRow('Pinned from', esc((note.excerpt.headingPath || 'a document') + ' · ' + String(note.excerpt.quoteText || '').slice(0, 60))) : '',
     propRow('Strings', mine.length ? mine.map((link) => propStringRow(link, id)).join('') : '<span class="prop-quiet">No strings</span>'),

@@ -6149,3 +6149,69 @@ body.space3d-on {
   font: 11px var(--ui, system-ui, sans-serif);
   color: var(--dim);
 }
+
+/* The lines of a document card, listed in the card window. */
+.editor-doc {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #12141a;
+  border: 1px solid #3a3f48;
+  max-height: 190px;
+  overflow: auto;
+}
+
+.edoc-head {
+  font: 600 10px var(--ui, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.edoc-list {
+  display: grid;
+  gap: 2px;
+}
+
+.edoc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 2px 4px 2px calc(4px + var(--edoc-depth, 0) * 12px);
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font: 11.5px var(--ui, system-ui, sans-serif);
+}
+
+.edoc-row:hover,
+.edoc-row:focus-visible {
+  background: rgba(180, 83, 9, 0.22);
+}
+
+.edoc-kind {
+  flex: 0 0 56px;
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.edoc-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prop-line {
+  display: inline-block;
+  padding: 1px 0;
+  color: var(--ink);
+}

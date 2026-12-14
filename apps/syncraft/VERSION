@@ -2,6 +2,13 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A document card lists its lines in the card window (build 85). Double-click the
+blue top of a document card. A box above the text now lists every line with its
+kind, in order. A click on a line closes the window and puts the cursor in that
+line on the board, where the line keeps its kind, its marks, its highlights and
+its pins. `Properties` now has a `Text` row: the words of a plain card, or the
+first lines of a document with the count of its lines.
+
 Word chips, a link check and a sort plan (build 84). Pick a string and a row of
 words sits under `Relationship`: the words used most on this board, then `needs`,
 `blocks`, `causes`, `depends on` and `amplifies`. One click names the string. Pick
