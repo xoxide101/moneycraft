@@ -4989,7 +4989,16 @@ function flowEnd() {
   tieString(drag.id, drag.target, drag.startSpot, drag.targetSpot, drag.startAnchor, drag.targetAnchor);
 }
 
-function tieString(from, to, fromSpot, toSpot, fromAnchor = '', toAnchor = '') {
+// The card you start from sits above the other card. The saved string starts
+// at the other card and points up at the start card, so the start card keeps
+// the first number.
+function tieString(source, other, sourceSpot, otherSpot, sourceAnchor = '', otherAnchor = '') {
+  const from = other;
+  const to = source;
+  const fromSpot = otherSpot;
+  const toSpot = sourceSpot;
+  const fromAnchor = otherAnchor;
+  const toAnchor = sourceAnchor;
   const links = activeLinks();
   if (!from || !to || from === to) return;
   const fromAnchorOk = cleanAnchor(fromAnchor, findActiveNote(from));
@@ -5036,7 +5045,7 @@ function tieString(from, to, fromSpot, toSpot, fromAnchor = '', toAnchor = '') {
   selLink = links[links.length - 1].id;
   persist();
   renderAll();
-  toast('String tied: ' + numberLabel(from) + ' → ' + numberLabel(to) + '.');
+  toast('String tied: ' + numberLabel(to) + ' → ' + numberLabel(from) + '.');
 }
 
 function repointLink(drag) {

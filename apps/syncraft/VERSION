@@ -2,6 +2,12 @@ Syncraft v1
 
 Built 2026-12-14.
 
+The card you start a string from sits above the other card (build 71). Right-click
+a card, choose `Add string from this card`, then click the card that should hang
+under it: the start card takes number 1, and the other card takes 1a. A drag from
+one card to another follows the same rule. A string that would go back up a chain
+is refused, and the message says which card it would reach.
+
 A short window, a two-way string and a loop (build 70). On a window 880 px high or
 less, the card window keeps the whole tool bar (142 px, not 10 px) and scrolls the
 rest, so Save is one scroll away. A two-way string holds both cards at one level in
