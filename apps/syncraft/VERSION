@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 114 gives a box the room its words need. A card grows down until its words fit, and stops above the next card; before, it stopped at 700 and cut the rest behind a scroll bar. A card of 26 lines needs 1218 of height, and it shows every line now; the roof is 1400. A size you pick stays: `Set` in the size panel, or a corner drag, marks the box as yours, so it keeps that size and the words scroll inside it, and the message reads `Box size set. The words scroll inside it.` Before, a short box grew back to fit its words at once, so a small size could not be kept. A list in a window takes the height of the window before it scrolls: `Room in this browser` and `Study this board` went from 46 to 76 percent of the window. Checked on the Welcome board: a card of 26 lines grew from 230 by 700 to 230 by 1218 with no scroll bar inside it; a hand set height of 400 held the card at 400 with its words scrolling, and the card was still 400 after a reload. Tests: 54.
+
+
+
 Build 113 makes a group card a stack of the cards inside it. Two arrows turn the top card: its title and its first line show on the face, and a click on the face opens that card. The counter reads `2 of 30`, a group of one card reads `1 of 1`, and the arrows go round, so back from the first card reaches the last. The card on top is a small mark in this browser, not a change to the work: it takes no undo step and moves no card, and it stays after a reload. A group card made by the map is 205 high now, not 170, so a title of two lines and the flip row show in full: the chapter `Color, Opacity, and Drop Shadows` was cut to one line. Checked on the scraped QuarkXPress guide, 26 groups: the first group turned The User Interface, then Tools, and back round to its last card; the face opened the card window `Edit “The User Interface”`; `Order`, `Edit group` and `Go to group` each opened their own window; a reload kept the card on top. Tests: 54.
 
 

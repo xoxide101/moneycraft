@@ -849,7 +849,10 @@ export function cleanNotes(list) {
       x: number(n.x, 100),
       y: number(n.y, 100),
       w: Math.min(900, Math.max(130, number(n.w, 230))),
-      h: Math.min(700, Math.max(70, number(n.h, 150))),
+      h: Math.min(1400, Math.max(70, number(n.h, 150))),
+      // A box the person dragged or set by hand keeps its size, so its words
+      // scroll inside it.
+      sized: n.sized === true ? true : undefined,
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
       ink: cleanInk(n.ink),

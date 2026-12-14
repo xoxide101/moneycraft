@@ -7,7 +7,7 @@ import { mapBook } from './core/book-map.js?v=16';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=29';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=40';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
@@ -1956,7 +1956,9 @@ function renderSizePanel() {
 const NOTE_MIN_W = 130;
 const NOTE_MIN_H = 70;
 const NOTE_MAX_W = 900;
-const NOTE_MAX_H = 700;
+// A card grows until its words fit. The roof is a tall window, not a small box:
+// 26 lines needed 1218 of height, where 700 made a scroll bar.
+const NOTE_MAX_H = 1400;
 
 // Scrap paper is smaller than every other box, so it gets its own floor.
 const SCRAP_MIN_W = 120;
@@ -2010,16 +2012,19 @@ function applySize() {
   if (!note) return;
   const w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, Math.round(Number(sizeW.value) || note.w)));
   const h = Math.min(NOTE_MAX_H, Math.max(NOTE_MIN_H, Math.round(Number(sizeH.value) || note.h)));
-  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
-  const fitted = fitElementSize(el, w, h);
-  if (fitted.w === note.w && fitted.h === note.h) return;
+  if (w === note.w && h === note.h && note.sized) return;
+  // The size is the person's choice now, so a card keeps it and its words
+  // scroll. Without this, a short box grew back to fit its words at once.
   mark();
-  note.w = fitted.w;
-  note.h = fitted.h;
+  note.w = w;
+  note.h = h;
+  note.sized = true;
   persist();
   renderBoard();
   selectNote(note.id);
-  toast(fitted.w !== w || fitted.h !== h ? 'Box size set to fit the content.' : 'Box size set.');
+  const box = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .note-text`);
+  const scrolls = Boolean(box && box.scrollHeight > box.clientHeight + 2);
+  toast(scrolls ? 'Box size set. The words scroll inside it.' : 'Box size set.');
 }
 
 const LAYERS = FORM_NAMES;
@@ -4143,6 +4148,8 @@ function fitBoardNotes(notes) {
   notes.forEach((note, index) => {
     const el = canvas.children[index];
     if (!el) return;
+    // A size the person set stays. Its words scroll inside it.
+    if (note.sized) return;
     const fitted = fitElementSize(el, note.w, note.h);
     const maxH = roomBelow(note, notes);
     if (fitted.h > maxH) {
@@ -13710,6 +13717,8 @@ window.addEventListener('pointerup', (event) => {
   finished.note.y = Math.round(parseFloat(finished.el.style.top));
   finished.note.w = Math.round(parseFloat(finished.el.style.width));
   finished.note.h = Math.round(parseFloat(finished.el.style.height));
+  // A box the person dragged to a size keeps that size.
+  finished.note.sized = true;
   for (const mate of finished.partners || []) {
     mate.x = finished.note.x;
     mate.y = finished.note.y;

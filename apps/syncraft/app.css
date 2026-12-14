@@ -1976,7 +1976,8 @@ mark.attach-hit.now { background: #f5b942; }
 .store-text { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 
 .store-dialog { width: min(94vw, 460px); }
-.store-list { max-height: 46vh; overflow: auto; margin: 6px 0 2px; }
+/* A list in a window takes the height of the window before it scrolls. */
+.store-list { max-height: 76vh; overflow: auto; margin: 6px 0 2px; }
 .store-row {
   display: flex;
   justify-content: space-between;
@@ -2172,7 +2173,7 @@ body.sectioning .board-scroll { display: none; }
 .study-card { min-height: 170px; }
 .study-card h3 { margin: 4px 0 8px; font-family: var(--hand); font-size: 21px; line-height: 1.2; }
 .study-card p { margin: 0; font-family: var(--hand); font-size: 16px; line-height: 1.4; white-space: pre-wrap; }
-.study-card #study-text { overflow: auto; max-height: 46vh; }
+.study-card #study-text { overflow: auto; max-height: 76vh; }
 
 .note-text.rich { white-space: normal; font-family: var(--ui); font-size: 12.5px; line-height: 1.45; }
 .note-text.rich p, .note-text.rich div { margin: 0 0 6px; }
