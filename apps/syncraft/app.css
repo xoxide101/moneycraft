@@ -4156,20 +4156,27 @@ body.sectioning .stage .object-bar { display: none; }
 .cap-linked button { padding: 0 3px; color: var(--dim); background: none; border: 0; font-size: 15px; cursor: pointer; }
 .cap-none { margin: 4px 0; font-size: 11px; color: var(--dim); }
 
-.capture-media { flex: 0 0 auto; margin: 27px 10px 0; overflow: hidden; border-radius: 4px; }
+/* A picture fits the box: the whole picture shows in the room the card has, in
+   place of growing the card. The grow button fills the card with the picture
+   instead. */
+.capture-media { flex: 1 1 auto; min-height: 36px; margin: 27px 10px 0; display: flex; overflow: hidden; border-radius: 4px; }
 .capture-media img {
   display: block;
   width: 100%;
-  max-height: 100px;
-  object-fit: cover;
+  height: 100%;
+  max-height: 100%;
+  object-fit: contain;
   border-radius: 4px;
   object-position: var(--pic-x, 50%) var(--pic-y, 50%);
   transform: scale(var(--pic-z, 1));
   transform-origin: var(--pic-x, 50%) var(--pic-y, 50%);
 }
+/* The words keep their own room below the picture, and scroll in it when the
+   card is short, so the picture fits the box in place of growing the card. */
+.note.has-media:not(.pic-grow):not(.pic-only):not(.chart) .note-text { flex: 0 1 auto; padding-top: 4px; padding-bottom: 6px; }
 /* The card grew for the picture: the picture fills the room the card has. */
-.note.pic-grow .capture-media { flex: 1 1 auto; min-height: 0; display: flex; }
-.note.pic-grow .capture-media img { max-height: none; height: 100%; }
+.note.pic-grow .capture-media { min-height: 0; }
+.note.pic-grow .capture-media img { object-fit: cover; }
 .note.has-media .note-text { padding-top: 6px; }
 
 /* A picture card can show only its picture. The card stays easy to pick, move
@@ -4444,7 +4451,7 @@ body.flow .list-anchor {
 .sheet-head,
 .sheet-row {
   display: grid;
-  grid-template-columns: 1.5fr 0.7fr 0.8fr 0.4fr 0.9fr 0.4fr 30px;
+  grid-template-columns: 1.5fr 0.7fr 0.8fr 0.4fr 0.9fr 0.4fr 0.55fr 30px;
   gap: 10px;
   align-items: center;
 }
@@ -4485,7 +4492,17 @@ body.flow .list-anchor {
 
 .sheet-row:hover { border-color: #c9bfa9; }
 
-.sheet-name { font-size: 14px; font-weight: 700; }
+.sheet-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.sheet-size { font: 11px var(--ui); color: #8a8578; white-space: nowrap; }
 .sheet-kind { font-size: 11px; color: #8a8578; text-transform: capitalize; }
 
 .sheet-stage {
@@ -5422,11 +5439,21 @@ colour, so any colour works. */
 
 /* The size mark: this box is as tall as the person made it, not as its words. */
 .class-badge .size-mark {
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: #ffd166;
-  font-style: normal;
+  font: inherit;
   font-weight: 700;
   letter-spacing: 0.08em;
+  text-transform: inherit;
+  cursor: pointer;
+  /* The badge lets clicks pass through; the mark takes its own click. */
+  pointer-events: auto;
 }
+
+.class-badge .size-mark:hover,
+.class-badge .size-mark:focus-visible { color: #fff; text-decoration: underline; }
 
 /* A group row in the List view turns its cards, like the group card does. */
 .row-flip {

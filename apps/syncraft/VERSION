@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 118 keeps the strings on their cards and fits a picture to its box. A string is drawn again after every size change: a string between two cards, one card grew from 150 to 300, the card under it moved from 380 to 458, and the string end moved from 380 to 458 with it, so the string stretches and never breaks. `Fit` takes the width in the size panel: with `W 420` the box became 420 wide and 144 tall, where the same words needed 165 at 230 wide. The small `size` mark on a box is a button now: a click on it fits the box to its words, and one click took a box from 80 to 165 and took the mark away. `File ▸ Tidy this board` puts the cards of a column in one line, 8px apart, as one step: four cards at 100, 240, 470 and 560 went to 100, 275, 450 and 625, and one Ctrl+Z put them back. The Sheet view has a `Size` column (`260×170`) and the flip on a group row. A picture now fits the box in place of growing the card: a tall picture on a 230×150 card kept the card at 230×150 and showed whole inside it; the `Grow the card for the picture` button made the card 421 tall and moved the card under it 1 place down. A fault is fixed: a box that shrank moved cards in other columns up; now only the cards under the box move.
+
+
+
 Build 117 makes the flip on a group row in the List view easy to see and use. The arrows sit in light round buttons on a pale pill, so they show on the light row, and the name gives room to the flip: `How Sy... ‹ Welcome to Sy... 1/3 ›`.
 
 

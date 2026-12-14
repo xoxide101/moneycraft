@@ -947,10 +947,13 @@ export function renderNote(note, ctx) {
   // A box the person made too short for its words wears a small mark, so the
   // size is easy to find again and Fit is easy to trust.
   if (note.sized) {
-    const sized = document.createElement('i');
+    // The mark is a button: a click fits the box to its words again.
+    const sized = document.createElement('button');
+    sized.type = 'button';
     sized.className = 'size-mark';
+    sized.dataset.fitNote = note.id;
     sized.textContent = 'size';
-    sized.title = 'You set this size and the words scroll inside it. Fit in the size panel fits the box to its words again.';
+    sized.title = 'You set this size and the words scroll inside it. Click to fit the box to its words again.';
     badge.append(' ', sized);
   }
 
