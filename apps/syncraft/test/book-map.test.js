@@ -46,6 +46,21 @@ test('a chapter card takes the first paragraph as its line', () => {
   assert.equal(chapters[0].sections[0].line, 'First words.');
 });
 
+test('a stray list item does not hide the headings after it', () => {
+  const blocks = blocksOfHtml(
+    '<ul><li>one line</li></ul><h2>One</h2><p>Words here.</p><h2>Two</h2><p>More words.</p>',
+  );
+  assert.deepEqual(blocks.filter((b) => b.tag === 'h2').map((b) => b.text), ['One', 'Two']);
+});
+
+test('a style sheet is not a paragraph', () => {
+  const blocks = blocksOfHtml('<style>p { color: red }</style><h1>T</h1><h2>A</h2><p>Line.</p>');
+  assert.equal(blocks.filter((b) => /color/.test(b.text)).length, 0);
+  // One h1 is the title, so the title is the chapter and the h2 a section.
+  assert.deepEqual(chaptersOfBlocks(blocks).map((c) => c.title), ['T']);
+  assert.deepEqual(chaptersOfBlocks(blocks)[0].sections.map((s) => s.title), ['A']);
+});
+
 test('the licence heading of a Gutenberg book is left out', () => {
   const chapters = chaptersOfBlocks(blocksOfHtml(
     '<h1>T</h1><h2>CHAPTER I.</h2><p>Words.</p><h2>CHAPTER II.</h2><p>More.</p>'
@@ -106,6 +121,23 @@ test('the board holds one group for each chapter and a card for each section', (
   assert.deepEqual(toc.text.split('\n'), ['One', 'Two']);
   assert.equal(toc.subcategory, 'A book');
   assert.equal(toc.parentId, null);
+});
+
+test('no card sits under another card, even with a long contents card', () => {
+  let n = 0;
+  const chapters = Array.from({ length: 16 }, (_, i) => ({ title: 'Chapter ' + (i + 1), sections: [{ title: 'Part ' + (i + 1), line: 'One line.' }] }));
+  const page = pageFromChapters('Big', chapters, (kind) => kind + (n += 1));
+  const box = (note) => ({ x1: note.x, y1: note.y, x2: note.x + note.w, y2: note.y + note.h });
+  const boxes = page.notes.map((note) => ({ title: note.title, ...box(note) }));
+  let hits = 0;
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      if (a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2) hits += 1;
+    }
+  }
+  assert.equal(hits, 0);
 });
 
 test('mapBook gives the counts, and an empty file gives no page', () => {

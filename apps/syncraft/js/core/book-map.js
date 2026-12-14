@@ -36,12 +36,21 @@ function firstSentence(text) {
 // Headings and paragraphs, in the order the file holds them.
 export function blocksOfHtml(html) {
   const out = [];
-  const re = /<(h1|h2|h3|h4|p|li|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi;
-  let match = re.exec(String(html || ''));
+  // A style sheet or a script can hold markup of its own. One wrong list item
+  // in a web page once hid the whole book, because its close tag came pages
+  // later and took every heading with it.
+  const clean = String(html || '')
+    .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ');
+  const re = /<(h1|h2|h3|h4|p|li)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
+  let match = re.exec(clean);
   while (match) {
     const text = decode(match[2]);
-    if (text) out.push({ tag: match[1].toLowerCase(), text });
-    match = re.exec(String(html || ''));
+    // A block that holds other markup is a wrapper, not one paragraph.
+    const limit = match[1].toLowerCase() === 'li' ? 600 : 4000;
+    if (text && text.length <= limit) out.push({ tag: match[1].toLowerCase(), text });
+    match = re.exec(clean);
   }
   return out;
 }
@@ -68,8 +77,9 @@ export function chaptersOfBlocks(blocks) {
   let chapter = null;
   let section = null;
   for (const block of list) {
-    // A licence page is not a chapter of the book.
-    if (/project gutenberg/i.test(block.text)) continue;
+    // A licence page and the book's own table of contents are not chapters: the
+    // map makes a contents card of its own.
+    if (/project gutenberg/i.test(block.text) || /^contents$/i.test(block.text.trim())) continue;
     if (block.tag === top) {
       if (chapters.length >= MAX_CHAPTERS) break;
       chapter = { title: block.text, sections: [], open: true };
@@ -158,6 +168,7 @@ export function pageFromChapters(title, chapters, newId) {
   // A contents card sits at the top left: one line for each chapter, and a
   // click on a line opens that group.
   const contents = list.map((chapter) => chapter.title);
+  const contentsH = Math.min(560, 80 + contents.length * 26);
   if (contents.length > 1) {
     notes.push({
       id: make('c'),
@@ -170,22 +181,27 @@ export function pageFromChapters(title, chapters, newId) {
       x: 60,
       y: 60,
       w: 320,
-      h: Math.min(560, 80 + contents.length * 26),
+      h: contentsH,
       color: 'yellow',
       info: '',
     });
   }
   // The groups are packed by the room each one needs, so a book of one card a
-  // chapter makes a small board and fits the screen at a size you can read.
-  let x = contents.length > 1 ? 440 : 60;
+  // chapter makes a small board and fits the screen at a size you can read. The
+  // column of the contents card stays free: every row starts to its right, so a
+  // tall contents card never sits under a chapter.
+  const startX = contents.length > 1 ? 440 : 60;
+  let x = startX;
   let y = 60;
+  // A later row starts to the right of the contents card, so the card's height
+  // does not set the height of the first row.
   let rowH = 0;
   list.forEach((chapter, index) => {
     const columns = Math.max(1, Math.ceil(chapter.sections.length / PER_COLUMN));
     const blockW = GROUP_W + 40 + columns * (CARD_W + GAP);
     const blockH = 30 + Math.min(chapter.sections.length || 1, PER_COLUMN) * (CARD_H + 22);
-    if (x > 60 && x + blockW > 60 + BOARD_W) {
-      x = 60;
+    if (x > startX && x + blockW > startX + BOARD_W) {
+      x = startX;
       y += rowH + 40;
       rowH = 0;
     }

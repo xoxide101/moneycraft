@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 110 adds a project to the test library and hardens the map. The library has a fifth board, Moving the workshop: three groups (The brief, The chains, What can go wrong), 21 cards and 11 strings, eight of them thought chains (question, test, answer, next question). The strings show inside the group, and two group strings join the three groups on the board. The map reads a real book: The Time Machine from Project Gutenberg, 16 groups and 16 cards, one for each chapter, and a contents card of 16 lines. Materials checked: EPUB, PDF, Word (.docx), Markdown and plain text, each one group for each heading. Two faults found and fixed: a web page with a stray list item hid every heading after it (style and script blocks are dropped now, and a block that holds markup is not a paragraph), and the contents card sat under a chapter on a 16 chapter board (every row starts to the right of the card). The book's own Contents heading is skipped, because the map makes its own contents card. Tests: 49.
+
+
+
 Build 109 makes the map general (any information, not only books). The same four steps work for a report, a manual, a set of notes or a web page: the file gives headings, each heading becomes a group, each part under it a card, and the map adds a contents card and study mode. The menu says `Map a file into groups...`, the message says `Mapped 3 groups and 10 cards`, and the boards go into a notebook called Reading. A board that an earlier build put in Books is used again from Books, so no board moves. A heading is a short line at least 5 percent bigger than the body text, so a report with small print keeps its levels: a printed quarterly report mapped to 3 groups and 6 cards, and its contents card lists Sales, Costs and The next quarter.
 
 

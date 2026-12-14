@@ -3,7 +3,7 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
-import { mapBook } from './core/book-map.js?v=9';
+import { mapBook } from './core/book-map.js?v=12';
 import { readPdf } from './core/pdf-book.js?v=6';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';

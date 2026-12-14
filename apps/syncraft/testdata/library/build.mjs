@@ -12,6 +12,7 @@ import { computers } from './computers.mjs';
 import { security } from './security.mjs';
 import { web } from './web.mjs';
 import { books } from './books.mjs';
+import { projects } from './projects.mjs';
 
 const PALETTE = ['yellow', 'sky', 'green', 'coral', 'amber', 'purple'];
 const LINK = { color: '#1f2228', weight: 'string', pin: 'push', pinColor: 'white' };
@@ -84,6 +85,20 @@ const LINKS = {
   ],
 };
 
+// The chains of the project: a question, a test, the answer, the next question.
+const CHAINS = {
+  projects: [
+    ['The brief', 'Why move', 'The limit'],
+    ['The brief', 'The budget', 'The must-keep'],
+    ['The brief', 'The measure', 'The date'],
+    ['The chains', 'Chain 1, the question', 'Chain 1, the test'],
+    ['The chains', 'Chain 1, the test', 'Chain 1, the answer'],
+    ['The chains', 'Chain 2, the question', 'Chain 2, the test'],
+    ['The chains', 'Chain 2, the test', 'Chain 2, the answer'],
+    ['What can go wrong', 'The floor is not level', 'The door is too small'],
+  ],
+};
+
 // Strings between two groups. These are the ones a person sees on the board.
 const GROUP_LINKS = {
   computers: [
@@ -105,6 +120,11 @@ const GROUP_LINKS = {
     ['Chapter 1: A Tutorial Introduction', 'Chapter 4: Functions and Program Structure'],
     ['Chapter 2: Types, Operators, and Expressions', 'Chapter 5: Pointers and Arrays'],
     ['Chapter 5: Pointers and Arrays', 'Chapter 6: Structures'],
+  ],
+  projects: [
+    ['The brief', 'The chains'],
+    ['The chains', 'What can go wrong'],
+    ['The brief', 'What can go wrong'],
   ],
 };
 
@@ -177,7 +197,7 @@ function board(subject, key, groups) {
       color: ['#1971c2', '#c2410c', '#2f9e44'][links.length % 3],
     });
   };
-  for (const [groupName, fromTitle, toTitle] of LINKS[key] || []) {
+  for (const [groupName, fromTitle, toTitle] of [...(LINKS[key] || []), ...(CHAINS[key] || [])]) {
     link(seen.get(`${groupName}|${fromTitle}`), seen.get(`${groupName}|${toTitle}`));
   }
   for (const [fromGroup, toGroup] of GROUP_LINKS[key] || []) {
@@ -203,13 +223,14 @@ const BOOKS = [
   { key: 'security', name: 'Computer Security', color: '#ef6f6c', groups: security },
   { key: 'web', name: 'Web Development', color: '#8ad07a', groups: web },
   { key: 'books', name: 'Books', color: '#9b8cff', groups: books },
+  { key: 'projects', name: 'Moving the workshop', color: '#f4a7b9', groups: projects },
 ];
 
 const binder = {
   id: 'bd-test-library',
-  name: 'Computers · Security · Web',
+  name: 'Computers · Security · Web · Projects',
   color: '#ffd166',
-  note: 'A test library: three subjects, eight groups each, fifteen topics in each group.',
+  note: 'A test library: three subjects, eight groups each, fifteen topics in each group, a book, and a project with its thought chains.',
 };
 
 const notebooks = [];
