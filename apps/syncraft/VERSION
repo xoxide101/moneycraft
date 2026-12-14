@@ -2,6 +2,11 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Strings can say what they do (build 78). Pick a string and write one to three
+words in `Relationship`, for example `needs`, `blocks` or `depends on`. The words
+sit on the line, and the 3D map shows them too. An arrow now shows the way a
+one-way string points, and a two-way string has an arrow at each end.
+
 The 3D map is a set of orbits (build 76). The card with most strings, or the top
 of a chain, sits in the middle. Its branches ride on a ring around it, half above
 and half below, and each branch carries its own small system of cards. A card

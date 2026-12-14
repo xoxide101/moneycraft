@@ -8,7 +8,7 @@ import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, conte
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
-import { openSpace } from './space.js?v=11';
+import { openSpace } from './space.js?v=12';
 import { aiConfig, saveAiConfig, aiReady, askBoard } from './ai.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -233,6 +233,7 @@ const linkWeightEl = $('link-weight');
 const linkPinEl = $('link-pin');
 const linkPinColorEl = $('link-pin-color');
 const linkDirEl = $('link-dir');
+const linkVerbEl = $('link-verb');
 const searchEl = $('search');
 const menuEl = $('menu');
 const menuBtn = $('menu-btn');
@@ -4654,6 +4655,36 @@ function drawFlowLines() {
       parts.push(loopMark);
     }
     parts.push(line);
+    // An arrow at the far end shows the way the thought goes. A two-way
+    // string has one at each end.
+    const arrow = (ax, ay, bx, by) => {
+      const reach = Math.hypot(bx - ax, by - ay) || 1;
+      const ux = (bx - ax) / reach;
+      const uy = (by - ay) / reach;
+      const size = 12 + (link.id === selLink ? 2 : 0);
+      const back = pin.size + 3;
+      const tipX = bx - ux * back;
+      const tipY = by - uy * back;
+      const baseX = tipX - ux * size;
+      const baseY = tipY - uy * size;
+      const wing = size * 0.45;
+      const head = document.createElementNS(SVG_NS, 'path');
+      head.setAttribute('d', `M${tipX} ${tipY} L${baseX - uy * wing} ${baseY + ux * wing} L${baseX + uy * wing} ${baseY - ux * wing} Z`);
+      head.style.fill = link.color;
+      head.setAttribute('class', 'flow-arrow');
+      parts.push(head);
+    };
+    arrow(x1, y1, x2, y2);
+    if (link.two) arrow(x2, y2, x1, y1);
+    // The words of the relationship, on the line.
+    if (link.label) {
+      const verb = document.createElementNS(SVG_NS, 'text');
+      verb.setAttribute('x', String((x1 + x2) / 2));
+      verb.setAttribute('y', String((y1 + y2) / 2 - 7));
+      verb.setAttribute('class', 'flow-verb' + (link.id === selLink ? ' sel' : ''));
+      verb.textContent = link.label;
+      parts.push(verb);
+    }
     const width = weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0) + 'px';
     for (const [note, anchor] of [[from, link.fromAnchor], [to, link.toAnchor]]) {
       if (!anchor || !anchor.includes(':')) continue;
@@ -5205,6 +5236,7 @@ function renderLinkPanel() {
     linkPinEl.value = link.pin;
     linkPinColorEl.value = link.pinColor || '';
     linkDirEl.value = link.two ? 'two' : 'one';
+    linkVerbEl.value = link.label || '';
     return;
   }
   linkTitleEl.textContent = numberLabel(note.id) + ' ' + displayTitle(note);
@@ -13909,6 +13941,26 @@ linkColorEl.addEventListener('change', () => applyLinkStyle({ color: linkColorEl
 linkWeightEl.addEventListener('change', () => applyLinkStyle({ weight: linkWeightEl.value }));
 linkPinEl.addEventListener('change', () => applyLinkStyle({ pin: linkPinEl.value }));
 linkPinColorEl.addEventListener('change', () => applyLinkStyle({ pinColor: linkPinColorEl.value }));
+// A string can say what it does: one to three words on the line.
+function updateLinkVerb(text) {
+  const link = activeLinks().find((item) => item.id === selLink);
+  if (!link) return;
+  const label = String(text || '').trim().slice(0, 24);
+  if ((link.label || '') === label) return;
+  mark();
+  if (label) link.label = label;
+  else delete link.label;
+  persist();
+  renderAll();
+}
+linkVerbEl.addEventListener('change', () => updateLinkVerb(linkVerbEl.value));
+linkVerbEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    updateLinkVerb(linkVerbEl.value);
+    linkVerbEl.blur();
+  }
+});
 linkDirEl.addEventListener('change', () => {
   const link = activeLinks().find((item) => item.id === selLink);
   if (!link) return;

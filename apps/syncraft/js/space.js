@@ -46,7 +46,7 @@ export function openSpace(data) {
   // The strings, and the neighbours of each card.
   const edges = links
     .filter((link) => byId.has(link.from) && byId.has(link.to))
-    .map((link) => ({ from: link.from, to: link.to, color: link.color || '#8a5526', two: Boolean(link.two), loop: Boolean(link.loop) }));
+    .map((link) => ({ from: link.from, to: link.to, color: link.color || '#8a5526', two: Boolean(link.two), loop: Boolean(link.loop), label: link.label || '' }));
   const arms = new Map(cards.map((card) => [card.id, []]));
   for (const edge of edges) {
     if (edge.loop) continue;
@@ -317,6 +317,28 @@ export function openSpace(data) {
         ctx.textBaseline = 'middle';
         ctx.fillText('↺', (a.x + b.x) / 2, (a.y + b.y) / 2 + 1 * scale);
       }
+    }
+    // The words of a relationship. They show for the picked card, or for the
+    // whole map when no card is picked.
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${Math.round(12 * scale)}px system-ui, sans-serif`;
+    for (const edge of edges) {
+      if (!edge.label) continue;
+      const a = seen.get(edge.from);
+      const b = seen.get(edge.to);
+      if (!a || !b) continue;
+      const hot = chosen && (edge.from === chosen || edge.to === chosen);
+      if (chosen && !hot) continue;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      ctx.globalAlpha = hot ? 0.95 : 0.62;
+      ctx.lineWidth = 3.5 * scale;
+      ctx.strokeStyle = '#12141a';
+      ctx.strokeText(edge.label, mx, my);
+      ctx.fillStyle = '#f4ead6';
+      ctx.fillText(edge.label, mx, my);
     }
     ctx.globalAlpha = 1;
 

@@ -5933,3 +5933,35 @@ body.space3d-on {
     grid-template-columns: 1fr;
   }
 }
+
+/* The words of a relationship, written on the string. */
+.flow-verb {
+  font: 11px var(--ui, system-ui, sans-serif);
+  fill: #3b2f22;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #faf5e8;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.flow-verb.sel {
+  fill: #1f2228;
+  font-weight: 600;
+}
+
+.flow-arrow {
+  pointer-events: none;
+}
+
+.link-style input {
+  width: 132px;
+  height: 26px;
+  padding: 0 6px;
+  font: 11px var(--ui);
+  color: var(--ink);
+  background: #191b20;
+  border: 1px solid #3a3f48;
+  border-radius: 6px;
+}
