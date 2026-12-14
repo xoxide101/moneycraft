@@ -1,4 +1,5 @@
-// Syncraft Core: read a PDF book as headings and paragraphs.
+// Syncraft Core: read a PDF file as headings and paragraphs. A book, a report,
+// a manual and a set of notes all give the map the same shape.
 //
 // A PDF is a page of shapes, not a document with a tree. Two ways give the
 // chapters back:
@@ -81,10 +82,13 @@ export async function readPdf(file, opts = {}) {
     for (const rows of pages) for (const row of rows) counts.set(row.size, (counts.get(row.size) || 0) + 1);
     const common = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
     const body = common ? common[0] : 0;
-    // The size of a heading says its level: the biggest size in the book is the
-    // title, the next size a chapter, and the next a section.
+    // The size of a heading says its level: the biggest size in the file is the
+    // title, the next size a chapter, and the next a section. A heading is a
+    // short line at least 5 percent bigger than the body text, so a small text
+    // size still has its levels.
+    const isHeading = (row) => row.size >= body * 1.05 && row.text.length <= 90;
     const sizes = new Set();
-    for (const rows of pages) for (const row of rows) if (row.size >= body + 2) sizes.add(row.size);
+    for (const rows of pages) for (const row of rows) if (isHeading(row)) sizes.add(row.size);
     const levels = [...sizes].sort((a, b) => b - a);
     for (const rows of pages) {
       let para = [];
@@ -94,8 +98,7 @@ export async function readPdf(file, opts = {}) {
         para = [];
       };
       for (const row of rows) {
-        const isHeading = row.size >= body + 2 && row.text.length <= 90;
-        if (!isHeading) {
+        if (!isHeading(row)) {
           para.push(row.text);
           continue;
         }

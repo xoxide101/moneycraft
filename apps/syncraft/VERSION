@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 109 makes the map general (any information, not only books). The same four steps work for a report, a manual, a set of notes or a web page: the file gives headings, each heading becomes a group, each part under it a card, and the map adds a contents card and study mode. The menu says `Map a file into groups...`, the message says `Mapped 3 groups and 10 cards`, and the boards go into a notebook called Reading. A board that an earlier build put in Books is used again from Books, so no board moves. A heading is a short line at least 5 percent bigger than the body text, so a report with small print keeps its levels: a printed quarterly report mapped to 3 groups and 6 cards, and its contents card lists Sales, Costs and The next quarter.
+
+
+
 Build 108 packs a short book tight. A book of four chapters or fewer makes a board 1500 wide, eight or fewer 2000, and a longer book 2600, so a small book fits the screen at a size you can read. A printed three-chapter book made a board of 1384 by 976.
 
 

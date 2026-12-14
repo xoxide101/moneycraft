@@ -4,7 +4,7 @@
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
 import { mapBook } from './core/book-map.js?v=9';
-import { readPdf } from './core/pdf-book.js?v=4';
+import { readPdf } from './core/pdf-book.js?v=6';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
@@ -10450,29 +10450,34 @@ async function readBookFile(file) {
   return { html: '', text: await file.text() };
 }
 
-// Map a book: one group for each chapter, one card for each section. The board
-// goes into a book called Books, and the page takes the name of the file.
+// Map a file: one group for each heading, one card for each part under it. A
+// book, a report, a manual and a set of notes all read the same way. The board
+// goes into a notebook called Reading, and the page takes the name of the file.
 async function mapBookFromFile(file) {
   if (!file) return;
-  const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'A book';
+  const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'A file';
   toast('Reading ' + title + '…');
   const got = await readBookFile(file);
   const built = mapBook({ html: got.html, text: got.text, blocks: got.blocks, title, newId: (kind) => `${kind}-${uid()}` });
   if (!built.page) {
-    toast('That file has no chapters or lines I can read.');
+    toast('That file has no headings or lines I can read.');
     return;
   }
-  let binder = data.binders.find((item) => String(item.name || '') === 'Books');
+  // The home is a notebook called Reading. A board made by an earlier build
+  // went into Books, so that one is used again when it is there.
+  const home = data.notebooks.find((item) => ['Reading', 'Books'].includes(String(item.name || '')));
+  let binder = home && data.binders.find((item) => item.id === home.binderId);
+  if (!binder) binder = data.binders.find((item) => ['Reading', 'Books'].includes(String(item.name || '')));
   if (!binder) {
-    binder = { id: uid(), name: 'Books', color: '#9b8cff', note: 'Books mapped from a file.' };
+    binder = { id: uid(), name: 'Reading', color: '#9b8cff', note: 'Boards mapped from a file.' };
     data.binders.push(binder);
   }
-  let notebook = data.notebooks.find((item) => String(item.name || '') === 'Books');
+  let notebook = home;
   if (!notebook) {
-    notebook = { id: uid(), name: 'Books', color: '#9b8cff', binderId: binder.id, sections: [] };
+    notebook = { id: uid(), name: 'Reading', color: '#9b8cff', binderId: binder.id, sections: [] };
     data.notebooks.push(notebook);
   }
-  if (!notebook.sections.length) notebook.sections.push({ id: uid(), name: 'Books', pages: [] });
+  if (!notebook.sections.length) notebook.sections.push({ id: uid(), name: notebook.name, pages: [] });
   // The same file twice makes two pages, so the second one takes a number.
   const taken = new Set();
   for (const item of data.notebooks) {
@@ -10492,7 +10497,7 @@ async function mapBookFromFile(file) {
   notebook.sections[0].pages.push(built.page);
   persist();
   selectPage(built.page.id);
-  toast('Mapped ' + plural(built.chapters, 'chapter') + ' and ' + plural(built.cards, 'card') + '. Open a group to read it.');
+  toast('Mapped ' + plural(built.chapters, 'group') + ' and ' + plural(built.cards, 'card') + '. Open a group to read it.');
 }
 
 async function addDocFromFile(file) {
@@ -13927,7 +13932,7 @@ const APP_MENUS = {
     { label: 'Sync with a server…', action: openSyncDialog },
     { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
     { label: 'Open a Trillium export…', hint: 'zip', action: () => $('trillium-input').click() },
-    { label: 'Map a book from a file…', hint: 'PDF, EPUB, Word, text', action: () => $('book-input').click() },
+    { label: 'Map a file into groups…', hint: 'PDF, EPUB, Word, text', action: () => $('book-input').click() },
     { label: 'Send this page to Trillium…', hint: 'zip', action: exportTrillium },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
