@@ -235,8 +235,13 @@ new form, not to make a new one.
   `syncraftKind=doc` and comes back as a document card. A code note, a note
   over 600 lines and a group over 20,000 letters keep their whole file on a
   file line (or a group file), and the export writes that file back as it
-  was. A note over 500 KB comes in cut, and the message names it. A Trillium
-  theme does not travel.
+  was. A note longer than one document card becomes a group of parts
+  (`split`, `part`), and the export joins them into one note. The files of a
+  note come along as file lines or card files. Each HTML block is read once; a
+  `<br>` is a new line; `<pre>` is code; a paragraph that starts like
+  Markdown keeps a zero-width space in front, so it stays a paragraph. The
+  import message gives how full the browser storage is. A Trillium theme and
+  a site icon do not travel.
 - A document holds up to 600 lines. The board draws the first 80; the
   `Show N more lines` button draws the rest. Only the screen changes.
   One undo step takes a whole import out.

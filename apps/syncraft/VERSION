@@ -2,6 +2,20 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A Trillium book now makes the whole trip (build 94). A note too long for one
+document card becomes a group of parts of 560 lines, in order, so no line is
+cut; the export joins the parts back into one note. The files of a note (a web
+page, a text file) come along as file lines or card files, and go back out as
+files of the note. A line break inside a paragraph stays a line break, a block of
+code stays code, and words in a caption or a box are read too. A paragraph that
+starts like a list, a heading or a number ("3) Fill in…") stays a paragraph. Each
+block is read once, so no words show twice (build 92 and 93 showed some twice).
+The import message says how full the browser storage is, and warns at 80%. A long
+message stays on the screen longer. Checked on the ISFX Home export: 35 of 36 notes
+come back with the same words and files, and every picture and file comes back
+byte for byte. Proxmox keeps two of its three pictures: the small site icon stays
+out.
+
 Pictures, long notes and document cards keep their place on a Trillium trip
 (build 93). The import reads the pictures of each note from the zip. In a document
 card, each picture is a line of its own, at its place in the words, and the card
