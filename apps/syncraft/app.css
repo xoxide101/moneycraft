@@ -1333,6 +1333,31 @@ mark.attach-hit.now { background: #f5b942; }
 .attach-table th { border: 1px solid #e6e2d8; padding: 3px 6px; text-align: left; }
 .attach-table th { background: #f6f1e3; }
 
+/* Words the user highlighted on a card. A string can start at the mark. */
+.note-text mark.note-hl {
+  background: #ffe066;
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(255, 224, 102, 0.6);
+}
+
+/* The small button that turns the chosen words into a linked card. */
+.hl-link-btn {
+  position: fixed;
+  z-index: 60;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: #23262b;
+  color: #fff;
+  font: 12px var(--ui);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+}
+
+.hl-link-btn:hover { background: #000; }
+
 .attach-dialog .attach-body img {
   max-width: 100%;
   height: auto;

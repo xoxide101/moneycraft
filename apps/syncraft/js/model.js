@@ -324,7 +324,26 @@ export function cleanAnchor(value, note) {
   if (kind === 'sec' && note.doc) {
     return note.doc.sections.some((sec) => sec.id === id) ? raw : '';
   }
+  if (kind === 'hl' && Array.isArray(note.marks)) {
+    return note.marks.some((mark) => mark.id === id) ? raw : '';
+  }
   return '';
+}
+
+// Text that the user highlighted on a card. The card keeps the words, so the
+// highlight shows again after a render and a string can start at it.
+export function cleanMarks(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : [])
+    .filter((mark) => mark && mark.id && String(mark.quote || '').trim())
+    .filter((mark) => !seen.has(String(mark.id)) && seen.add(String(mark.id)))
+    .slice(0, 40)
+    .map((mark) => ({
+      id: String(mark.id),
+      quote: String(mark.quote).slice(0, 400),
+      prefix: String(mark.prefix == null ? '' : mark.prefix).slice(0, 40),
+      suffix: String(mark.suffix == null ? '' : mark.suffix).slice(0, 40),
+    }));
 }
 
 // A string and its reverse are one two-way string. It is drawn thicker.
@@ -784,6 +803,7 @@ export function cleanNotes(list) {
       color: isColor(n.color) ? n.color : 'yellow',
       capture: cleanCapture(n.capture),
       ink: cleanInk(n.ink),
+      marks: cleanMarks(n.marks),
       attachments: cleanAttachments(n.attachments),
       frame: n.frame === 'puzzle' || n.frame === 'border' ? n.frame : n.puzzle === true ? 'puzzle' : null,
       frameGroup: n.frameGroup ? String(n.frameGroup) : null,

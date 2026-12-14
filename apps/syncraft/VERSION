@@ -2,6 +2,16 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A highlight with its own links (build 68). Select words in the card window, where
+the text of a card is edited, and a small button says `Link this text`. One click
+saves the card, makes a new card from those words and ties it to them with a
+string. The string starts at the highlighted words, not at the edge of the card.
+The words keep a small yellow mark, also after you open the board again or reload
+the page. Select words in a file in the reader, and
+the button makes a card from them too; the string then starts at the card that
+holds the file. A highlighted line in a document works as before: Pin, or drag a
+string from its left or right end.
+
 A PDF picture, a find row and a copy of the text (build 67). The list of files on
 a card now shows the first page of a PDF as a small picture beside its name. The
 browser draws it, so the app keeps no second copy. In the reader, `Copy text` puts

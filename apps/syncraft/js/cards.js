@@ -932,6 +932,9 @@ export function renderNote(note, ctx) {
   } else {
     text.textContent = note.text;
   }
+  // A highlighted part of the card text keeps a mark, so a string can start
+  // at those words.
+  if (Array.isArray(note.marks) && note.marks.length && ctx.applyMarks) ctx.applyMarks(text, note);
   text.spellcheck = false;
 
   el.append(tape, badge);

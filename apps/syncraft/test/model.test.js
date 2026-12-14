@@ -2,7 +2,7 @@
 // list reads the same after a save and a load.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanList, cleanDoc, cleanNotes, cleanLinks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from '../js/model.js';
+import { cleanList, cleanDoc, cleanNotes, cleanLinks, cleanAnchor, cleanMarks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from '../js/model.js';
 
 test('a list keeps the heading flag of every row', () => {
   const list = cleanList({
@@ -318,4 +318,37 @@ test('a string with an end off the board is dropped', () => {
   const notes = [{ id: 'a', x: 0, y: 0, w: 100, h: 100 }];
   const links = cleanLinks([{ from: 'a', to: 'gone' }, { from: 'a', to: 'a' }], notes);
   assert.deepEqual(links, []);
+});
+
+test('a mark keeps its words, and a string may start at it', () => {
+  const marks = cleanMarks([
+    { id: 'm1', quote: 'the winter market', prefix: 'at ' },
+    { id: 'm1', quote: 'a second copy of the same id' },
+    { id: 'm2', quote: '   ' },
+  ]);
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].quote, 'the winter market');
+  const note = { id: 'c1', marks };
+  assert.equal(cleanAnchor('hl:m1:right', note), 'hl:m1:right');
+  assert.equal(cleanAnchor('hl:m9:left', note), '');
+  assert.equal(cleanAnchor('hl:m1:middle', note), '');
+});
+
+test('a card with a mark reads the same after a round trip', () => {
+  const raw = {
+    binders: [],
+    notebooks: [{
+      id: 'n1',
+      name: 'Book',
+      sections: [{ id: 's1', name: 'Part', pages: [{
+        id: 'p1',
+        name: 'Board',
+        notes: [{ id: 'c1', class: 'note', title: 'Card', text: 'One winter market run', marks: [{ id: 'm1', quote: 'winter market' }] }],
+      }] }],
+    }],
+    inbox: { id: 'inbox', name: 'Inbox', notes: [] },
+  };
+  const saved = normalize(raw, { sample: () => null, cleanLinks: (links) => links || [] });
+  const note = saved.notebooks[0].sections[0].pages[0].notes[0];
+  assert.deepEqual(note.marks, [{ id: 'm1', quote: 'winter market', prefix: '', suffix: '' }]);
 });

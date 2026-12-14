@@ -4050,6 +4050,173 @@ function openExcerptSource(note) {
   flashDocLine(doc.id, note.excerpt.sectionId);
 }
 
+/* ----------------------------------------------- a highlight with its links */
+
+// Words the user highlights on a card keep a mark. A card made from those words
+// gets a string that starts at the mark, so the highlight holds its own links.
+// Words highlighted in a file in the reader work the same way; the string then
+// starts at the card that holds the file.
+function applyMarks(el, note) {
+  if (!el || !note || !Array.isArray(note.marks) || !note.marks.length) return;
+  for (const item of note.marks) {
+    const quote = String(item.quote || '').trim();
+    const pattern = quote ? attachFindPattern(quote) : null;
+    if (!pattern) continue;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    let placed = false;
+    while (!placed && walker.nextNode()) {
+      const node = walker.currentNode;
+      const value = node.nodeValue || '';
+      pattern.lastIndex = 0;
+      const found = pattern.exec(value);
+      if (!found) continue;
+      const mark = document.createElement('mark');
+      mark.className = 'note-hl';
+      mark.dataset.hl = item.id;
+      mark.textContent = found[0];
+      const range = document.createRange();
+      range.setStart(node, found.index);
+      range.setEnd(node, found.index + found[0].length);
+      range.deleteContents();
+      range.insertNode(mark);
+      placed = true;
+    }
+  }
+}
+
+function addNoteMark(note, quote) {
+  const marks = Array.isArray(note.marks) ? note.marks.slice() : [];
+  const id = 'm-' + uid().replace(/[^a-z0-9]/gi, '').slice(0, 8);
+  marks.push({ id, quote: quote.slice(0, 400) });
+  note.marks = marks.slice(-40);
+  return id;
+}
+
+function tieHighlight(source, card, markId) {
+  const links = activeLinks();
+  let nextNo = 0;
+  for (const link of links) if (link.no > nextNo) nextNo = link.no;
+  const hub = { x: source.x, y: source.y, w: source.w, h: source.h };
+  const band = { x: card.x, y: card.y, w: card.w, h: card.h };
+  const side = card.x + card.w / 2 >= source.x + source.w / 2 ? 'right' : 'left';
+  links.push({
+    id: uid(),
+    no: nextNo + 1,
+    from: source.id,
+    to: card.id,
+    two: false,
+    fromSpot: nearestSpot(hub, band),
+    toSpot: nearestSpot(band, hub),
+    fromAnchor: markId ? 'hl:' + markId + ':' + side : '',
+    toAnchor: '',
+    color: linkStyle.color,
+    weight: linkStyle.weight,
+    pin: linkStyle.pin,
+    pinColor: linkStyle.pinColor || '',
+  });
+}
+
+let highlightPick = null;
+let highlightBtn = null;
+
+function hideHighlightLink() {
+  if (highlightBtn) highlightBtn.remove();
+  highlightBtn = null;
+  highlightPick = null;
+}
+
+function highlightSelection() {
+  const pick = document.getSelection();
+  if (!pick || pick.isCollapsed || !pick.rangeCount) return null;
+  const range = pick.getRangeAt(0);
+  // The range keeps the words even when the pick itself reports none, as can
+  // happen just after a window closes.
+  const text = String(range.toString() || pick.toString() || '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const node = range.commonAncestorContainer;
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  if (!el) return null;
+  const reader = el.closest('#attach-body');
+  if (reader) {
+    const source = editorNoteId ? findActiveNote(editorNoteId) : null;
+    return source && attachItem ? { text, range, reader: true, source, file: attachItem } : null;
+  }
+  // The text of a card is edited in the card window, so the words are chosen there.
+  const inEditor = el.closest('#editor-mount');
+  if (inEditor) {
+    const source = editorNoteId ? findActiveNote(editorNoteId) : null;
+    return source ? { text, range, editor: true, source } : null;
+  }
+  if (el.closest('[contenteditable="true"]')) return null;
+  const cardText = el.closest('.note .note-text');
+  if (!cardText) return null;
+  const holder = cardText.closest('.note');
+  const source = holder ? findActiveNote(holder.dataset.id) : null;
+  return source ? { text, range, reader: false, source } : null;
+}
+
+function showHighlightLink() {
+  hideHighlightLink();
+  const found = highlightSelection();
+  if (!found) return;
+  highlightPick = found;
+  const box = found.range.getBoundingClientRect();
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'hl-link-btn';
+  btn.textContent = 'Link this text';
+  btn.title = 'Make a card from this text and tie it with a string';
+  btn.style.left = Math.round(Math.min(window.innerWidth - 150, Math.max(8, box.left))) + 'px';
+  btn.style.top = Math.round(Math.max(8, box.top - 40)) + 'px';
+  btn.addEventListener('mousedown', (event) => event.preventDefault());
+  btn.addEventListener('click', () => {
+    const pick = highlightPick;
+    hideHighlightLink();
+    if (pick) makeHighlightCard(pick);
+  });
+  // The card window and the file window sit above the page, so the button
+  // joins the window that holds the words.
+  (found.reader ? $('attach-dialog') : found.editor ? $('editor-dialog') : document.body).append(btn);
+  highlightBtn = btn;
+}
+
+function makeHighlightCard(pick) {
+  const source = pick.source;
+  if (!source) return;
+  // Words chosen in the card window must be saved first, so the card on the
+  // board shows the same words as the mark.
+  if (pick.editor && !saveEditor(false)) return;
+  const quote = pick.text.slice(0, 400);
+  mark();
+  const markId = pick.reader ? '' : addNoteMark(source, quote);
+  const notes = activeNotes();
+  const note = makeNote(quote, source.x + source.w + 70, source.y + 30, 250, 150, 'pink', {
+    parentId: source.parentId || null,
+  });
+  note.title = truncateTitle(quote);
+  note.info = pick.reader
+    ? 'From ' + pick.file.name + ' on ' + displayTitle(source)
+    : 'From ' + displayTitle(source);
+  notes.push(note);
+  nudgeIntoPlace(note);
+  tieHighlight(source, note, markId);
+  persist();
+  renderAll();
+  const used = document.getSelection();
+  if (used) used.removeAllRanges();
+  toast(pick.reader ? 'Card made from the file text. A string ties it to the card that holds the file.' : 'Card made from the highlight. A string ties it to the words.');
+}
+
+canvas.addEventListener('mouseup', () => setTimeout(showHighlightLink, 0));
+$('attach-body')?.addEventListener('mouseup', () => setTimeout(showHighlightLink, 0));
+$('editor-dialog')?.addEventListener('mouseup', () => setTimeout(showHighlightLink, 0));
+document.addEventListener('mousedown', (event) => {
+  if (highlightBtn && event.target.closest('.hl-link-btn')) return;
+  hideHighlightLink();
+});
+window.addEventListener('scroll', hideHighlightLink, true);
+window.addEventListener('resize', hideHighlightLink);
+
 // A chart from the Insert menu: a bar chart with example values.
 function addChart() {
   const p = boardCenter();
@@ -4295,6 +4462,10 @@ function anchorRowEl(note, anchor) {
     const id = anchor.split(':')[1];
     return canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .doc-sec[data-sec="${CSS.escape(id)}"]`);
   }
+  if (anchor.startsWith('hl:')) {
+    const id = anchor.split(':')[1];
+    return canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .note-hl[data-hl="${CSS.escape(id)}"]`);
+  }
   return null;
 }
 
@@ -4345,6 +4516,7 @@ function anchorLabel(noteId, anchor) {
     const at = note.doc.sections.findIndex((sec) => sec.id === anchor.split(':')[1]);
     return at >= 0 ? text + ' line ' + (at + 1) : text;
   }
+  if (anchor.startsWith('hl:')) return text + ' highlight';
   if (!note.list) return text;
   if (anchor === 'group') return text + ' list';
   if (!anchor.startsWith('item:')) return text;
@@ -14020,6 +14192,7 @@ function noteEl(note) {
     cardNumber,
     sanitizeRich,
     excerptSource,
+    applyMarks,
     inkTarget: cardInkId,
     displayTitle,
     inlineNode,
