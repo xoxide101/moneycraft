@@ -6144,3 +6144,8 @@ body.space3d-on {
   background: #12141a;
   border: 1px solid #3a3f48;
 }
+
+.lc-none {
+  font: 11px var(--ui, system-ui, sans-serif);
+  color: var(--dim);
+}

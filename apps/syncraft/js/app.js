@@ -11072,6 +11072,12 @@ function paintLinkCheck(dialog) {
     head.textContent = text;
     box.append(head);
   };
+  const none = () => {
+    const line = document.createElement('div');
+    line.className = 'lc-none';
+    line.textContent = 'None.';
+    box.append(line);
+  };
   const row = (text, label, run) => {
     const line = document.createElement('div');
     line.className = 'lc-row';
@@ -11089,7 +11095,7 @@ function paintLinkCheck(dialog) {
   };
   const noWord = links.filter((link) => byId.has(link.from) && byId.has(link.to) && !String(link.label || '').trim());
   section('Strings with no word · ' + noWord.length);
-  if (!noWord.length) section('None.');
+  if (!noWord.length) none();
   for (const link of noWord.slice(0, 40)) {
     row(name(byId.get(link.from)) + ' / ' + name(byId.get(link.to)), 'Add a word', () => {
       dialog.close();
@@ -11099,7 +11105,7 @@ function paintLinkCheck(dialog) {
   }
   const pairs = links.filter((link) => link.two && byId.has(link.from) && byId.has(link.to));
   section('Two-way pairs · ' + pairs.length);
-  if (!pairs.length) section('None.');
+  if (!pairs.length) none();
   for (const link of pairs.slice(0, 40)) {
     row('↔ ' + name(byId.get(link.from)) + ' / ' + name(byId.get(link.to)), 'Make one-way', () => {
       mark();
@@ -11111,7 +11117,7 @@ function paintLinkCheck(dialog) {
   }
   const lonely = notes.filter((note) => !links.some((link) => link.from === note.id || link.to === note.id));
   section('Cards with no string · ' + lonely.length);
-  if (!lonely.length) section('None.');
+  if (!lonely.length) none();
   for (const note of lonely.slice(0, 40)) {
     row(name(note), 'Show it', () => {
       dialog.close();
