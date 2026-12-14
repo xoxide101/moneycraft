@@ -7512,7 +7512,7 @@ function renderEditorAttachments() {
   list.innerHTML = editorAttachments
     .map((item, i) => `<div class="attach-row">
       ${fileKindOf(item) === 'pdf'
-        ? `<span class="attach-thumb" aria-hidden="true"><object type="application/pdf" tabindex="-1" data="${pdfThumbUrl(item)}#toolbar=0&amp;navpanes=0&amp;scrollbar=0"></object></span>`
+        ? `<span class="attach-thumb" aria-hidden="true"><object type="application/pdf" tabindex="-1" data="${pdfThumbUrl(item)}#toolbar=0&amp;navpanes=0&amp;scrollbar=0"><span class="attach-ic">▤</span></object></span>`
         : `<span class="attach-ic" aria-hidden="true">${item.type.startsWith('image/') ? '▣' : '▤'}</span>`}
       <span class="attach-name">${esc(item.name)}</span>
       <span class="attach-size">${bytesWords(item.size)}</span>
@@ -8060,16 +8060,38 @@ function openCardPage(note) {
     + (textHtml ? `<div class="body">${textHtml}</div>` : '')
     + (info ? `<h2>Details</h2><p>${esc(info)}</p>` : '')
     + tasks + files
-    + '<button type="button" class="print" onclick="window.print()">Print or save as a PDF</button>';
+    + '<div class="sizebar" role="group" aria-label="Print size"><span>Size</span>'
+    + '<button type="button" data-size="0.88">Small</button>'
+    + '<button type="button" class="on" data-size="1">Normal</button>'
+    + '<button type="button" data-size="1.15">Large</button></div>'
+    + '<button type="button" class="print" onclick="window.print()">Print or save as a PDF</button>'
+    + `<script>(function () {
+  var bar = document.querySelector('.sizebar');
+  if (!bar) return;
+  var buttons = bar.querySelectorAll('button');
+  Array.prototype.forEach.call(buttons, function (button) {
+    button.addEventListener('click', function () {
+      document.body.style.setProperty('--fs', button.getAttribute('data-size'));
+      Array.prototype.forEach.call(buttons, function (other) {
+        other.classList.toggle('on', other === button);
+      });
+    });
+  });
+})();</script>`;
   const css = `
+body { font-size: calc(14px * var(--fs, 1)); }
 .top { border-bottom: 1px solid #e4dbc7; padding-bottom: 12px; }
-.top h1 { margin: 0 0 6px; font-size: 22px; }
-h2 { margin: 22px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #7a7d84; }
-.meta { margin: 0 0 6px; font-size: 13px; color: #6b6f78; }
+.top h1 { margin: 0 0 6px; font-size: 1.6em; }
+h2 { margin: 22px 0 6px; font-size: 0.86em; letter-spacing: .08em; text-transform: uppercase; color: #7a7d84; }
+.meta { margin: 0 0 6px; font-size: 0.93em; color: #6b6f78; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
-.tag { border-radius: 999px; padding: 1px 9px; background: #f0e8d4; font-size: 12px; }
+.tag { border-radius: 999px; padding: 1px 9px; background: #f0e8d4; font-size: 0.86em; }
 figure { margin: 16px 0 0; }
-figcaption { margin-top: 4px; font-size: 12px; color: #6b6f78; }
+figcaption { margin-top: 4px; font-size: 0.86em; color: #6b6f78; }
+.sizebar { position: fixed; top: 60px; right: 16px; display: flex; align-items: center; gap: 3px; padding: 4px; border-radius: 999px; background: #f0e8d4; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); }
+.sizebar span { padding: 0 7px; font-size: 12px; color: #6b6f78; }
+.sizebar button { border: 0; border-radius: 999px; padding: 5px 10px; background: transparent; font: inherit; font-size: 12px; color: #23262b; cursor: pointer; }
+.sizebar button.on { background: #23262b; color: #fff; }
 .body { margin-top: 10px; }
 .tasks { list-style: none; margin: 0; padding: 0; }
 .tasks li { margin: 2px 0; }
@@ -8077,7 +8099,7 @@ figcaption { margin-top: 4px; font-size: 12px; color: #6b6f78; }
 .files { margin: 0; padding-left: 20px; }
 .files .meta { display: block; margin: 0; }
 .print { position: fixed; top: 16px; right: 16px; border: 0; border-radius: 999px; padding: 9px 16px; background: #23262b; color: #fff; font: inherit; cursor: pointer; }
-@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 6mm; } .print { display: none; } figure, table, pre, .tasks li, .files li { break-inside: avoid; } h1, h2 { break-after: avoid; } figure img { max-height: 200mm; } }`;
+@media print { body { background: #fff; padding: 0; } .paper { border: 0; box-shadow: none; max-width: none; padding: 6mm; } .print, .sizebar { display: none; } figure, table, pre, .tasks li, .files li { break-inside: avoid; } h1, h2 { break-after: avoid; } figure img { max-height: 200mm; } }`;
   window.open(blobPage(title, page, css, false), '_blank', 'noopener');
 }
 

@@ -2,6 +2,11 @@ Syncraft v1
 
 Built 2026-12-13.
 
+A print size for the card page (build 69). The card page has three buttons:
+Small, Normal and Large. The page shows the same words at a size you pick, and
+the print or the PDF keeps that size. Large makes the text 15% bigger, Small
+makes it 12% smaller. The buttons do not show on the sheet.
+
 A highlight with its own links (build 68). Select words in the card window, where
 the text of a card is edited, and a small button says `Link this text`. One click
 saves the card, makes a new card from those words and ties it to them with a
