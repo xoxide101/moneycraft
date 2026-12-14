@@ -10501,6 +10501,80 @@ function makeList(noteId) {
   toast('List added to card ' + numberLabel(noteId) + '. Double-click an item to rename it.');
 }
 
+// A map of the board as a document card: one heading for each chain, a line for
+// each card under it, then the two-way pairs, the loops and the cards with no
+// string. It is a picture of the board as it stands, so make it again after a
+// change. Nothing writes back to the cards.
+function makeBoardMapDoc() {
+  const notes = activeNotes().filter((note) => note.class !== 'index');
+  if (!notes.length) {
+    toast('This board has no cards to map.');
+    return;
+  }
+  const page = activePage();
+  const links = activeLinks();
+  const map = flowMap(notes, links);
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const label = (note) => truncateTitle(note.title) || displayTitle(note) || 'Card';
+  const number = (id) => map.numbers.get(id) || '#' + cardNumber(byId.get(id));
+  const sections = [];
+  let cut = false;
+  const add = (kind, text, extra = {}) => {
+    if (sections.length >= DOC_SECTIONS_MAX - 1) {
+      cut = true;
+      return;
+    }
+    sections.push({ id: uid(), kind, text: String(text).slice(0, 400), checked: false, ...extra });
+  };
+  const today = new Date().toISOString().slice(0, 10);
+  add('h1', 'Map of ' + (page ? page.name : 'this board'));
+  add('p', notes.length + ' cards and ' + links.length + ' strings, ' + today + '. Make it again after a change.');
+  for (const step of map.order) {
+    const note = byId.get(step.id);
+    if (!note) continue;
+    if (step.depth === 1) add('h2', step.number + ' · ' + label(note));
+    else add('bullet', step.number + ' · ' + label(note), { depth: Math.min(5, step.depth - 1) });
+  }
+  const pairs = links.filter((link) => link.two && byId.has(link.from) && byId.has(link.to));
+  if (pairs.length) {
+    add('h2', 'Two-way strings');
+    for (const link of pairs) add('bullet', number(link.from) + ' <> ' + number(link.to) + ' · ' + label(byId.get(link.from)));
+  }
+  const loops = links.filter((link) => link.loop && byId.has(link.from) && byId.has(link.to));
+  if (loops.length) {
+    add('h2', 'Loops, with no number');
+    for (const link of loops) add('bullet', '↺ ' + label(byId.get(link.from)) + ' → ' + label(byId.get(link.to)));
+  }
+  const inPair = new Set(pairs.flatMap((link) => [link.from, link.to]));
+  const loose = notes.filter((note) => !map.numbers.has(note.id) && !inPair.has(note.id));
+  if (loose.length) {
+    add('h2', 'Cards with no string');
+    for (const note of loose) add('bullet', label(note));
+  }
+  // The closing line needs the last slot, so it is written by hand.
+  if (cut) sections.push({ id: uid(), kind: 'p', text: 'The rest of the board does not fit here. Read the board for the rest.', checked: false });
+  mark();
+  // A document card grows tall, so place its top near the top of the screen.
+  const box = viewBox();
+  const at = boardCenter();
+  const p = freeSpot(box ? (box.left + box.right) / 2 : at.x, box ? box.top + 250 : at.y, 380, 460);
+  const card = makeNote('', p.x - 190, p.y - 230, 380, 460, 'sky', { parentId: viewParent || null });
+  card.title = truncateTitle('Map of ' + (page ? page.name : 'board'));
+  card.kind = 'doc';
+  card.list = null;
+  card.doc = { sections };
+  activeNotes().push(card);
+  sel = card.id;
+  selected = new Set([card.id]);
+  persist();
+  renderAll();
+  if (nudgeIntoPlace(card)) {
+    persist();
+    renderAll();
+  }
+  toast('Map added as a document card: ' + map.order.length + ' cards in ' + (map.numbers.size ? 'the chains' : 'no chains') + '.');
+}
+
 // A document holds sections: headings, text, bullets, numbers, checks.
 function makeDoc(noteId) {
   const note = findActiveNote(noteId);
@@ -11795,6 +11869,7 @@ const APP_MENUS = {
     { label: 'Add from clipboard…', action: captureFromClipboard },
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
     { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
+    { label: 'Map this board as a document', action: makeBoardMapDoc },
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
@@ -11835,6 +11910,7 @@ const APP_MENUS = {
     { label: 'Add from clipboard…', action: captureFromClipboard },
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
     { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
+    { label: 'Map this board as a document', action: makeBoardMapDoc },
     { sep: true },
     { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
     { label: 'Combine selected boxes', action: combineSelected },
@@ -11948,6 +12024,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'export') exportCopy();
   else if (action === 'import') fileInput.click();
   else if (action === 'sample') loadExampleWork();
+  else if (action === 'map-doc') makeBoardMapDoc();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();
