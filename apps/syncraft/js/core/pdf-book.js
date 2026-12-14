@@ -59,6 +59,31 @@ function blocksOfOutline(items, depth = 1, out = []) {
   return out;
 }
 
+// The page a bookmark points at.
+async function pageOfBookmark(doc, dest) {
+  try {
+    let target = dest;
+    if (typeof target === 'string') target = await doc.getDestination(target);
+    if (!Array.isArray(target) || !target.length) return 0;
+    const first = target[0];
+    if (typeof first === 'number') return first + 1;
+    if (first && typeof first === 'object') return (await doc.getPageIndex(first)) + 1;
+  } catch (e) {
+    /* a bookmark with no page still gives a title */
+  }
+  return 0;
+}
+
+// The line under a heading on its page: the rows after the heading row.
+function lineAfterHeading(rows, title) {
+  const wanted = String(title || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  let at = rows.findIndex((row) => row.text.toLowerCase().replace(/\s+/g, ' ').startsWith(wanted));
+  if (at < 0) at = rows.findIndex((row) => wanted && row.text.toLowerCase().includes(wanted));
+  const from = at >= 0 ? at + 1 : 0;
+  const text = rows.slice(from, from + 6).map((row) => row.text).join(' ').replace(/\s+/g, ' ').trim();
+  return text.slice(0, 300);
+}
+
 export async function readPdf(file, opts = {}) {
   const pdfjs = lib();
   if (!pdfjs) return null;
@@ -67,7 +92,34 @@ export async function readPdf(file, opts = {}) {
   const info = await doc.getMetadata().catch(() => null);
   const title = String((info && info.info && info.info.Title) || '').trim();
   const outline = await doc.getOutline().catch(() => null);
-  let blocks = outline && outline.length ? blocksOfOutline(outline) : [];
+  // With bookmarks, the titles come from the file and each one keeps its page.
+  // The line under each heading comes from that page, so a bookmarked book is
+  // not a list of bare titles.
+  let blocks = [];
+  if (outline && outline.length >= 2) {
+    const rowsByPage = new Map();
+    const rowsFor = async (number) => {
+      if (!number) return [];
+      if (!rowsByPage.has(number)) {
+        const page = await doc.getPage(number);
+        rowsByPage.set(number, rowsOfPage(await page.getTextContent()));
+      }
+      return rowsByPage.get(number);
+    };
+    const walk = async (items, depth) => {
+      for (const item of items) {
+        const text = String(item.title || '').replace(/\s+/g, ' ').trim();
+        const page = await pageOfBookmark(doc, item.dest);
+        if (text) blocks.push({ tag: 'h' + Math.min(3, depth), text, page });
+        if (text && page) {
+          const line = lineAfterHeading(await rowsFor(page), text);
+          if (line) blocks.push({ tag: 'p', text: line, page });
+        }
+        if (Array.isArray(item.items) && item.items.length) await walk(item.items, depth + 1);
+      }
+    };
+    await walk(outline, 1);
+  }
   // One bookmark is a table of contents page, not a chapter list.
   if (blocks.length < 2) blocks = [];
   if (!blocks.length) {
@@ -76,6 +128,19 @@ export async function readPdf(file, opts = {}) {
     for (let number = 1; number <= limit; number += 1) {
       const page = await doc.getPage(number);
       pages.push(rowsOfPage(await page.getTextContent()));
+    }
+    // A scan has no text in any page: one group with a card for each page, so the
+    // board still says what the file holds and where each page sits.
+    const letters = pages.reduce((sum, rows) => sum + rows.reduce((n, row) => n + row.text.length, 0), 0);
+    if (letters < 20) {
+      blocks.push({ tag: 'h2', text: 'Picture pages' });
+      pages.forEach((rows, at) => {
+        if (at >= 15) return;
+        blocks.push({ tag: 'h3', text: 'Page ' + (at + 1), page: at + 1 });
+        blocks.push({ tag: 'p', text: 'A picture page: no text to read.', page: at + 1 });
+      });
+      pages.length = 0;
+      return { title, blocks, pages: doc.numPages, outline: false };
     }
     // The body size is the size most lines use. A bigger line is a heading.
     const counts = new Map();
@@ -90,11 +155,13 @@ export async function readPdf(file, opts = {}) {
     const sizes = new Set();
     for (const rows of pages) for (const row of rows) if (isHeading(row)) sizes.add(row.size);
     const levels = [...sizes].sort((a, b) => b - a);
-    for (const rows of pages) {
+    for (const [at, pageRows] of pages.entries()) {
+      const number = at + 1;
+      const rows = pageRows;
       let para = [];
       const flush = () => {
         if (!para.length) return;
-        blocks.push({ tag: 'p', text: para.join(' ').slice(0, 800) });
+        blocks.push({ tag: 'p', text: para.join(' ').slice(0, 800), page: number });
         para = [];
       };
       for (const row of rows) {
@@ -104,7 +171,7 @@ export async function readPdf(file, opts = {}) {
         }
         flush();
         const level = Math.min(3, levels.indexOf(row.size) + 1);
-        blocks.push({ tag: 'h' + Math.max(1, level), text: row.text });
+        blocks.push({ tag: 'h' + Math.max(1, level), text: row.text, page: number });
       }
       flush();
     }

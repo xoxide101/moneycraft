@@ -3,8 +3,8 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
-import { mapBook } from './core/book-map.js?v=12';
-import { readPdf } from './core/pdf-book.js?v=6';
+import { mapBook } from './core/book-map.js?v=13';
+import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
@@ -10438,7 +10438,10 @@ async function readDocFile(file) {
 async function readBookFile(file) {
   const name = String(file.name || '');
   if (/\.pdf$/i.test(name)) {
-    const got = await readPdf(file).catch(() => null);
+    const got = await readPdf(file).catch((error) => {
+      console.warn('The PDF reader stopped:', error);
+      return null;
+    });
     return { html: '', text: '', blocks: got && got.blocks ? got.blocks : [] };
   }
   const reader = window.CraftWorksImport;

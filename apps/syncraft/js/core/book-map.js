@@ -82,20 +82,21 @@ export function chaptersOfBlocks(blocks) {
     if (/project gutenberg/i.test(block.text) || /^contents$/i.test(block.text.trim())) continue;
     if (block.tag === top) {
       if (chapters.length >= MAX_CHAPTERS) break;
-      chapter = { title: block.text, sections: [], open: true };
+      chapter = { title: block.text, sections: [], open: true, page: block.page || 0 };
       chapters.push(chapter);
       // The chapter card holds its own first line. A sub-heading that follows
       // takes its place, as the first section of the chapter.
-      section = { title: block.text, line: '' };
+      section = { title: block.text, line: '', page: block.page || 0 };
       chapter.sections.push(section);
       continue;
     }
     if (under.includes(block.tag) && chapter) {
       if (chapter.open && section && !section.line) {
         section.title = block.text;
+        if (block.page) section.page = block.page;
         chapter.open = false;
       } else if (chapter.sections.length < MAX_SECTIONS) {
-        section = { title: block.text, line: '' };
+        section = { title: block.text, line: '', page: block.page || 0 };
         chapter.sections.push(section);
         chapter.open = false;
       } else {
@@ -162,7 +163,22 @@ export function pageFromChapters(title, chapters, newId) {
   // A book of few chapters gets a narrow board: a wide board of four groups
   // fits the screen at a size too small to read.
   const list = (chapters || []).slice(0, MAX_CHAPTERS);
-  const BOARD_W = list.length <= 4 ? 1500 : list.length <= 8 ? 2000 : 2600;
+  const blockOf = (chapter) => {
+    const columns = Math.max(1, Math.ceil((chapter.sections.length || 1) / PER_COLUMN));
+    return {
+      w: GROUP_W + 40 + columns * (CARD_W + GAP),
+      h: 30 + Math.min(chapter.sections.length || 1, PER_COLUMN) * (CARD_H + 22),
+    };
+  };
+  // The board should use the screen. A few short chapters go in one column and
+  // fit at a large size. A long book needs more columns, or it runs off the
+  // bottom. Too wide and the fit shrinks the words; too tall and it does the
+  // same.
+  const sizes = list.map(blockOf);
+  const avgW = sizes.length ? sizes.reduce((sum, size) => sum + size.w, 0) / sizes.length : GROUP_W;
+  const avgH = sizes.length ? sizes.reduce((sum, size) => sum + size.h, 0) / sizes.length : 200;
+  const cols = Math.max(1, Math.min(4, Math.round(Math.sqrt((list.length * avgH) / Math.max(1, avgW))) || 1));
+  const BOARD_W = Math.max(avgW, cols * (avgW + 40));
   const notes = [];
   const links = [];
   // A contents card sits at the top left: one line for each chapter, and a
@@ -197,9 +213,9 @@ export function pageFromChapters(title, chapters, newId) {
   // does not set the height of the first row.
   let rowH = 0;
   list.forEach((chapter, index) => {
-    const columns = Math.max(1, Math.ceil(chapter.sections.length / PER_COLUMN));
-    const blockW = GROUP_W + 40 + columns * (CARD_W + GAP);
-    const blockH = 30 + Math.min(chapter.sections.length || 1, PER_COLUMN) * (CARD_H + 22);
+    const block = blockOf(chapter);
+    const blockW = block.w;
+    const blockH = block.h;
     if (x > startX && x + blockW > startX + BOARD_W) {
       x = startX;
       y += rowH + 40;
@@ -222,7 +238,7 @@ export function pageFromChapters(title, chapters, newId) {
       w: 260,
       h: 170,
       color,
-      info: '',
+      info: chapter.page ? 'Page ' + chapter.page : '',
       order: [],
     };
     notes.push(group);
@@ -242,7 +258,7 @@ export function pageFromChapters(title, chapters, newId) {
         w: CARD_W,
         h: CARD_H,
         color,
-        info: '',
+        info: section.page ? 'Page ' + section.page : '',
       };
       notes.push(card);
       group.order.push(card.id);
