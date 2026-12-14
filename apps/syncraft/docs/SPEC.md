@@ -222,6 +222,15 @@ new form, not to make a new one.
 - File › Open a OneNote export reads an HTML export. Each file becomes a page
   in the OneNote notebook, and each heading becomes a note. A `.one` notebook
   file is not read.
+- File › Open a Trillium export reads the HTML zip of one Trillium book. It
+  reads `!!!meta.json` for the tree, and one HTML file for the words of each
+  note. The book becomes one page in the Trillium notebook. A note with
+  children is a group, and its children keep the Trillium order. A note with
+  words is a card or, when long, a document card. A card keeps the Trillium
+  note id, its path and its place, and Properties shows them. File › Send this
+  page to Trillium writes the tree back as a zip with the same ids and order.
+  A picture in a note and a Trillium theme do not travel.
+  One undo step takes a whole import out.
 - A Group looks like a stack with a tab. Wrapped Ideas fly into it.
 - Every box has eight resize handles. A selected box also has a Size panel
   for an exact width and height. The limits are 130–900 wide and 70–700 high.

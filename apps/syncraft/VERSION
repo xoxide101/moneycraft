@@ -2,6 +2,16 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Read a Trillium export and send it back (build 92). File › `Open a Trillium export…`
+takes the HTML zip of a Trillium book. The app reads the tree file, then makes one
+page named after the book. A note with children becomes a group, and a note with
+words becomes a card. A long note becomes a document card. Every card keeps the
+Trillium note id, its path and its place, and you see them in Properties. A group
+keeps its Trillium order in its order list. File › `Send this page to Trillium…`
+writes the same tree back out as a zip with the same ids. Two notes still need work
+after the trip: a picture in the note does not come along, and a Trillium theme is
+not kept. One undo step takes a whole import out.
+
 Lay the cards out in their order (build 91). Open `Order the cards…` on a group and
 press `Lay them out`. The cards go into one column beside the group card, first row
 at the top, in the order of the list. Each card keeps its size and its words. The

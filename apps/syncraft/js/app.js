@@ -4,7 +4,7 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=23';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=24';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=31';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
@@ -13404,6 +13404,8 @@ const APP_MENUS = {
     { label: 'Open a copy…', action: () => fileInput.click() },
     { label: 'Sync with a server…', action: openSyncDialog },
     { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
+    { label: 'Open a Trillium export…', hint: 'zip', action: () => $('trillium-input').click() },
+    { label: 'Send this page to Trillium…', hint: 'zip', action: exportTrillium },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
     { label: 'Clear this board', action: clearBoard },
@@ -14093,6 +14095,395 @@ async function importOneNote(files) {
   toast(made.length === 1 ? '1 OneNote page opened.' : made.length + ' OneNote pages opened.');
 }
 
+/* --------------------------------------------------- trillium (a note tree) */
+
+// A Trillium export is a zip with "!!!meta.json" (the tree) and one HTML or
+// text file for each note that has words. Read the tree, then make one page
+// for the book. A note with children is a group; a note with words is a card.
+// The note id, its path and its place stay on the card, so the page can go
+// back out as a Trillium zip.
+
+// A file name cannot hold some marks, so Trillium drops them.
+function trilliumSafe(name) {
+  return String(name || '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim();
+}
+
+// Compare the letters and the digits only, so a lost mark is no loss.
+function trilliumKey(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// The words of one HTML note, block by block. A heading stays a heading, a
+// bullet stays a bullet, and the title line is dropped (the card has it).
+function trilliumWords(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  for (const drop of doc.querySelectorAll('script,style,head,nav')) drop.remove();
+  const box = doc.querySelector('.ck-content') || doc.body;
+  if (!box) return '';
+  const parts = [];
+  let size = 0;
+  for (const el of box.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td')) {
+    if (el.tagName === 'H1') continue;
+    if (el.tagName !== 'TD' && el.closest('td')) continue;
+    if (el.tagName === 'LI' && el.closest('li') !== el) continue;
+    const text = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    let line = text;
+    if (/^H[2-6]$/.test(el.tagName)) line = '#'.repeat(Number(el.tagName[1])) + ' ' + text;
+    else if (el.tagName === 'LI') line = '- ' + text;
+    parts.push(line);
+    size += line.length + 2;
+    if (size >= NOTE_TEXT_MAX) break;
+  }
+  // Some notes hold their words in plain boxes, with no heading and no
+  // paragraph. Take the words of the whole note then.
+  if (!parts.length) {
+    return String(box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_TEXT_MAX);
+  }
+  return parts.join('\n\n').slice(0, NOTE_TEXT_MAX);
+}
+
+async function importTrillium(file) {
+  if (!file) return;
+  const entries = await zipReadText(file, (name) => /(^|\/)!!!meta\.json$/i.test(name) || /\.(html?|txt)$/i.test(name));
+  const metaName = Object.keys(entries).find((name) => /(^|\/)!!!meta\.json$/i.test(name));
+  if (!metaName) {
+    toast('That zip has no Trillium tree file. Export it again as HTML.');
+    return;
+  }
+  let meta;
+  try {
+    meta = JSON.parse(entries[metaName]);
+  } catch {
+    toast('The Trillium tree file could not be read.');
+    return;
+  }
+  const root = meta && Array.isArray(meta.files) ? meta.files[0] : null;
+  if (!root) {
+    toast('The Trillium tree is empty.');
+    return;
+  }
+
+  // A note's words sit in the folder of its parent, in a file whose name
+  // starts with the note title. Titles lose some marks, so compare loosely.
+  const byDir = new Map();
+  for (const [name, text] of Object.entries(entries)) {
+    const path = String(name).replace(/^\.\//, '');
+    const cut = path.lastIndexOf('/');
+    const dir = cut < 0 ? '' : path.slice(0, cut);
+    const base = cut < 0 ? path : path.slice(cut + 1);
+    if (!/\.(html?|txt)$/i.test(base)) continue;
+    if (!byDir.has(dir)) byDir.set(dir, []);
+    byDir.get(dir).push({ base, text });
+  }
+  const wordsOf = (node, dir) => {
+    const want = trilliumKey(node.dirFileName || node.title || '');
+    if (!want) return '';
+    const hit = (byDir.get(dir) || []).find((item) => trilliumKey(item.base.replace(/\.(html?|txt)$/i, '')).startsWith(want));
+    if (!hit) return '';
+    if (/\.html?$/i.test(hit.base)) return trilliumWords(hit.text);
+    return String(hit.text || '').replace(/\r\n?/g, '\n').trim().slice(0, NOTE_TEXT_MAX);
+  };
+
+  const palette = ['yellow', 'sky', 'green', 'coral', 'amber', 'purple'];
+  const kidsOf = (node) => [...(node.children || [])]
+    .sort((a, b) => (Number(a.notePosition) || 0) - (Number(b.notePosition) || 0));
+  const nodes = [];
+  let groups = 0;
+
+  // Put one note on the board at x, y. A group keeps its children in its order
+  // list. The call returns the lowest point of the part it placed.
+  const makeCard = (node, x, y, parentId, depth, dir) => {
+    const title = String(node.title || '').trim() || 'Untitled note';
+    const words = wordsOf(node, dir);
+    const kids = kidsOf(node);
+    const color = palette[depth % palette.length];
+    const src = {
+      noteId: String(node.noteId || ''),
+      app: 'trillium',
+      version: String(meta.appVersion || ''),
+      title,
+      path: [...String(dir).split('/').filter(Boolean), title].slice(-8),
+      position: Number(node.notePosition) || 0,
+      type: String(node.type || ''),
+    };
+    if (kids.length) {
+      const group = makeIndex(title, x, y, parentId || null, color);
+      if (words) group.text = words.slice(0, 4000);
+      group.trillium = src;
+      nodes.push(group);
+      groups += 1;
+      const ids = [];
+      let down = y;
+      let right = x + group.w;
+      const kidDir = [...String(dir).split('/').filter(Boolean), trilliumSafe(node.dirFileName || title)].join('/');
+      for (const kid of kids) {
+        const out = makeCard(kid, x + 340, down, group.id, depth + 1, kidDir);
+        ids.push(out.id);
+        down = out.bottom + 26;
+        right = Math.max(right, out.right);
+      }
+      group.order = ids;
+      group.h = Math.min(700, Math.max(170, down - 26 - y));
+      return { id: group.id, bottom: Math.max(y + group.h, down - 26), right };
+    }
+    let note;
+    // A long note reads as a document; a short one reads on its card.
+    if (words && (words.length > 1200 || words.split('\n').filter(Boolean).length > 14)) {
+      note = makeNote('', x, y, 300, 220, color, { parentId: parentId || null, title });
+      note.kind = 'doc';
+      note.doc = { sections: sectionsFromText(words) };
+      note.h = Math.max(220, Math.min(700, (note.doc.sections.length || 1) * 26 + 60));
+    } else {
+      note = makeNote(words, x, y, 280, words ? 190 : 120, color, { parentId: parentId || null, title });
+    }
+    note.trillium = src;
+    nodes.push(note);
+    return { id: note.id, bottom: y + note.h, right: x + note.w };
+  };
+
+  const sizeBefore = JSON.stringify(data).length;
+  mark();
+  let notebook = data.notebooks.find((item) => item.name === 'Trillium');
+  if (!notebook) {
+    notebook = { id: uid(), name: 'Trillium', color: '#9c6ade', binderId: null, sections: [{ id: uid(), name: 'Imported', pages: [] }] };
+    data.notebooks.push(notebook);
+  }
+  let section = notebook.sections.find((item) => item.name === 'Imported') || notebook.sections[0];
+  if (!section) {
+    section = { id: uid(), name: 'Imported', pages: [] };
+    notebook.sections.push(section);
+  }
+  const rootTitle = String(root.title || 'Trillium').trim() || 'Trillium';
+  const rootDir = trilliumSafe(root.dirFileName || rootTitle);
+  let name = rootTitle;
+  const taken = new Set(allPages().map(({ page }) => page.name.toLowerCase()));
+  let n = 2;
+  while (taken.has(name.toLowerCase())) name = `${rootTitle} (${n++})`;
+  // The four branches of the book sit side by side. Each one keeps its own
+  // room, so no card hides another on a board or in a group.
+  const tops = kidsOf(root);
+  let across = 60;
+  for (const top of tops) {
+    const out = makeCard(top, across, 60, null, 0, rootDir);
+    across = out.right + 120;
+  }
+  const page = { id: uid(), name, notes: nodes, ink: [], frames: [] };
+  section.pages.push(page);
+  expanded.add('nb:' + notebook.id);
+  expanded.add('sec:' + section.id);
+  active = { kind: 'page', pageId: page.id };
+  lastBoardId = page.id;
+  sectionView = null;
+  indexStack = [];
+  viewParent = null;
+  sel = null;
+  selected.clear();
+  if (JSON.stringify(data).length - sizeBefore > 4000000 || !persist()) {
+    undo();
+    toast('The import is too large to save in this browser.');
+    return;
+  }
+  renderAll();
+  fitSoon();
+  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards.`);
+}
+
+/* --------------------------------------------- trillium (make a zip back) */
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) crc = CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+// A zip with no squeeze: every file is stored as it is. A zip reader takes it.
+function zipOf(files) {
+  const encoder = new TextEncoder();
+  const body = [];
+  const index = [];
+  let at = 0;
+  for (const file of files) {
+    const nameBytes = encoder.encode(file.name);
+    const data = encoder.encode(file.text);
+    const crc = crc32(data);
+    const head = new Uint8Array(30 + nameBytes.length);
+    const hv = new DataView(head.buffer);
+    hv.setUint32(0, 0x04034b50, true);
+    hv.setUint16(4, 20, true);
+    hv.setUint16(6, 0x0800, true);
+    hv.setUint16(8, 0, true);
+    hv.setUint16(10, 0, true);
+    hv.setUint16(12, 0x21, true);
+    hv.setUint32(14, crc, true);
+    hv.setUint32(18, data.length, true);
+    hv.setUint32(22, data.length, true);
+    hv.setUint16(26, nameBytes.length, true);
+    hv.setUint16(28, 0, true);
+    head.set(nameBytes, 30);
+    body.push(head, data);
+    const item = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(item.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0x21, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, at, true);
+    item.set(nameBytes, 46);
+    index.push(item);
+    at += head.length + data.length;
+  }
+  const indexSize = index.reduce((size, item) => size + item.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, indexSize, true);
+  ev.setUint32(16, at, true);
+  return new Blob([...body, ...index, end], { type: 'application/zip' });
+}
+
+function trilliumHtml(name, words) {
+  const lines = String(words || '').split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  const body = lines.map((line) => {
+    const head = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (head) return `<h${head[1].length}>${esc(head[2])}</h${head[1].length}>`;
+    if (/^[-*]\s+/.test(line)) return '<ul><li>' + esc(line.replace(/^[-*]\s+/, '')) + '</li></ul>';
+    return '<p>' + esc(line) + '</p>';
+  }).join('\n');
+  return '<html>\n<head>\n<meta charset="utf-8">\n<title data-trilium-title>' + esc(name)
+    + '</title>\n</head>\n<body>\n<div class="content">\n<h1 data-trilium-h1>' + esc(name)
+    + '</h1>\n<div class="ck-content">\n' + body + '\n</div>\n</div>\n</body>\n</html>\n';
+}
+
+function noteWords(note) {
+  if (note.doc && (note.doc.sections || []).length) {
+    return note.doc.sections.map((line) => {
+      if (line.kind === 'h1' || line.kind === 'h2' || line.kind === 'h3') return '## ' + String(line.text || '');
+      if (line.kind === 'bullet') return '- ' + String(line.text || '');
+      return String(line.text || '');
+    }).join('\n');
+  }
+  return String(note.text || '').replace(/<[^>]*>/g, ' ').replace(/[ \t]+/g, ' ').trim();
+}
+
+// Take this page back out as a Trillium zip: the same tree, the same order and
+// the same note ids for every card that came from Trillium.
+function exportTrillium() {
+  const info = activeInfo();
+  const notes = info.notes || [];
+  if (!notes.length) {
+    toast('This board is empty. Nothing to send.');
+    return;
+  }
+  const usedIds = new Set();
+  const newId = (note) => {
+    let id = note.trillium && /^[A-Za-z0-9]{4,32}$/.test(note.trillium.noteId) ? note.trillium.noteId : '';
+    if (!id) {
+      const make = () => 'sf' + Math.random().toString(36).slice(2, 9) + Math.random().toString(36).slice(2, 6);
+      id = make();
+      while (usedIds.has(id)) id = make();
+    }
+    usedIds.add(id);
+    return id;
+  };
+  const usedNames = new Set();
+  const safeName = (title) => {
+    const base = trilliumSafe(title).slice(0, 80) || 'Untitled note';
+    let name = base;
+    let n = 2;
+    while (usedNames.has(name.toLowerCase())) name = `${base} ${n++}`;
+    usedNames.add(name.toLowerCase());
+    return name;
+  };
+  const files = [];
+  const sortedKids = (parentId) => {
+    const kids = notes.filter((note) => (note.parentId || null) === parentId);
+    const group = parentId ? notes.find((note) => note.id === parentId) : null;
+    const order = (group && group.order) || [];
+    return kids.sort((a, b) => {
+      const ai = order.indexOf(a.id);
+      const bi = order.indexOf(b.id);
+      if (ai >= 0 || bi >= 0) return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+      return a.y - b.y || a.x - b.x;
+    });
+  };
+  const place = (notesList, parentIdPath, dir) => notesList.map((note, index) => {
+    const title = String(note.title || displayTitle(note) || 'Untitled note').trim();
+    const folder = safeName(title);
+    const id = newId(note);
+    const kids = sortedKids(note.id);
+    const isGroup = note.class === 'index' || kids.length > 0;
+    const path = [...dir, folder];
+    files.push({ name: path.join('/') + '.html', text: trilliumHtml(title, noteWords(note)) });
+    const node = {
+      isClone: false,
+      noteId: id,
+      notePath: [...parentIdPath, id],
+      title,
+      notePosition: (index + 1) * 10,
+      prefix: null,
+      isExpanded: false,
+      type: isGroup ? 'book' : 'text',
+      mime: isGroup ? '' : 'text/html',
+      attributes: [],
+      attachments: [],
+      dirFileName: folder,
+      children: [],
+    };
+    if (!isGroup) node.format = 'html';
+    node.children = place(kids, node.notePath, path);
+    return node;
+  });
+  const rootTitle = String(info.title || 'Syncraft page').trim();
+  const rootFolder = safeName(rootTitle);
+  const rootId = 'sfroot' + Math.random().toString(36).slice(2, 8);
+  const root = {
+    isClone: false,
+    noteId: rootId,
+    notePath: [rootId],
+    title: rootTitle,
+    notePosition: 10,
+    prefix: null,
+    isExpanded: true,
+    type: 'book',
+    mime: '',
+    attributes: [],
+    attachments: [],
+    children: [],
+  };
+  root.dirFileName = rootFolder;
+  files.push({ name: rootFolder + '/' + rootFolder + '.html', text: trilliumHtml(rootTitle, '') });
+  root.children = place(sortedKids(null), [rootId], [rootFolder]);
+  const meta = { formatVersion: 2, appVersion: '0.106.0', files: [root] };
+  const blob = zipOf([{ name: '!!!meta.json', text: JSON.stringify(meta, null, '\t') }, ...files]);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (trilliumSafe(rootTitle).slice(0, 60) || 'syncraft-page') + '.zip';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast(`Sent ${notes.length} cards to a Trillium zip.`);
+}
+
 /* -------------------------------------------------------------- properties */
 
 function propsColor(value) {
@@ -14248,6 +14639,7 @@ function propsNote(id) {
     propRow('Strings', mine.length ? mine.map((link) => propStringRow(link, id)).join('') : '<span class="prop-quiet">No strings</span>'),
     note.info ? propRow('Info', esc(note.info)) : '',
     propRow('Board', `${esc(activeInfo().title)} · <code>${shortCode(active.id === 'inbox' ? 'inbox' : active.pageId)}</code>`),
+    note.trillium ? propRow('Trillium', `<span class="prop-quiet">${esc((note.trillium.path || []).join(' / ') || note.trillium.title)}</span> · <code>${esc(note.trillium.noteId)}</code>`) : '',
     propRow('Id', `<code>${shortCode(note.id)}</code> · ${esc(note.id)}`),
   ].filter(Boolean).join('');
   const orderPart = note.class === 'index' ? propOrderBlock(note) : propPlaceRow(note, holder);
@@ -15341,6 +15733,12 @@ $('onenote-input').addEventListener('change', () => {
   const files = [...input.files];
   input.value = '';
   importOneNote(files).catch(() => toast('The OneNote export could not be read.'));
+});
+$('trillium-input').addEventListener('change', () => {
+  const input = $('trillium-input');
+  const file = input.files && input.files[0];
+  input.value = '';
+  importTrillium(file).catch(() => toast('The Trillium export could not be read.'));
 });
 $('add-note').addEventListener('click', centerNote);
 $('empty-add').addEventListener('click', centerNote);

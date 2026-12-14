@@ -744,6 +744,24 @@ export function cleanExcerpt(raw) {
   };
 }
 
+// Where a card came from in a Trillium export. The note id goes back out in a
+// Trillium zip, so a round trip keeps the same note. The path shows the place
+// of the note in the Trillium tree.
+export function cleanTrillium(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const noteId = String(raw.noteId == null ? '' : raw.noteId).slice(0, 32);
+  if (!noteId) return undefined;
+  return {
+    noteId,
+    app: String(raw.app || 'trillium').slice(0, 16),
+    version: String(raw.version || '').slice(0, 16),
+    title: String(raw.title || '').slice(0, 200),
+    path: Array.isArray(raw.path) ? raw.path.slice(0, 8).map((part) => String(part).slice(0, 200)) : [],
+    position: Number.isFinite(Number(raw.position)) ? Number(raw.position) : 0,
+    type: String(raw.type || '').slice(0, 12),
+  };
+}
+
 // Files that sit with a note: a document, an image, a PDF. They are stored
 // with the note, so the browser keeps them without a server.
 export function cleanAttachments(list) {
@@ -803,6 +821,7 @@ export function cleanNotes(list) {
       list: cleanList(n.list),
       doc: cleanDoc(n.doc),
       order: Array.isArray(n.order) ? n.order.filter((id) => typeof id === 'string').slice(0, 200) : undefined,
+      trillium: cleanTrillium(n.trillium),
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
       flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
