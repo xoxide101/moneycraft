@@ -14202,7 +14202,10 @@ function trilliumWords(html) {
   let size = 0;
   // A piece that starts like a list, a heading or code stays plain words.
   const plain = (piece) => (TRILLIUM_MD_START.test(piece) ? '\u200b' + piece : piece);
-  for (const el of box.querySelectorAll(BLOCKS + ',img')) {
+  // Each block is read once. A block that is read gets a mark, so the blocks
+  // inside it (a paragraph in a quote or a list) are not read again.
+  const READ = '[data-sf-read]';
+  for (const el of box.querySelectorAll('*')) {
     // A picture keeps its place as a line of its own. The import puts the
     // picture there.
     if (el.tagName === 'IMG') {
@@ -14210,9 +14213,12 @@ function trilliumWords(html) {
       if (src && !/^(https?:|data:)/i.test(src)) parts.push(TRILLIUM_PIC + src + ']]');
       continue;
     }
-    // Read the outer block only: a paragraph in a quote, a list or a table
-    // cell is in the words of that block already.
-    if (el.tagName === 'H1' || (el.parentElement && el.parentElement.closest(BLOCKS))) continue;
+    if (el.parentElement && el.parentElement.closest(READ)) continue;
+    // Words outside the known blocks (a caption, a box, a header cell) are a
+    // line too, when the element holds no block of its own.
+    if (!el.matches(BLOCKS) && (el.querySelector(BLOCKS) || !String(el.textContent || '').trim())) continue;
+    el.setAttribute('data-sf-read', '');
+    if (el.tagName === 'H1') continue;
     if (el.tagName === 'PRE') {
       const code = String(el.textContent || '').replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
       if (code) parts.push('```\n' + code.replace(/^```/gm, '\u200b```') + '\n```');
@@ -14538,14 +14544,16 @@ async function importTrillium(file) {
       || (words && (words.length > 1200 || words.split('\n').filter(Boolean).length > 14))) {
       note = makeNote('', x, y, 300, 220, color, { parentId: parentId || null, title });
       note.kind = 'doc';
-      note.doc = { sections: [...picSections(sectionsFromText(rich), notePics), ...fileLines(noteFiles)].slice(0, DOC_SECTIONS_MAX) };
-      const full = note.doc.sections.length >= DOC_SECTIONS_MAX || rich.length >= TRILLIUM_WORDS_MAX;
+      // The files of the note always fit: the words make room for them.
+      const body = picSections(sectionsFromText(rich), notePics);
+      const files = fileLines(noteFiles).slice(0, DOC_SECTIONS_MAX - 1);
+      const full = body.length + files.length >= DOC_SECTIONS_MAX || rich.length >= TRILLIUM_WORDS_MAX;
       const whole = (full || isCode(node)) && wholeOf(node, dir, title);
-      if (whole) {
-        if (note.doc.sections.length >= DOC_SECTIONS_MAX) note.doc.sections.length = DOC_SECTIONS_MAX - 1;
-        note.doc.sections.unshift({ id: uid(), kind: 'file', text: whole.name, checked: false, file: whole });
-        src.whole = whole.name;
-      } else if (full) cutNotes.push(title);
+      const head = whole ? [{ id: uid(), kind: 'file', text: whole.name, checked: false, file: whole }] : [];
+      body.length = Math.min(body.length, DOC_SECTIONS_MAX - files.length - head.length);
+      note.doc = { sections: [...head, ...body, ...files] };
+      if (whole) src.whole = whole.name;
+      else if (full) cutNotes.push(title);
       note.h = Math.max(220, Math.min(700, (note.doc.sections.length || 1) * 26 + 60));
     } else {
       note = makeNote(words, x, y, 280, words ? 190 : 120, color, { parentId: parentId || null, title });
@@ -14662,7 +14670,8 @@ function zipOf(files) {
     const item = new Uint8Array(46 + nameBytes.length);
     const cv = new DataView(item.buffer);
     cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
+    // Made on Unix (3), so a zip tool reads the names as UTF-8.
+    cv.setUint16(4, 0x0314, true);
     cv.setUint16(6, 20, true);
     cv.setUint16(8, 0x0800, true);
     cv.setUint16(10, 0, true);
