@@ -3,7 +3,7 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
-import { mapBook } from './core/book-map.js?v=13';
+import { mapBook } from './core/book-map.js?v=15';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
@@ -10458,7 +10458,9 @@ async function readBookFile(file) {
 // goes into a notebook called Reading, and the page takes the name of the file.
 async function mapBookFromFile(file) {
   if (!file) return;
-  const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'A file';
+  // A file from the web often has an underscore in its name: it reads as a space
+  // on the board.
+  const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '').replace(/_+/g, ' ').trim()) || 'A file';
   toast('Reading ' + title + '…');
   const got = await readBookFile(file);
   const built = mapBook({ html: got.html, text: got.text, blocks: got.blocks, title, newId: (kind) => `${kind}-${uid()}` });

@@ -8,7 +8,8 @@ import { blocksOfHtml, chaptersOfBlocks, chaptersOfText, pageFromChapters, mapBo
 test('the headings and the paragraphs come out in order', () => {
   const blocks = blocksOfHtml('<h1>One</h1><p>First.</p><h2>1.1 A</h2><p>Line <b>bold</b>.</p>');
   assert.deepEqual(blocks.map((b) => b.tag), ['h1', 'p', 'h2', 'p']);
-  assert.equal(blocks[3].text, 'Line bold .');
+  // The tag is inside the line: `bold</b>.` gives `bold.`, not `bold .`.
+  assert.equal(blocks[3].text, 'Line bold.');
 });
 
 test('an h1 opens a chapter and an h2 a section with its first line', () => {
@@ -76,13 +77,37 @@ test('a chapter with no section still gets a card', () => {
   assert.equal(chapters[0].sections[0].title, 'Alone');
 });
 
-test('a board keeps at most sixteen chapters, and a chapter fifteen cards', () => {
-  const wide = Array.from({ length: 20 }, (_, i) => `<h2>Chapter ${i}</h2><p>Line ${i}.</p>`).join('');
-  assert.equal(chaptersOfBlocks(blocksOfHtml(wide)).length, 16);
-  const deep = Array.from({ length: 20 }, (_, i) => `<h3>S${i}</h3><p>Line ${i}.</p>`).join('');
+test('a board keeps at most thirty-two chapters, and a chapter thirty cards', () => {
+  const wide = Array.from({ length: 40 }, (_, i) => `<h2>Chapter ${i}</h2><p>Line ${i}.</p>`).join('');
+  assert.equal(chaptersOfBlocks(blocksOfHtml(wide)).length, 32);
+  const deep = Array.from({ length: 40 }, (_, i) => `<h3>S${i}</h3><p>Line ${i}.</p>`).join('');
   const one = chaptersOfBlocks(blocksOfHtml('<h2>One</h2>' + deep));
   assert.equal(one.length, 1);
-  assert.equal(one[0].sections.length, 15);
+  assert.equal(one[0].sections.length, 30);
+});
+
+// A help page sets part of a word in its own tag. The tag is inside the line, so
+// the word stays one word.
+// A help page saved from the web keeps its site heading, its menu and its
+// footer. The map reads the article, so the page's own topic is the chapter.
+test('a saved web page reads its article, not its menu', () => {
+  const page = '<header><h1>Big Product Guide</h1></header>'
+    + '<nav><ul><li>About this guide</li><li>Contents</li></ul></nav>'
+    + '<article><h2>Variables</h2><p>A variable changes with the page.</p>'
+    + '<h3>Edit them</h3><p>Choose Window &gt; Variables.</p></article>'
+    + '<footer><p>Big Product, 2022.</p></footer>';
+  assert.deepEqual(blocksOfHtml(page).map((b) => b.text), ['Variables', 'A variable changes with the page.', 'Edit them', 'Choose Window > Variables.']);
+});
+
+test('a page with no article drops its menu and its header', () => {
+  const page = '<header><h1>Site</h1></header><nav><ul><li>A link</li></ul></nav>'
+    + '<h2>One</h2><p>A line.</p>';
+  assert.deepEqual(blocksOfHtml(page).map((b) => b.text), ['One', 'A line.']);
+});
+
+test('a tag inside a word leaves no space', () => {
+  const blocks = blocksOfHtml('<h2>Boxes</h2><p>You nee<i>d</i> a <span class="uicontrol">Text</span> box.</p>');
+  assert.equal(blocks[1].text, 'You need a Text box.');
 });
 
 test('plain text reads short lines as headings', () => {
@@ -123,12 +148,9 @@ test('the board holds one group for each chapter and a card for each section', (
   assert.equal(toc.parentId, null);
 });
 
-test('no card sits under another card, even with a long contents card', () => {
-  let n = 0;
-  const chapters = Array.from({ length: 16 }, (_, i) => ({ title: 'Chapter ' + (i + 1), sections: [{ title: 'Part ' + (i + 1), line: 'One line.' }] }));
-  const page = pageFromChapters('Big', chapters, (kind) => kind + (n += 1));
-  const box = (note) => ({ x1: note.x, y1: note.y, x2: note.x + note.w, y2: note.y + note.h });
-  const boxes = page.notes.map((note) => ({ title: note.title, ...box(note) }));
+// Two notes overlap when their boxes share a part.
+function overlaps(notes) {
+  const boxes = notes.map((note) => ({ title: note.title, x1: note.x, y1: note.y, x2: note.x + note.w, y2: note.y + note.h }));
   let hits = 0;
   for (let i = 0; i < boxes.length; i += 1) {
     for (let j = i + 1; j < boxes.length; j += 1) {
@@ -137,7 +159,37 @@ test('no card sits under another card, even with a long contents card', () => {
       if (a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2) hits += 1;
     }
   }
-  assert.equal(hits, 0);
+  return hits;
+}
+
+// The board draws the group cards only. They must not sit under one another, and
+// not under a tall contents card.
+test('no group card sits under another group card, even with a long contents card', () => {
+  let n = 0;
+  const chapters = Array.from({ length: 26 }, (_, i) => ({ title: 'Chapter ' + (i + 1), sections: [{ title: 'Part ' + (i + 1), line: 'One line.' }] }));
+  const page = pageFromChapters('Big', chapters, (kind) => kind + (n += 1));
+  assert.equal(overlaps(page.notes.filter((note) => !note.parentId)), 0);
+});
+
+test('the cards inside a group do not sit under one another', () => {
+  let n = 0;
+  const chapters = [{ title: 'One', sections: Array.from({ length: 14 }, (_, i) => ({ title: 'S' + i, line: 'A line.' })) }];
+  const page = pageFromChapters('One', chapters, (kind) => kind + (n += 1));
+  assert.equal(overlaps(page.notes.filter((note) => note.parentId)), 0);
+});
+
+// A guide of 26 chapters is one screen of group cards, not a wall of empty room
+// for cards the board never draws.
+test('a guide of 26 chapters fits one screen', () => {
+  let n = 0;
+  const chapters = Array.from({ length: 26 }, (_, i) => ({ title: 'Chapter ' + (i + 1), sections: Array.from({ length: 3 }, (_, j) => ({ title: 'S' + j, line: 'A line.' })) }));
+  const page = pageFromChapters('Guide', chapters, (kind) => kind + (n += 1));
+  const drawn = page.notes.filter((note) => !note.parentId);
+  const wide = Math.max(...drawn.map((note) => note.x + note.w));
+  const tall = Math.max(...drawn.map((note) => note.y + note.h));
+  assert.equal(drawn.length, 26 + 1);
+  assert.ok(wide < 2000, 'the board is ' + wide + ' wide');
+  assert.ok(tall < 1700, 'the board is ' + tall + ' tall');
 });
 
 test('mapBook gives the counts, and an empty file gives no page', () => {

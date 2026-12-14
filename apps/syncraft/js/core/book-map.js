@@ -5,12 +5,18 @@
 // then builds one group for each chapter and one card for each section. It uses
 // no page and no database, so a test can run it alone.
 
-const MAX_CHAPTERS = 16;
-const MAX_SECTIONS = 15;
+const MAX_CHAPTERS = 32;
+const MAX_SECTIONS = 30;
 const MAX_LINE = 160;
+// A help page sets a word in its own tag: `nee<i>d</i>` and `(<span>Windows</span>
+// only)`. Such a tag is inside the line, so it leaves no space of its own.
+const INLINE_TAG = /<\/?(?:span|a|i|b|em|strong|u|s|small|sub|sup|code|kbd|var|cite|abbr|mark|font|label|nobr)\b[^>]*>/gi;
 
 function decode(text) {
   return String(text || '')
+    .replace(/<br\b[^>]*>/gi, ' ')
+    .replace(/<img\b[^>]*>/gi, ' ')
+    .replace(INLINE_TAG, '')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -33,13 +39,23 @@ function firstSentence(text) {
   return line.trim();
 }
 
+// A saved web page carries its own furniture: a site heading, a menu, a sidebar
+// and a footer. The words sit in its article. With no article, the menu and the
+// header are left out.
+function mainPart(html) {
+  const text = String(html || '');
+  const articles = text.match(/<article\b[^>]*>[\s\S]*?<\/article\s*>/gi);
+  if (articles && articles.length) return articles.join(' ');
+  return text.replace(/<(nav|header|footer|aside|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+}
+
 // Headings and paragraphs, in the order the file holds them.
 export function blocksOfHtml(html) {
   const out = [];
   // A style sheet or a script can hold markup of its own. One wrong list item
   // in a web page once hid the whole book, because its close tag came pages
   // later and took every heading with it.
-  const clean = String(html || '')
+  const clean = mainPart(html)
     .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ');
@@ -150,8 +166,9 @@ export function chaptersOfText(text, fallbackTitle) {
   return [{ title: fallbackTitle || 'The book', sections: sections.slice(0, MAX_SECTIONS) }];
 }
 
-// The board: one group for each chapter, three columns of five cards, the same
-// shape the test library uses.
+// The board: one group for each chapter, in a grid. The cards of a chapter sit
+// inside its group, and the board draws only the group card, so the grid holds
+// group cards and nothing else: a book of 26 chapters fits one screen.
 export function pageFromChapters(title, chapters, newId) {
   const make = typeof newId === 'function' ? newId : (() => Math.random().toString(36).slice(2));
   const palette = ['yellow', 'sky', 'green', 'coral', 'amber', 'purple'];
@@ -159,32 +176,17 @@ export function pageFromChapters(title, chapters, newId) {
   const CARD_H = 190;
   const GAP = 24;
   const GROUP_W = 260;
-  const PER_COLUMN = 6; // cards in one column of a chapter
-  // A book of few chapters gets a narrow board: a wide board of four groups
-  // fits the screen at a size too small to read.
+  const GROUP_H = 170;
+  const STEP_X = GROUP_W + 40;
+  const STEP_Y = GROUP_H + 40;
+  const PER_COLUMN = 6; // cards in one column inside a group
   const list = (chapters || []).slice(0, MAX_CHAPTERS);
-  const blockOf = (chapter) => {
-    const columns = Math.max(1, Math.ceil((chapter.sections.length || 1) / PER_COLUMN));
-    return {
-      w: GROUP_W + 40 + columns * (CARD_W + GAP),
-      h: 30 + Math.min(chapter.sections.length || 1, PER_COLUMN) * (CARD_H + 22),
-    };
-  };
-  // The board should use the screen. A few short chapters go in one column and
-  // fit at a large size. A long book needs more columns, or it runs off the
-  // bottom. Too wide and the fit shrinks the words; too tall and it does the
-  // same.
-  const sizes = list.map(blockOf);
-  const avgW = sizes.length ? sizes.reduce((sum, size) => sum + size.w, 0) / sizes.length : GROUP_W;
-  const avgH = sizes.length ? sizes.reduce((sum, size) => sum + size.h, 0) / sizes.length : 200;
-  const cols = Math.max(1, Math.min(4, Math.round(Math.sqrt((list.length * avgH) / Math.max(1, avgW))) || 1));
-  const BOARD_W = Math.max(avgW, cols * (avgW + 40));
   const notes = [];
   const links = [];
   // A contents card sits at the top left: one line for each chapter, and a
   // click on a line opens that group.
   const contents = list.map((chapter) => chapter.title);
-  const contentsH = Math.min(560, 80 + contents.length * 26);
+  const contentsH = Math.min(760, 80 + contents.length * 26);
   if (contents.length > 1) {
     notes.push({
       id: make('c'),
@@ -202,35 +204,35 @@ export function pageFromChapters(title, chapters, newId) {
       info: '',
     });
   }
-  // The groups are packed by the room each one needs, so a book of one card a
-  // chapter makes a small board and fits the screen at a size you can read. The
-  // column of the contents card stays free: every row starts to its right, so a
-  // tall contents card never sits under a chapter.
+  // The column of the contents card stays free: every row starts to its right,
+  // so a tall contents card never sits under a group.
   const startX = contents.length > 1 ? 440 : 60;
-  let x = startX;
-  let y = 60;
-  // A later row starts to the right of the contents card, so the card's height
-  // does not set the height of the first row.
-  let rowH = 0;
-  list.forEach((chapter, index) => {
-    const block = blockOf(chapter);
-    const blockW = block.w;
-    const blockH = block.h;
-    if (x > startX && x + blockW > startX + BOARD_W) {
-      x = startX;
-      y += rowH + 40;
-      rowH = 0;
+  // The number of columns comes from the count of chapters and the shape of the
+  // work area, which is a little wider than it is tall. Too wide and the fit
+  // shrinks the words; too tall and it does the same.
+  const SCREEN_W = 1200;
+  const SCREEN_H = 1000;
+  let cols = 1;
+  let bestFit = 0;
+  for (let count = 1; count <= Math.min(8, Math.max(1, list.length)); count += 1) {
+    const rows = Math.ceil(list.length / count);
+    const w = startX + count * GROUP_W + (count - 1) * 40;
+    const h = 60 + rows * GROUP_H + (rows - 1) * 40;
+    const fit = Math.min(SCREEN_W / w, SCREEN_H / h);
+    if (fit > bestFit + 0.0005) {
+      bestFit = fit;
+      cols = count;
     }
-    const gx = x;
-    const gy = y;
-    x += blockW + 40;
-    rowH = Math.max(rowH, blockH);
+  }
+  list.forEach((chapter, index) => {
+    const gx = startX + (index % cols) * STEP_X;
+    const gy = 60 + Math.floor(index / cols) * STEP_Y;
     const color = palette[index % palette.length];
     const group = {
       id: make('g'),
       class: 'index',
       title: chapter.title.slice(0, 80),
-      text: chapter.sections.length + ' sections',
+      text: chapter.sections.length === 1 ? '1 section' : chapter.sections.length + ' sections',
       subcategory: title,
       parentId: null,
       x: gx,

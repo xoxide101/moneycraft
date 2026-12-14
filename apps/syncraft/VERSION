@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 112 maps a whole tutorial, and the map board is small. A tutorial was scraped from the web: A Guide to QuarkXPress 2022, 26 chapter pages. One page of it, Content Variables, maps to one group and four cards; the whole guide maps to 26 groups and 381 cards. Before, the map stopped at 16 groups and 144 cards, so ten chapters were lost. The board holds one group card for each chapter, in a grid, and the cards of a chapter sit inside its group. The board draws only the group card, so no room is kept for cards it never draws: the 26 group cards and the contents card make a board 1600 by 1490, which fits one screen at 37 percent of this test window, where the same guide fitted at 10 percent of a board 8420 by 6698. A saved web page keeps its site heading, its menu and its footer; the map reads the article now, so the topic of the page is the chapter, not the name of the site. A tag inside a word leaves no space: `you need a Text box`, not `nee d`. An underscore in the name of a web file reads as a space, so the page is called A Guide to QuarkXPress 2022. A group of one card reads `1 section`. Two limits are wider: 32 chapters, and 30 cards in a chapter. Tests: 54.
+
+
+
 Build 111 does four things with files. A short board is tight now: the number of columns comes from the count of chapters and the shape of a card, so six chapters stand in one column and fit at 46 percent, where three columns fitted at 28. A PDF with bookmarks keeps its own titles, the page of each one, and the first line under the heading on that page: a six page manual with six bookmarks mapped to six groups and six cards. Each PDF card carries its page number (Page 1 to Page 6 here), for a bookmarked file and for one without bookmarks. A scan, with no text in any page, maps to one group called Picture pages with a card for each page, so the board still says what the file holds. OCR is not in this build. tesseract.js was tried (about 15 MB of files, vendored then removed): its worker started but never answered in the test browser, with no error, so it was taken out instead of shipping 15 MB that does not work.
 
 
