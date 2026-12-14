@@ -8,6 +8,7 @@ import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, conte
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
+import { openSpace } from './space.js?v=3';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
 
@@ -10437,6 +10438,7 @@ function linkMenuItems(target) {
           : note && note.class !== 'index'
             ? { key: 'list', label: 'Add list to this card' }
             : null,
+      note && note.class !== 'index' && note.doc ? { key: 'mind', label: 'Make a mind map from this document' } : null,
       note && note.class !== 'index' && !note.list && !note.doc
         ? { key: 'doc', label: 'Make it a document' }
         : null,
@@ -10499,6 +10501,169 @@ function makeList(noteId) {
   persist();
   renderAll();
   toast('List added to card ' + numberLabel(noteId) + '. Double-click an item to rename it.');
+}
+
+// The right edge of the cards on the board, so a new map starts in free space.
+function boardRightEdge() {
+  let maxX = 0;
+  for (const note of activeNotes()) maxX = Math.max(maxX, note.x + note.w);
+  return maxX;
+}
+
+// Turn an outline into cards with strings: one card for each line, and a string
+// from the card above to the card under it. The depth picks the column.
+function mapFromOutline(items, originX, originY) {
+  const list = activeNotes();
+  const links = activeLinks();
+  const stack = [];
+  let no = 0;
+  for (const link of links) if (Number(link.no) > no) no = Number(link.no);
+  let row = 0;
+  let cards = 0;
+  let strings = 0;
+  for (const item of items) {
+    const text = String(item.text || '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    while (stack.length && stack[stack.length - 1].depth >= item.depth) stack.pop();
+    const parent = stack.length ? stack[stack.length - 1].card : null;
+    const card = makeNote(text.slice(0, 900), originX + item.depth * 330, originY + row * 165, 290, 140, newColor, { parentId: viewParent || null });
+    card.title = truncateTitle(text) || 'Card';
+    list.push(card);
+    cards += 1;
+    if (parent) {
+      const a = cardRect(card);
+      const b = cardRect(parent);
+      links.push({
+        id: uid(),
+        no: no + 1,
+        two: false,
+        from: card.id,
+        to: parent.id,
+        fromSpot: nearestSpot(a, b),
+        toSpot: nearestSpot(b, a),
+        fromAnchor: '',
+        toAnchor: '',
+        color: linkStyle.color,
+        weight: linkStyle.weight,
+        pin: linkStyle.pin,
+        pinColor: linkStyle.pinColor || '',
+      });
+      no += 1;
+      strings += 1;
+    }
+    stack.push({ card, depth: item.depth });
+    row += 1;
+  }
+  return { cards, strings };
+}
+
+// A document card becomes a mind map: a heading is a card, and each line under
+// it hangs from that heading.
+function mindMapFromDoc(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note || !note.doc) {
+    toast('Make this card a document first.');
+    return;
+  }
+  const items = [];
+  let level = 0;
+  for (const sec of note.doc.sections) {
+    const text = String(sec.text || '').trim();
+    if (!text) continue;
+    // A table or a block of code reads badly as one card.
+    if (sec.kind === 'table' || sec.kind === 'code' || sec.kind === 'file') continue;
+    if (sec.kind === 'h1') level = 0;
+    else if (sec.kind === 'h2') level = 1;
+    else if (sec.kind === 'h3') level = 2;
+    items.push({ depth: sec.kind === 'h1' ? 0 : sec.kind === 'h2' ? 1 : sec.kind === 'h3' ? 2 : Math.min(3, level + 1), text });
+    if (items.length >= 24) break;
+  }
+  if (!items.length) {
+    toast('This document has no lines to map.');
+    return;
+  }
+  mark();
+  const made = mapFromOutline(items, boardRightEdge() + 160, note.y);
+  persist();
+  renderAll();
+  fit();
+  toast('Mind map made: ' + made.cards + ' cards, ' + made.strings + ' strings.');
+}
+
+// A web page becomes a mind map: a heading is a card, and each line under it
+// hangs from that heading. A site must allow the read; most do not.
+async function mindMapFromWeb() {
+  const answer = String(prompt('Web address to turn into a mind map', 'https://') || '').trim();
+  if (!answer) return;
+  if (!/^https?:\/\//i.test(answer)) {
+    toast('Use an address that starts with https://');
+    return;
+  }
+  toast('Reading the page…');
+  let html = '';
+  try {
+    const res = await fetch(answer, { credentials: 'omit' });
+    if (!res.ok) throw new Error('status ' + res.status);
+    html = await res.text();
+  } catch (e) {
+    toast('That site did not allow the read. Save the page, then use Attach a document…');
+    return;
+  }
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  parsed.querySelectorAll('script,style,noscript,nav,footer,aside,form').forEach((el) => el.remove());
+  const items = [];
+  let level = 0;
+  for (const el of parsed.body.querySelectorAll('h1,h2,h3,h4,li,p')) {
+    const text = String(el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 3) continue;
+    const tag = el.tagName.toLowerCase();
+    if (/^h[1-4]$/.test(tag)) {
+      level = Number(tag[1]) - 1;
+      items.push({ depth: Math.min(2, level), text: text.slice(0, 300) });
+    } else {
+      items.push({ depth: Math.min(3, level + 1), text: text.slice(0, 300) });
+    }
+    if (items.length >= 24) break;
+  }
+  if (!items.length) {
+    toast('That page gave no headings or lines to map.');
+    return;
+  }
+  mark();
+  const made = mapFromOutline(items, boardRightEdge() + 160, boardCenter().y - 220);
+  persist();
+  renderAll();
+  fit();
+  toast('Mind map from the page: ' + made.cards + ' cards, ' + made.strings + ' strings.');
+}
+
+// A 3D look at the board: the same cards and strings, with the depth of each
+// card taken from its place in the chains. The view reads only.
+function openSpaceView() {
+  const notes = activeNotes().filter((note) => note.class === 'note');
+  if (!notes.length) {
+    toast('This board has no cards to show in 3D.');
+    return;
+  }
+  const links = activeLinks();
+  const map = flowMap(notes, links);
+  const depth = new Map(map.order.map((step) => [step.id, step.depth]));
+  const page = activePage();
+  openSpace({
+    cards: notes.map((note) => ({
+      id: note.id,
+      x: note.x,
+      y: note.y,
+      w: note.w,
+      h: note.h,
+      color: NOTE_HEX[note.color] || '#fef3c7',
+      title: note.title || displayTitle(note),
+      num: map.numbers.get(note.id) || '',
+    })),
+    links,
+    depthOf: (id) => depth.get(id) || 0,
+    title: '3D map · ' + (page ? page.name : 'this board'),
+  });
 }
 
 // A map of the board as a document card: one heading for each chain, a line for
@@ -10923,6 +11088,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'section' && target.kind === 'note') {
     addDocSection(target.noteId);
+    return;
+  }
+  if (key === 'mind' && target.kind === 'note') {
+    mindMapFromDoc(target.noteId);
     return;
   }
   if (target.kind === 'note' && key === 'frame-unsnap') {
@@ -11939,6 +12108,7 @@ const APP_MENUS = {
     { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
     { label: 'Map this board as a document', action: makeBoardMapDoc },
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
+    { label: 'Mind map from a web address…', action: mindMapFromWeb },
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
@@ -11971,6 +12141,7 @@ const APP_MENUS = {
     { sep: true },
     { label: 'Show or hide the library', action: toggleSidebar },
     { label: 'Simple view', action: () => setSimple(!simpleView, true) },
+    { label: '3D map of this board…', action: openSpaceView },
     { label: 'Collapse all', action: collapseAll },
     { label: 'Expand all', action: expandAll },
   ],
@@ -11981,6 +12152,7 @@ const APP_MENUS = {
     { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
     { label: 'Map this board as a document', action: makeBoardMapDoc },
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
+    { label: 'Mind map from a web address…', action: mindMapFromWeb },
     { sep: true },
     { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
     { label: 'Combine selected boxes', action: combineSelected },
@@ -12096,6 +12268,8 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'sample') loadExampleWork();
   else if (action === 'map-doc') makeBoardMapDoc();
   else if (action === 'api-doc') makeApiMapDoc();
+  else if (action === 'space') openSpaceView();
+  else if (action === 'map-web') mindMapFromWeb();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();

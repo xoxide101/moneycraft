@@ -2,6 +2,18 @@ Syncraft v1
 
 Built 2026-12-14.
 
+The board in 3D (build 74). `View` › `3D map of this board…`, also in `⋯`, shows
+the cards and the strings in a space. Drag to turn, wheel to zoom, click a card
+for its title and its string count. The depth of a card comes from its place in
+the chain. 2D stays the default, and the 3D view changes nothing.
+
+A mind map from a document or a page (build 74). Right-click a document card and
+choose `Make a mind map from this document`: each heading becomes a card, and each
+line under it hangs from that heading with a pin and a string. A table and a
+block of code stay out. `⋯` › `Mind map from a web address…` reads a page and
+makes the same map; a site that does not allow the read gets a message, and
+saving the page then `Attach a document…` still works.
+
 A map of the API and the AI links (build 73). `⋯` › `Map the API and the AI
 links` makes a document card. It lists what another tool can read, the eight
 changes `dispatch()` takes, the two copies in this browser, the optional server
