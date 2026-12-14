@@ -2,6 +2,18 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A link in a Trillium note works both ways (build 95). A link to another note of
+the same book becomes a string between the two cards, and the words of the link
+stay on the card. A relation attribute does the same. `Send this page to Trillium…`
+writes each string back as a relation, so the link works again in Trillium. A web
+or mail link keeps its address as `[words](address)`, so the card opens it, and
+the export writes it back as a real link. A long line is not cut inside a link.
+Nothing is joined without the import, and one Ctrl+Z takes the whole import out.
+Checked on the ISFX Home export: the 8 mail links come back as links, in the same
+7 notes, and the web links stay in 7 notes. Two notes do not match: Microsoft
+Activation has 2 links less (a link with no words has nothing to keep), and Chris
+Titus has 11 more. I did not find that second cause yet.
+
 A Trillium book now makes the whole trip (build 94). A note too long for one
 document card becomes a group of parts of 560 lines, in order, so no line is
 cut; the export joins the parts back into one note. The files of a note (a web

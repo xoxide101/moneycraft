@@ -240,8 +240,10 @@ new form, not to make a new one.
   note come along as file lines or card files. Each HTML block is read once; a
   `<br>` is a new line; `<pre>` is code; a paragraph that starts like
   Markdown keeps a zero-width space in front, so it stays a paragraph. The
-  import message gives how full the browser storage is. A Trillium theme and
-  a site icon do not travel.
+  import message gives how full the browser storage is. A link from one note
+  to another, and a relation, become a string between the two cards; the
+  export writes each string back. A web or mail link keeps its address and
+  opens from the card. A Trillium theme and a site icon do not travel.
 - A document holds up to 600 lines. The board draws the first 80; the
   `Show N more lines` button draws the rest. Only the screen changes.
   One undo step takes a whole import out.
