@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanList, cleanDoc, cleanNotes, cleanLinks, cleanAnchor, cleanMarks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from '../js/model.js';
+import { flowMap } from '../js/strings.js';
 
 test('a list keeps the heading flag of every row', () => {
   const list = cleanList({
@@ -255,7 +256,7 @@ test('a string and its reverse become one two-way string', () => {
   assert.equal(links[0].pin, 'push');
 });
 
-test('a loop of one-way strings loses the string that closes it', () => {
+test('a loop of one-way strings is kept, and its closing string is marked', () => {
   const notes = ['a', 'b', 'c'].map((id, i) => ({ id, x: i * 200, y: 0, w: 100, h: 100 }));
   const links = cleanLinks(
     [
@@ -265,11 +266,12 @@ test('a loop of one-way strings loses the string that closes it', () => {
     ],
     notes,
   );
-  assert.equal(links.length, 2);
-  assert.deepEqual(links.map((link) => link.no), [1, 2]);
+  assert.equal(links.length, 3);
+  assert.deepEqual(links.map((link) => link.no), [1, 2, 3]);
+  assert.equal(links.filter((link) => link.loop).length, 1);
 });
 
-test('a tree keeps many strings, and drops only the one that closes a loop', () => {
+test('a tree keeps every string, and only the closing one gets the mark', () => {
   const notes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, x: i * 200, y: 0, w: 100, h: 100 }));
   const links = cleanLinks(
     [
@@ -281,9 +283,12 @@ test('a tree keeps many strings, and drops only the one that closes a loop', () 
     ],
     notes,
   );
-  assert.equal(links.length, 4);
+  assert.equal(links.length, 5);
   assert.equal(links.filter((link) => link.from === 'a').length, 2);
-  assert.equal(links.some((link) => link.from === 'd' && link.to === 'b'), false);
+  const closed = links.filter((link) => link.loop);
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].from, 'd');
+  assert.equal(closed[0].to, 'b');
 });
 
 test('a folded long list stays folded after a reload', () => {
@@ -318,6 +323,47 @@ test('a string with an end off the board is dropped', () => {
   const notes = [{ id: 'a', x: 0, y: 0, w: 100, h: 100 }];
   const links = cleanLinks([{ from: 'a', to: 'gone' }, { from: 'a', to: 'a' }], notes);
   assert.deepEqual(links, []);
+});
+
+test('a loop keeps its strings, and only the closing string gets the mark', () => {
+  const notes = ['a', 'b', 'c'].map((id, i) => ({ id, x: i * 200, y: 0, w: 100, h: 100 }));
+  const links = cleanLinks([
+    { from: 'a', to: 'b' },
+    { from: 'b', to: 'c' },
+    { from: 'c', to: 'a' },
+  ], notes);
+  assert.equal(links.length, 3);
+  const closed = links.filter((link) => link.loop);
+  assert.equal(closed.length, 1);
+  assert.equal(closed[0].from, 'c');
+  assert.equal(closed[0].to, 'a');
+});
+
+test('a two-way string leaves both cards level', () => {
+  const notes = [
+    { id: 'x', x: 0, y: 0, w: 100, h: 100 },
+    { id: 't', x: 0, y: 300, w: 100, h: 100 },
+  ];
+  const map = flowMap(notes, [{ from: 'x', to: 't', two: true }]);
+  assert.equal(map.numbers.get('x'), '1');
+  assert.equal(map.numbers.get('t'), '2');
+});
+
+test('a two-way pair joins the parent of one of its ends', () => {
+  // A string from x to p puts x under p. The two-way pair x <> t then puts t
+  // under p too, so t is not placed under x.
+  const notes = [
+    { id: 'p', x: 0, y: 0, w: 100, h: 100 },
+    { id: 'x', x: 0, y: 300, w: 100, h: 100 },
+    { id: 't', x: 0, y: 600, w: 100, h: 100 },
+  ];
+  const map = flowMap(notes, [
+    { from: 'x', to: 'p' },
+    { from: 'x', to: 't', two: true },
+  ]);
+  assert.equal(map.numbers.get('p'), '1');
+  assert.equal(map.numbers.get('x'), '1a');
+  assert.equal(map.numbers.get('t'), '1b');
 });
 
 test('a mark keeps its words, and a string may start at it', () => {

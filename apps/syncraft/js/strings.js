@@ -46,8 +46,20 @@ export function flowMap(notes, links) {
   const ups = new Map();
   for (const link of links) {
     if (!byId.has(link.from) || !byId.has(link.to)) continue;
+    // A two-way pair is level: neither card sits under the other. A string that
+    // closes a loop is left out too, so a chain still reads down.
+    if (link.two || link.loop) continue;
     if (!ups.has(link.from)) ups.set(link.from, []);
     ups.get(link.from).push(link.to);
+  }
+  // A two-way pair sits level with itself. When one end hangs under a parent,
+  // the other end joins it there, so both take a place under that parent.
+  for (const link of links) {
+    if (!link.two) continue;
+    const a = ups.get(link.from) || [];
+    const b = ups.get(link.to) || [];
+    if (a.length === 1 && !b.length) ups.set(link.to, [a[0]]);
+    else if (b.length === 1 && !a.length) ups.set(link.from, [b[0]]);
   }
   const children = new Map();
   const roots = [];
@@ -64,6 +76,12 @@ export function flowMap(notes, links) {
   const tied = new Set();
   for (const [parentId, kids] of children) if (kids.length) tied.add(parentId);
   for (const note of notes) if ((children.get(note.id) || []).length) tied.add(note.id);
+  // A pair joined only by a two-way string is tied work too, and each card of
+  // the pair takes its own place.
+  for (const link of links) if (link.two) {
+    tied.add(link.from);
+    tied.add(link.to);
+  }
   const place = (a, b) => (a.y - b.y) || (a.x - b.x);
   const numbers = new Map();
   const order = [];

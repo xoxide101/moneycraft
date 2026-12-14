@@ -1,6 +1,18 @@
 Syncraft v1
 
-Built 2026-12-13.
+Built 2026-12-14.
+
+A short window, a two-way string and a loop (build 70). On a window 880 px high or
+less, the card window keeps the whole tool bar (142 px, not 10 px) and scrolls the
+rest, so Save is one scroll away. A two-way string holds both cards at one level in
+the flow numbers: one card does not hang under the other, and a card that already has
+a card above it keeps that place for the pair. A string on a row of a list now
+survives Combine: it moves to the new list and still holds the same row. A move of
+cards to another page now asks first when a page would lose a string, and the
+message says how many strings go. A string that would close a loop is no longer
+dropped: it stays, draws a small ↺, and stays out of the numbers. A link to a card
+that already links elsewhere leaves that card's link alone, and the saved message
+says so.
 
 A print size for the card page (build 69). The card page has three buttons:
 Small, Normal and Large. The page shows the same words at a size you pick, and
@@ -461,7 +473,8 @@ a string. The string starts at the highlighted line, not at the card edge. Pin
 on one line makes its card at once, also tied to that line. The document stays
 in the middle, and its ring cards move with it. A wheel holds up to 12 cards.
 The tree always stays: a card may hold many strings, a string may go back
-towards another branch, and only a string that would close a loop is refused.
+towards another branch, and a string that would close a loop stays with a small ↺
+and no number.
 Strings sit behind the cards by default. The Strings tool sets Behind,
 See-through or In front, and its pin button shows or hides the pins at the
 string ends. Both choices are saved.

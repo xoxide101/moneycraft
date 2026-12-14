@@ -4,10 +4,10 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=19';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=20';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
-import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=1';
+import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
 
@@ -303,6 +303,9 @@ let captureDraft = null;
 let pendingFocusCard = null;
 let editorApi = null;
 let editorNoteId = null;
+// Set when a save leaves another card's own link in place, so the saved
+// message can say why the back link is missing.
+let editorKeptLink = '';
 let editorWasNew = false;
 let editorColor = 'yellow';
 
@@ -4638,6 +4641,16 @@ function drawFlowLines() {
     };
     addPinAt(x1, y1, from);
     addPinAt(x2, y2, to);
+    // A string that closes a loop carries a small ↺, so the loop is seen, kept
+    // and not numbered as a chain.
+    if (link.loop) {
+      const loopMark = document.createElementNS(SVG_NS, 'text');
+      loopMark.setAttribute('x', (x1 + x2) / 2);
+      loopMark.setAttribute('y', (y1 + y2) / 2 - 4);
+      loopMark.setAttribute('class', 'flow-loop-mark');
+      loopMark.textContent = '↺';
+      parts.push(loopMark);
+    }
     parts.push(line);
     const width = weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0) + 'px';
     for (const [note, anchor] of [[from, link.fromAnchor], [to, link.toAnchor]]) {
@@ -5174,7 +5187,7 @@ function renderLinkPanel() {
   if (link) {
     const from = findActiveNote(link.from);
     const to = findActiveNote(link.to);
-    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + anchorLabel(link.from, link.fromAnchor) + (link.two ? ' ↔ ' : ' ↑ ') + anchorLabel(link.to, link.toAnchor);
+    linkTitleEl.textContent = 'String ' + (link.no || '?') + ' · ' + anchorLabel(link.from, link.fromAnchor) + (link.two ? ' ↔ ' : ' ↑ ') + anchorLabel(link.to, link.toAnchor) + (link.loop ? ' · ↺ loop' : '');
     linkConnsEl.replaceChildren();
     linkColorEl.value = link.color;
     linkWeightEl.value = link.weight;
@@ -5194,8 +5207,8 @@ function renderLinkPanel() {
   // A two-way string is listed once with ↕, so do not claim the other side is empty.
   const hasTwo = links.some((item) => item.two && (item.from === note.id || item.to === note.id));
   linkConnsEl.innerHTML =
-    (ups.length ? ups.map((item) => row(item.link.two ? '↕' : '↑', item)).join('') : hasTwo ? '' : '<p class="link-none">No string up.</p>') +
-    (downs.length ? downs.map((item) => row(item.link.two ? '↕' : '↓', item)).join('') : hasTwo ? '' : '<p class="link-none">No string down.</p>');
+    (ups.length ? ups.map((item) => row(item.link.loop ? '↺' : item.link.two ? '↕' : '↑', item)).join('') : hasTwo ? '' : '<p class="link-none">No string up.</p>') +
+    (downs.length ? downs.map((item) => row(item.link.loop ? '↺' : item.link.two ? '↕' : '↓', item)).join('') : hasTwo ? '' : '<p class="link-none">No string down.</p>');
 }
 
 // All the cards joined to a card by strings, near or far.
@@ -7398,10 +7411,16 @@ function applyEditorDetails(note) {
       if (!other.capture) {
         other.capture = { type: 'Note', form: CAPTURE_FORM.Note || 'Idea', linkId: null, linkLabel: '', linkKind: '', fileName: '', mime: '', image: '', alt: '' };
       }
+      // The other card holds one link of its own. If that link goes somewhere
+      // else, it stays, and the message says why the back link is missing.
       if (other.capture.linkId !== note.id) {
-        other.capture.linkId = note.id;
-        other.capture.linkLabel = truncateTitle(note.title) || 'A card';
-        other.capture.linkKind = 'Idea';
+        if (other.capture.linkId) {
+          editorKeptLink = other.capture.linkLabel || 'A card';
+        } else {
+          other.capture.linkId = note.id;
+          other.capture.linkLabel = truncateTitle(note.title) || 'A card';
+          other.capture.linkKind = 'Idea';
+        }
       }
     }
   }
@@ -8256,7 +8275,8 @@ function saveEditor(closeAfter = true) {
   editorPictureDirty = false;
   selectNote(note.id);
   if (closeAfter) closeEditor();
-  toast('Note saved.');
+  toast(editorKeptLink ? 'Note saved. ' + editorKeptLink + ' keeps its own link.' : 'Note saved.');
+  editorKeptLink = '';
   return true;
 }
 
@@ -9859,12 +9879,29 @@ function mergeNotes(notes) {
     const at = list.indexOf(note);
     if (at >= 0) list.splice(at, 1);
   }
+  // A string on a card, or on one of its list rows, moves to the new card. A
+  // row keeps its id, so the string still ends on the same row.
   const links = activeLinks();
-  const kept = links.filter((link) => !gone.has(link.from) && !gone.has(link.to));
-  if (kept.length !== links.length) {
-    links.length = 0;
-    links.push(...kept);
+  const seenPairs = new Set();
+  const moved = [];
+  for (const link of links) {
+    for (const side of ['from', 'to']) {
+      if (!gone.has(link[side])) continue;
+      link[side] = card.id;
+      const key = side === 'from' ? 'fromAnchor' : 'toAnchor';
+      const anchor = String(link[key] || '');
+      const itemId = anchor.startsWith('item:') ? anchor.split(':')[1] : '';
+      // A line or a row that did not come over loses its anchor, not its string.
+      if (anchor && !itemIds.has(itemId)) link[key] = '';
+    }
+    if (link.from === link.to) continue;
+    const pair = link.from + '>' + link.to;
+    if (seenPairs.has(pair)) continue;
+    seenPairs.add(pair);
+    moved.push(link);
   }
+  links.length = 0;
+  links.push(...moved);
   list.push(card);
   sel = card.id;
   selected = new Set([card.id]);
@@ -11573,9 +11610,16 @@ function fileNotes(notes, row) {
   const minX = Math.min(...movable.map((note) => note.x));
   const minY = Math.min(...movable.map((note) => note.y));
   const skipped = notes.length - movable.length;
-  mark();
   const gone = new Set(movable.map((note) => note.id));
   const links = activeLinks();
+  // A string lives on one board, so a move to another page cuts it. Say so
+  // before the cards go, and say how many.
+  const cut = links.filter((link) => gone.has(link.from) || gone.has(link.to)).length;
+  if (cut) {
+    const what = movable.length === 1 ? 'card' : 'cards';
+    if (!confirm('This move cuts ' + cut + ' string' + (cut === 1 ? '' : 's') + '. Move the ' + what + ' anyway?')) return;
+  }
+  mark();
   const keptLinks = links.filter((link) => !gone.has(link.from) && !gone.has(link.to));
   if (keptLinks.length !== links.length) {
     links.length = 0;
@@ -11594,7 +11638,7 @@ function fileNotes(notes, row) {
   persist();
   renderAll();
   const where = row.hasAttribute('data-inbox') ? 'the Inbox' : findPage(row.dataset.pageId).page.name;
-  toast(`Moved ${movable.length} box${movable.length === 1 ? '' : 'es'} to ${where}.${skipped ? ' Groups stay on their page.' : ''}`);
+  toast(`Moved ${movable.length} box${movable.length === 1 ? '' : 'es'} to ${where}.${cut ? ' ' + cut + ' string' + (cut === 1 ? '' : 's') + ' cut.' : ''}${skipped ? ' Groups stay on their page.' : ''}`);
 }
 
 /* ------------------------------------------------------------------- view */

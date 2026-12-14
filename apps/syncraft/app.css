@@ -1358,6 +1358,17 @@ mark.attach-hit.now { background: #f5b942; }
 
 .hl-link-btn:hover { background: #000; }
 
+/* The mark on a string that closes a loop of one-way strings. */
+.flow-loop-mark {
+  font: 13px var(--ui);
+  fill: #8a5a2b;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #fff8e8;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
 .attach-dialog .attach-body img {
   max-width: 100%;
   height: auto;
@@ -3867,6 +3878,16 @@ body.sectioning .stage .object-bar { display: none; }
 @media (max-width: 620px) {
   .editor-pane { flex: 0 0 auto; overflow: visible; }
   .editor-tab { padding: 6px 9px; font-size: 10px; }
+}
+
+/* A short window: the editor keeps its tool bars whole, and the window scrolls.
+   Without this, a 220 px writing box squeezes the bar above it to a thin strip. */
+@media (max-height: 880px) {
+  .dialog.editor-dialog { overflow: auto; }
+  .editor-dialog form { height: auto; overflow: visible; }
+  .editor-mount { flex: 0 0 auto; overflow: visible; }
+  .editor-mount > div { height: auto; grid-template-rows: auto auto auto; }
+  .editor-mount .cre-box { height: auto; min-height: 240px; }
 }
 
 @media (max-width: 620px) {

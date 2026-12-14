@@ -4,7 +4,7 @@
 // so this module has no link back to the app.
 
 import { fixBoardParents } from './boards.js?v=1';
-import { cleanSpot, nearestSpot } from './strings.js?v=1';
+import { cleanSpot, nearestSpot } from './strings.js?v=2';
 
 export const LINK_COLORS = ['#c2410c', '#e03131', '#1971c2', '#2f9e44', '#f08c00', '#1f2228'];
 
@@ -360,27 +360,28 @@ function mergeReverseLinks(links) {
   return out;
 }
 
-// Drop a string that would close a loop of one-way strings.
-function pruneLinkLoops(links, notes) {
+// A string that closes a loop of one-way strings is kept, and marked with
+// `loop`. The flow numbers leave it out, so the chain still reads down from the
+// first card. The mark shows as a small ↺ beside the string.
+function markLinkLoops(links, notes) {
   const byFrom = new Map();
   for (const link of links) {
     if (!byFrom.has(link.from)) byFrom.set(link.from, []);
     byFrom.get(link.from).push(link);
   }
-  const keep = new Set(links);
   const state = new Map();
   const visit = (id) => {
     state.set(id, 1);
     for (const link of byFrom.get(id) || []) {
-      if (!keep.has(link)) continue;
+      if (link.loop) continue;
       const seen = state.get(link.to) || 0;
-      if (seen === 1) keep.delete(link);
+      if (seen === 1) link.loop = true;
       else if (seen === 0) visit(link.to);
     }
     state.set(id, 2);
   };
   for (const note of notes) if (!state.get(note.id)) visit(note.id);
-  return links.filter((link) => keep.has(link));
+  return links;
 }
 
 // Read the strings of one board. A string stays when both ends are on the
@@ -406,6 +407,7 @@ export function cleanLinks(rawLinks, notes, deps) {
       pin: normalizePin(style && style.pin),
       pinColor: COLOR_HEX_RE.test(String((style && style.pinColor) || '')) ? style.pinColor : '',
       two: !!(style && style.two),
+      loop: !!(style && style.loop),
       no: Number(style && style.no) || 0,
       fromSpot: style && style.fromSpot,
       toSpot: style && style.toSpot,
@@ -428,7 +430,7 @@ export function cleanLinks(rawLinks, notes, deps) {
   // Keep a number on every string, so a badge at each end shows which string
   // it is. The number only goes up. A copy can hold one link twice, so keep
   // one copy and one number for each link.
-  const pruned = pruneLinkLoops(mergedOut, notes);
+  const pruned = markLinkLoops(mergedOut, notes);
   const seenIds = new Set();
   const kept = [];
   for (const link of pruned) {
