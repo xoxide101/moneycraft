@@ -14124,6 +14124,11 @@ function trilliumKey(name) {
   return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+// A paragraph that starts like a list, a heading, a quote, a table or code
+// stays a paragraph: a zero-width space goes in front, and the export takes it
+// off again.
+const TRILLIUM_MD_START = /^(\d+[.)]\s|[-*+\u2022]\s|>|#{1,6}\s|==.+==$|```|\|)/;
+
 // The mark of a picture line in the words of a note: [[picture:file name]].
 const TRILLIUM_PIC = '[[picture:';
 const TRILLIUM_PIC_RE = /^\[\[picture:(.+)\]\]$/;
@@ -14208,6 +14213,7 @@ function trilliumWords(html) {
     let line = text;
     if (/^H[2-6]$/.test(el.tagName)) line = '#'.repeat(Number(el.tagName[1])) + ' ' + text;
     else if (el.tagName === 'LI') line = '- ' + text;
+    else if (TRILLIUM_MD_START.test(text)) line = '\u200b' + text;
     parts.push(...splitLongLine(line));
     size += line.length + 2;
     if (size >= TRILLIUM_WORDS_MAX) break;
@@ -14644,6 +14650,7 @@ function zipOf(files) {
 function trilliumHtml(name, words) {
   const lines = String(words || '').split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const body = lines.map((line) => {
+    if (line.startsWith('\u200b')) return '<p>' + esc(line.slice(1)) + '</p>';
     const pic = TRILLIUM_PIC_RE.exec(line);
     if (pic) return '<p><img src="' + esc(encodeURI(pic[1])) + '" alt="' + esc(pic[1]) + '"></p>';
     const head = /^(#{1,6})\s+(.*)$/.exec(line);
