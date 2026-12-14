@@ -152,9 +152,29 @@ export function pageFromChapters(title, chapters, newId) {
   const BOARD_W = 2400; // a wider board fits the screen at a smaller size
   const notes = [];
   const links = [];
+  // A contents card sits at the top left: one line for each chapter, and a
+  // click on a line opens that group.
+  const contents = (chapters || []).slice(0, MAX_CHAPTERS).map((chapter) => chapter.title);
+  if (contents.length > 1) {
+    notes.push({
+      id: make('c'),
+      class: 'note',
+      title: 'Contents',
+      text: contents.join('\n'),
+      subcategory: title,
+      tags: [],
+      parentId: null,
+      x: 60,
+      y: 60,
+      w: 320,
+      h: Math.min(560, 80 + contents.length * 26),
+      color: 'yellow',
+      info: '',
+    });
+  }
   // The groups are packed by the room each one needs, so a book of one card a
   // chapter makes a small board and fits the screen at a size you can read.
-  let x = 60;
+  let x = contents.length > 1 ? 440 : 60;
   let y = 60;
   let rowH = 0;
   (chapters || []).slice(0, MAX_CHAPTERS).forEach((chapter, index) => {
@@ -221,13 +241,15 @@ export function pageFromChapters(title, chapters, newId) {
 }
 
 // The whole step: HTML in, a board out. A count comes back for the message.
-export function mapBook({ html, text, title, newId }) {
-  const chapters = html ? chaptersOfBlocks(blocksOfHtml(html)) : chaptersOfText(text, title);
+export function mapBook({ html, text, blocks, title, newId }) {
+  const chapters = Array.isArray(blocks) && blocks.length
+    ? chaptersOfBlocks(blocks)
+    : html ? chaptersOfBlocks(blocksOfHtml(html)) : chaptersOfText(text, title);
   if (!chapters.length) return { page: null, chapters: 0, cards: 0 };
   const page = pageFromChapters(title, chapters, newId);
   return {
     page,
     chapters: chapters.length,
-    cards: page.notes.filter((n) => n.class === 'note').length,
+    cards: page.notes.filter((n) => n.class === 'note' && n.parentId).length,
   };
 }

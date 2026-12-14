@@ -1,6 +1,6 @@
 # State of the work
 
-Last update: 2026-12-14, build 97.
+Last update: 2026-12-14, build 107.
 
 This file is for a new chat, or for me after the conversation is short. Read it
 before you change anything. It holds the facts, and the steps that ship a build.
@@ -14,12 +14,13 @@ before you change anything. It holds the facts, and the steps that ship a build.
 | NetCraft | `apps/netcraft` | — |
 | CraftWorks (separate repo) | `~/craftworks` | https://xoxide101.github.io/craftworks/ |
 
-Syncraft is the app under work. It keeps every board in the browser
-(`localStorage` key `syncraft.v1`). There is no backend.
+Syncraft is the app under work. It keeps every board in this browser, in a
+small SQL database (SQLite in the page, the file in IndexedDB). There is no
+server and no account.
 
 ## Where Syncraft is now
 
-- Build **97**. `apps/syncraft/build.json` says `"revision": 97`.
+- Build **107**. `apps/syncraft/build.json` says `"revision": 107`.
 - Live shows the newest revision; check `build.json` before you trust this line.
 - `File › Open a Trillium export…` reads a Trillium book and makes one page.
   `File › Send this page to Trillium…` writes it back with the same note ids.
@@ -28,11 +29,25 @@ Syncraft is the app under work. It keeps every board in the browser
   `apps/syncraft/js/vendor/craftworks-import.js` (a copy of CraftWorks v1.9,
   MIT). `CraftWorksImport.read()` returns `kind: 'word'` (changed in CraftWorks
   `647eb12`); `'sheet'`, `'slides'`, `'text'` and `'comic'` are unchanged.
-- **Update page in place** (build 97). A newer export of a book that is here
-  opens one box of cards. A ticked card takes the export's words; every card
-  keeps its place. Cards from a split note always show as changed. The check for
-  your own edits reads the words as they load, so an edit in the same session as
-  the import shows up only after one reload.
+- **Update page in place** (build 97, fixed in build 98). A newer export of a
+  book that is here opens one box of cards. A ticked card takes the export's
+  words; every card keeps its place. An update matches a card by note id **and
+  part number**, so each part of a split note has its own mark. A card you
+  change here reads `You changed it here` at once, with no reload: the mark
+  leaves out the plain kind that the app fills in on load.
+- **Pictures in an attached file** (build 98, in line order since build 99). A
+  Word, PowerPoint or OpenDocument file gives its `word/media`, `ppt/media` or
+  `Pictures`; a comic book zip (`.cbz`) gives its pages. Each picture is a file
+  line at its place in the words: `docxInOrder`, `odtInOrder` and
+  `pptxInOrder` put the `[[picture:path]]` mark where the file has it, and
+  `picSections` turns it into a file line. A comic book page goes at the foot.
+  Up to 8 pictures, each under 400 KB.
+- **A meter for the browser store** (build 99, changed in build 100).
+  `#store-meter` sits at the end of the tool dock. It reads
+  `navigator.storage.estimate()` every 5 seconds, with the SQL file size as a
+  floor, so it shows the room the browser gives (about 10 GB here), not 5
+  million letters. A click opens `#store-dialog`, which asks SQL for the biggest
+  pages (`biggestPages()`).
 
 ## How to ship a build
 
@@ -83,15 +98,40 @@ open point: a new host origin needs a line in `EXTRA_ALLOWED_HOSTS` in
 
 `downloads/Jeff Smith  ISFX Home.zip` is the user's Trillium book: 37 notes,
 45 pictures, 9 files. Use it to check any change to the import or the export.
-The page it makes fills about 76% of the browser storage, so delete the old page
-before a second import.
+The page it makes takes about 4.1 MB. Since build 100 that fits two or three
+times over, so a second copy makes a second page ("Make a new page" in the
+update box), and that is how the larger store is checked.
 
 ## Open items, in the order I would take them
 
-1. The mark of a split part: give each part its own mark, so an update does not
-   list 21 cards that did not change.
-2. Pictures inside the new file types (the reader finds them; the card shows text).
-3. A very long note as one card with pages, not 19 cards.
-4. A storage meter on the board.
+1. A very long note as one card with pages, not 19 cards. A part card now
+   carries its own mark, so this can change the shape of a note without a false
+   `You changed it here`.
+2. A page that frees its room: a click on a row of `Room in this browser` goes
+   to that page, so a big page is easy to delete.
+3. Write one page to disk, not the whole file: SQLite with OPFS. The app opens
+   in a second now; a 100 MB library would not.
+4. A small SQL window for advanced use (`⋯` › a query on this library). The
+   tables are there; no UI reads them yet.
 5. Order a group by title or date.
 6. A CraftWorks editor on a card, with one undo step for each save.
+7. `testdata/seed-docs.js` and `seed-code.js` still write `syncraft.v1` in
+   localStorage. Point them at the SQL store, or they seed nothing.
+
+## Where the work is kept (build 100)
+
+- SQLite runs in the page: `js/vendor/sql-wasm.js` and `sql-wasm.wasm` (sql.js
+  1.13.0, MIT). A copy of these two files needs no local change.
+- `js/core/sql-store.js` opens the database, reads the work, writes one part as
+  a row, and puts the file in IndexedDB (`syncraft-sql`, row `work.db`).
+- Tables: `binders`, `notebooks`, `sections`, `pages`, `inbox`, `meta`. A row
+  holds the JSON of its part, so the app's shape is unchanged.
+- `localStorage` keeps only the UI marks (`syncraft.ui.v1`).
+- An older copy (`syncraft.v1` in localStorage, `syncraft-db` in IndexedDB) is
+  moved in once at the first start, checked, and then cleared.
+- `persist()` stays synchronous: it hands the document to `saveStore()`, which
+  waits 500 ms and writes, then puts the file down 2 seconds after that.
+- The boot awaits the database (`const boot = await bootWork()`), so a reload
+  reads the work from SQL first. A large library takes a few seconds to open.
+- The whole file is written on each flush. A much larger library needs SQLite
+  with OPFS, which writes one page to disk.

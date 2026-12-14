@@ -3,12 +3,13 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
-import { mapBook } from './core/book-map.js?v=5';
+import { mapBook } from './core/book-map.js?v=7';
+import { readPdf } from './core/pdf-book.js?v=4';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=35';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=38';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -3372,6 +3373,99 @@ function openSeeAlso(bookName, groupName) {
 document.addEventListener('syncraft:see-also', (event) => {
   const detail = event.detail || {};
   openSeeAlso(detail.book, detail.group);
+});
+
+// A line of a contents card opens the group of that name on this board. The
+// listener takes the event on the way down: the card stops it on the way up.
+document.addEventListener('syncraft:toc', (event) => {
+  const title = String((event.detail || {}).title || '').trim().toLowerCase();
+  const hit = activeNotes().find((n) => n.class === 'index' && String(n.title || '').trim().toLowerCase() === title);
+  if (!hit) {
+    toast('No group on this board is called ' + title + '.');
+    return;
+  }
+  openIndex(hit.id);
+}, true);
+
+// Study one card at a time: the title first, the words after a press, then the
+// next card. It is for reading a chapter back to yourself.
+let studyBox = null;
+let studyList = [];
+let studyAt = 0;
+let studyShown = false;
+
+function studyTargets() {
+  return activeNotes().filter((n) => n.class !== 'index' && String(n.text || '').trim());
+}
+
+function paintStudy() {
+  if (!studyBox) return;
+  const note = studyList[studyAt] || null;
+  studyBox.querySelector('#study-count').textContent = note ? 'Card ' + (studyAt + 1) + ' of ' + studyList.length : 'Study';
+  studyBox.querySelector('#study-group').textContent = note ? String(note.subcategory || '') : '';
+  studyBox.querySelector('#study-title').textContent = note ? String(note.title || '') : '';
+  const body = studyBox.querySelector('#study-text');
+  body.textContent = note && studyShown ? String(note.text || '') : '';
+  studyBox.querySelector('#study-hint').textContent = note && !studyShown ? 'Say it in your own words, then press Show the words.' : '';
+  studyBox.querySelector('#study-back').disabled = studyAt <= 0;
+  studyBox.querySelector('#study-next').disabled = studyAt >= studyList.length - 1;
+  studyBox.querySelector('#study-reveal').hidden = studyShown;
+}
+
+function openStudy() {
+  const list = studyTargets();
+  if (!list.length) {
+    toast('This board has no card with words to study.');
+    return;
+  }
+  if (!studyBox) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'dialog study-dialog';
+    dialog.innerHTML = `
+      <div class="ai-form study-form">
+        <div class="ai-head"><b id="study-count">Study</b><button type="button" class="btn" id="study-close">Close</button></div>
+        <p class="ai-note" id="study-group"></p>
+        <div class="study-card">
+          <h3 id="study-title"></h3>
+          <p id="study-text"></p>
+          <p class="ai-note" id="study-hint"></p>
+        </div>
+        <div class="ai-actions">
+          <button type="button" class="btn" id="study-back">Back</button>
+          <button type="button" class="btn primary" id="study-reveal">Show the words</button>
+          <button type="button" class="btn" id="study-next">Next</button>
+        </div>
+      </div>
+    `;
+    document.body.append(dialog);
+    studyBox = dialog;
+    dialog.querySelector('#study-close').addEventListener('click', () => dialog.close());
+    dialog.querySelector('#study-back').addEventListener('click', () => { studyAt = Math.max(0, studyAt - 1); studyShown = false; paintStudy(); });
+    dialog.querySelector('#study-next').addEventListener('click', () => { studyAt = Math.min(studyList.length - 1, studyAt + 1); studyShown = false; paintStudy(); });
+    dialog.querySelector('#study-reveal').addEventListener('click', () => { studyShown = true; paintStudy(); });
+    dialog.addEventListener('close', () => { studyList = []; });
+  }
+  studyList = list;
+  studyAt = 0;
+  studyShown = false;
+  paintStudy();
+  studyBox.showModal();
+}
+
+document.addEventListener('keydown', (event) => {
+  if (!studyBox || !studyBox.open) return;
+  const key = event.key;
+  if (key === 'ArrowRight' || key === ' ') {
+    event.preventDefault();
+    if (studyAt < studyList.length - 1) { studyAt += 1; studyShown = false; paintStudy(); }
+  } else if (key === 'ArrowLeft') {
+    event.preventDefault();
+    if (studyAt > 0) { studyAt -= 1; studyShown = false; paintStudy(); }
+  } else if (key === 'r' || key === 'R') {
+    event.preventDefault();
+    studyShown = true;
+    paintStudy();
+  }
 });
 
 function openCaptureLink(note) {
@@ -10343,6 +10437,10 @@ async function readDocFile(file) {
 // h3 for an EPUB, a Word file, an OpenDocument file and a web page.
 async function readBookFile(file) {
   const name = String(file.name || '');
+  if (/\.pdf$/i.test(name)) {
+    const got = await readPdf(file).catch(() => null);
+    return { html: '', text: '', blocks: got && got.blocks ? got.blocks : [] };
+  }
   const reader = window.CraftWorksImport;
   if (reader && typeof reader.read === 'function' && !/\.(txt|text)$/i.test(name)) {
     const got = await reader.read(file, { maxPicture: 0 }).catch(() => null);
@@ -10359,7 +10457,7 @@ async function mapBookFromFile(file) {
   const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'A book';
   toast('Reading ' + title + '…');
   const got = await readBookFile(file);
-  const built = mapBook({ html: got.html, text: got.text, title, newId: (kind) => `${kind}-${uid()}` });
+  const built = mapBook({ html: got.html, text: got.text, blocks: got.blocks, title, newId: (kind) => `${kind}-${uid()}` });
   if (!built.page) {
     toast('That file has no chapters or lines I can read.');
     return;
@@ -13811,6 +13909,7 @@ const APP_MENUS = {
     { sep: true },
     { label: 'Workbench', action: () => openSection('workbench') },
     { label: 'Fit board', action: fit },
+    { label: 'Study this board…', action: openStudy, hint: 'one card at a time' },
   ],
   file: [
     { label: 'New idea', hint: 'N', action: centerNote },
@@ -13828,7 +13927,7 @@ const APP_MENUS = {
     { label: 'Sync with a server…', action: openSyncDialog },
     { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
     { label: 'Open a Trillium export…', hint: 'zip', action: () => $('trillium-input').click() },
-    { label: 'Map a book from a file…', hint: 'EPUB, Word, text', action: () => $('book-input').click() },
+    { label: 'Map a book from a file…', hint: 'PDF, EPUB, Word, text', action: () => $('book-input').click() },
     { label: 'Send this page to Trillium…', hint: 'zip', action: exportTrillium },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
@@ -13860,6 +13959,8 @@ const APP_MENUS = {
     { label: '3D map of this board…', action: openSpaceView },
     { label: 'Collapse all', action: collapseAll },
     { label: 'Expand all', action: expandAll },
+    { sep: true },
+    { label: 'Study this board…', action: openStudy, hint: 'one card at a time' },
   ],
   insert: [
     { label: 'New idea', hint: 'N', action: centerNote },

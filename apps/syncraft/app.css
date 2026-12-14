@@ -2156,6 +2156,45 @@ body.sectioning .board-scroll { display: none; }
 
 .index-peek-more { opacity: 0.7; }
 
+/* A contents card lists the chapters, and a line opens its group. */
+.note-text.toc {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 8px;
+  font-family: var(--ui);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.note-text.toc .toc-line {
+  display: block;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #1f2228;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.note-text.toc .toc-line:hover { background: rgba(31, 34, 40, 0.09); }
+.note-text.toc .toc-line:focus-visible { outline: 2px solid #1f2228; outline-offset: 1px; }
+
+/* Study: one card at a time. */
+.study-dialog { width: min(660px, 92vw); }
+.study-form { display: flex; flex-direction: column; gap: 10px; }
+.study-card { min-height: 170px; }
+.study-card h3 { margin: 4px 0 8px; font-family: var(--hand); font-size: 21px; line-height: 1.2; }
+.study-card p { margin: 0; font-family: var(--hand); font-size: 16px; line-height: 1.4; white-space: pre-wrap; }
+.study-card #study-text { overflow: auto; max-height: 46vh; }
+
 .note-text.rich { white-space: normal; font-family: var(--ui); font-size: 12.5px; line-height: 1.45; }
 .note-text.rich p, .note-text.rich div { margin: 0 0 6px; }
 .note-text.rich h1, .note-text.rich h2, .note-text.rich h3 { margin: 0 0 5px; line-height: 1.15; }

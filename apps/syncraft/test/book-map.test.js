@@ -92,13 +92,20 @@ test('the board holds one group for each chapter and a card for each section', (
   ], (kind) => kind + (n += 1));
   const groups = page.notes.filter((note) => note.class === 'index');
   assert.equal(groups.length, 2);
-  assert.equal(page.notes.filter((note) => note.class === 'note').length, 3);
+  const cards = page.notes.filter((note) => note.class === 'note' && note.parentId);
+  assert.equal(cards.length, 3);
   assert.deepEqual(groups[0].order.length, 2);
   assert.equal(page.name, 'A book');
   assert.equal(groups[1].parentId, null);
-  for (const card of page.notes.filter((note) => note.class === 'note')) {
+  for (const card of cards) {
     assert.ok(groups.some((g) => g.id === card.parentId));
   }
+  // A contents card lists the chapters, and each line opens a group.
+  const toc = page.notes.find((note) => note.title === 'Contents');
+  assert.ok(toc);
+  assert.deepEqual(toc.text.split('\n'), ['One', 'Two']);
+  assert.equal(toc.subcategory, 'A book');
+  assert.equal(toc.parentId, null);
 });
 
 test('mapBook gives the counts, and an empty file gives no page', () => {

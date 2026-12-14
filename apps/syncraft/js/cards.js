@@ -1028,9 +1028,28 @@ export function renderNote(note, ctx) {
   // A card that points at another subject ends with `See also: Book > Group`.
   // That line becomes a button, so a click opens the page of the other book.
   const seeAlso = rich ? null : /(^|\n)[ \t]*See also:[ \t]*([^>\n]+?)[ \t]*>[ \t]*([^\n]+?)[ \t]*$/m.exec(String(note.text || ''));
+  // A contents card lists the chapters, and a click on a line opens that group.
+  const contents = !rich && String(note.title || '').trim() === 'Contents'
+    && String(note.text || '').split('\n').filter((line) => line.trim()).length > 1;
   if (rich) {
     text.classList.add('rich');
     text.innerHTML = rich;
+  } else if (contents) {
+    text.classList.add('toc');
+    for (const line of String(note.text || '').split('\n').map((item) => item.trim()).filter(Boolean)) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'toc-line';
+      row.dataset.toc = line;
+      row.textContent = line;
+      row.title = 'Open ' + line;
+      row.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        row.dispatchEvent(new CustomEvent('syncraft:toc', { bubbles: true, detail: { title: line } }));
+      });
+      text.append(row);
+    }
   } else if (seeAlso) {
     text.textContent = String(note.text || '').slice(0, seeAlso.index).replace(/\s+$/, '');
     const jump = document.createElement('button');

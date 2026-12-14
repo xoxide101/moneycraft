@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Three features (build 107). A PDF book maps now: pdf.js (Apache 2.0, in `js/vendor/`) reads the page, and `js/core/pdf-book.js` gives the book map its headings. The bookmarks of the file are used when the file has them. Without bookmarks, the size of each line gives the level: the biggest size is the title, the next size a chapter, and the next a section, and the body size is the size most lines use. A printed PDF of three chapters mapped to 3 groups and 10 cards. The map also puts a contents card at the top left: one line for each chapter, and a click on a line opens that group (title match on the same board). Study mode reads a board back to you one card at a time (View > Study this board...): the title and the group show first, Show the words or R gives the text, and the arrow keys move between cards. The board stays as it is: study mode opens a dialog and writes nothing.
+
+
+
 Four changes (build 106). The book map has its own tests: `test/book-map.test.js` holds 12 tests for the headings, the chapter level, the first line, the plain text, the caps and the board, and the suite now runs 46. A closed group shows the first three titles inside it, so the board says what a chapter holds. Fit leaves the tool dock its room: the gap is measured from the stage to the dock, so the lowest card stays clear (checked at 75 to 231 px above the dock). The map packs the groups by the room each one needs, so 14 chapters of one card make a board of 2078 by 1398 and fit at 35 percent. A real book came in: Alice's Adventures in Wonderland from Project Gutenberg mapped to 14 groups, one for each chapter, each with its own first line. The parser now takes the h2 as the chapter level when a book has one h1 for its title, and leaves out the Gutenberg licence heading.
 
 
