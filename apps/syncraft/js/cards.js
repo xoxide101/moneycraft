@@ -965,24 +965,45 @@ export function renderNote(note, ctx) {
     count.className = 'index-count';
     count.textContent = held === 1 ? '1 idea inside' : held + ' ideas inside';
 
-    // A closed group shows the first three titles inside it, so the board says
-    // what is in a chapter before it is opened.
-    const peek = document.createElement('span');
-    peek.className = 'index-peek';
-    // A chapter with one card of its own name says nothing new, so that row is
-    // left out of the list.
-    const shown = kids.filter((kid) => ctx.displayTitle(kid) !== ctx.displayTitle(note));
-    for (const kid of shown.slice(0, 3)) {
-      const row = document.createElement('span');
-      row.className = 'index-peek-row';
-      row.textContent = ctx.displayTitle(kid);
-      peek.append(row);
-    }
-    if (shown.length > 3) {
-      const more = document.createElement('span');
-      more.className = 'index-peek-row index-peek-more';
-      more.textContent = '+' + (shown.length - 3) + ' more';
-      peek.append(more);
+    // The group card is a stack of the cards inside it. Two arrows turn the top
+    // card, and its title and first line show, so a group can be read without
+    // opening it. A click on the top card opens that card.
+    const stack = kids.length && typeof ctx.stackCard === 'function' ? ctx.stackCard(note.id, kids) : null;
+    const flip = document.createElement('span');
+    flip.className = 'index-flip';
+    if (stack) {
+      const turn = (step) => {
+        const at = (stack.at + step + kids.length) % kids.length;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'index-flip-turn';
+        button.dataset.flipGroup = '1';
+        button.dataset.flipTo = kids[at].id;
+        button.textContent = step < 0 ? '\u2039' : '\u203a';
+        button.title = (step < 0 ? 'The card before' : 'The next card') + ' in this group';
+        button.setAttribute('aria-label', button.title);
+        return button;
+      };
+      const line = String(stack.kid.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      const face = document.createElement('button');
+      face.type = 'button';
+      face.className = 'index-flip-face';
+      face.dataset.flipOpen = stack.kid.id;
+      face.title = 'Open this card';
+      const faceTitle = document.createElement('b');
+      faceTitle.className = 'index-flip-title';
+      faceTitle.textContent = ctx.displayTitle(stack.kid);
+      face.append(faceTitle);
+      if (line) {
+        const faceLine = document.createElement('span');
+        faceLine.className = 'index-flip-line';
+        faceLine.textContent = line;
+        face.append(faceLine);
+      }
+      const at = document.createElement('span');
+      at.className = 'index-flip-at';
+      at.textContent = (stack.at + 1) + ' of ' + kids.length;
+      flip.append(turn(-1), face, turn(1), at);
     }
 
     const actions = document.createElement('span');
@@ -1017,7 +1038,7 @@ export function renderNote(note, ctx) {
     if (held) countRow.append(indexStack(kids, ctx));
     countRow.append(count);
     el.append(countRow);
-    if (shown.length) el.append(peek);
+    if (kids.length) el.append(flip);
     el.append(actions, ...resizeHandles());
     return el;
   }

@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 113 makes a group card a stack of the cards inside it. Two arrows turn the top card: its title and its first line show on the face, and a click on the face opens that card. The counter reads `2 of 30`, a group of one card reads `1 of 1`, and the arrows go round, so back from the first card reaches the last. The card on top is a small mark in this browser, not a change to the work: it takes no undo step and moves no card, and it stays after a reload. A group card made by the map is 205 high now, not 170, so a title of two lines and the flip row show in full: the chapter `Color, Opacity, and Drop Shadows` was cut to one line. Checked on the scraped QuarkXPress guide, 26 groups: the first group turned The User Interface, then Tools, and back round to its last card; the face opened the card window `Edit “The User Interface”`; `Order`, `Edit group` and `Go to group` each opened their own window; a reload kept the card on top. Tests: 54.
+
+
+
 Build 112 maps a whole tutorial, and the map board is small. A tutorial was scraped from the web: A Guide to QuarkXPress 2022, 26 chapter pages. One page of it, Content Variables, maps to one group and four cards; the whole guide maps to 26 groups and 381 cards. Before, the map stopped at 16 groups and 144 cards, so ten chapters were lost. The board holds one group card for each chapter, in a grid, and the cards of a chapter sit inside its group. The board draws only the group card, so no room is kept for cards it never draws: the 26 group cards and the contents card make a board 1600 by 1490, which fits one screen at 37 percent of this test window, where the same guide fitted at 10 percent of a board 8420 by 6698. A saved web page keeps its site heading, its menu and its footer; the map reads the article now, so the topic of the page is the chapter, not the name of the site. A tag inside a word leaves no space: `you need a Text box`, not `nee d`. An underscore in the name of a web file reads as a space, so the page is called A Guide to QuarkXPress 2022. A group of one card reads `1 section`. Two limits are wider: 32 chapters, and 30 cards in a chapter. Tests: 54.
 
 

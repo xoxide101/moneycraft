@@ -3,13 +3,13 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
-import { mapBook } from './core/book-map.js?v=15';
+import { mapBook } from './core/book-map.js?v=16';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=38';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=40';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -3204,6 +3204,31 @@ function openNoteCard(id) {
 let seeDialog = null;
 let seeFor = null;
 const SEE_BOOK_KEY = 'syncraft.see-book.v1';
+// The card that sits on top of each group card. A turn of the stack is a small
+// UI mark, not a change to the work: it takes no undo step and moves no card.
+const STACK_KEY = 'syncraft.stacks.v1';
+let stackPicks = {};
+try { stackPicks = JSON.parse(localStorage.getItem(STACK_KEY) || '{}') || {}; } catch (error) { stackPicks = {}; }
+
+function saveStackPicks() {
+  try { localStorage.setItem(STACK_KEY, JSON.stringify(stackPicks)); } catch (error) { /* a full store forgets it */ }
+}
+
+// The card on the top of a group card, from the cards inside it in their order.
+function stackCard(groupId, kids) {
+  if (!kids || !kids.length) return null;
+  let at = kids.findIndex((kid) => kid.id === stackPicks[groupId]);
+  if (at < 0) at = 0;
+  return { at, kid: kids[at], total: kids.length };
+}
+
+// Turn the stack of a group card to the card the button holds.
+function turnGroupStack(groupId, cardId) {
+  if (!cardId) return;
+  stackPicks[groupId] = cardId;
+  saveStackPicks();
+  renderBoard();
+}
 
 // The books that hold a group. One of them can be the target of a See also line.
 function seeBooks() {
@@ -13385,7 +13410,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-more], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-flip-group], [data-flip-open], [data-edit-group], [data-order-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-more], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -13398,7 +13423,7 @@ canvas.addEventListener('dblclick', (event) => {
   const el = event.target.closest('.note');
   if (el) {
     event.preventDefault();
-    if (event.target.closest('[data-edit-group], [data-order-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
+    if (event.target.closest('[data-flip-group], [data-flip-open], [data-edit-group], [data-order-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
     if (event.target.closest('.list-text')) {
       editListItem(el.dataset.id, event.target.closest('.list-text'));
       return;
@@ -13423,7 +13448,7 @@ canvas.addEventListener('click', (event) => {
     setTagFilter(tagEl.dataset.tag);
     return;
   }
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-more], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-flip-group], [data-flip-open], [data-edit-group], [data-order-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-more], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -13452,6 +13477,8 @@ canvas.addEventListener('click', (event) => {
   else   if (action.dataset.chartData) editChartData(note);
   else if (action.dataset.looseEdit) editLoose(note);
   else if (action.dataset.looseCard) makeLooseCard(note);
+  else if (action.dataset.flipGroup) turnGroupStack(note.id, action.dataset.flipTo);
+  else if (action.dataset.flipOpen) openEditor(action.dataset.flipOpen);
   else if (action.dataset.editGroup) openGroupEditor(note.id);
   else if (action.dataset.orderGroup) openGroupOrder(note.id);
   else if (action.dataset.openGroup) openIndex(note.id);
@@ -17995,5 +18022,6 @@ function noteEl(note) {
     inlineNode,
     formatDate,
     colorHex,
+    stackCard,
   });
 }

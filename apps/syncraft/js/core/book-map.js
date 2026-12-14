@@ -176,7 +176,9 @@ export function pageFromChapters(title, chapters, newId) {
   const CARD_H = 190;
   const GAP = 24;
   const GROUP_W = 260;
-  const GROUP_H = 170;
+  // Room for a title of two lines (46), the count, the stack of cards, the
+  // three buttons and the margins: a short group card cut its own title.
+  const GROUP_H = 205;
   const STEP_X = GROUP_W + 40;
   const STEP_Y = GROUP_H + 40;
   const PER_COLUMN = 6; // cards in one column inside a group
@@ -237,8 +239,8 @@ export function pageFromChapters(title, chapters, newId) {
       parentId: null,
       x: gx,
       y: gy,
-      w: 260,
-      h: 170,
+      w: GROUP_W,
+      h: GROUP_H,
       color,
       info: chapter.page ? 'Page ' + chapter.page : '',
       order: [],

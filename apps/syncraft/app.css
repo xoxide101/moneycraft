@@ -2134,27 +2134,6 @@ body.sectioning .board-scroll { display: none; }
 .note-text .see-also:hover { background: #fff; border-color: rgba(31, 34, 40, 0.55); }
 .note-text .see-also:focus-visible { outline: 2px solid #1f2228; outline-offset: 2px; }
 
-/* A closed group shows the first three titles inside it. */
-.index-peek {
-  display: block;
-  min-height: 0;
-  max-height: 4.1em;
-  margin: 2px 0 0;
-  overflow: hidden;
-  font-family: var(--ui);
-  font-size: 11px;
-  line-height: 1.35;
-  color: rgba(31, 34, 40, 0.66);
-}
-
-.index-peek-row {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.index-peek-more { opacity: 0.7; }
 
 /* A contents card lists the chapters, and a line opens its group. */
 .note-text.toc {
@@ -5585,6 +5564,82 @@ colour, so any colour works. */
   font-family: var(--ui);
   font-size: 11px;
   color: rgba(40, 32, 16, 0.48);
+}
+
+/* The group card is a stack of the cards inside it. The arrows turn the top
+   card, and its title and first line sit on the face. A click on the face opens
+   that card. */
+.note.index .index-flip {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  margin: 4px 14px 4px;
+}
+
+.index-flip-turn {
+  flex: 0 0 16px;
+  padding: 0;
+  font-family: var(--ui);
+  font-size: 13px;
+  line-height: 1;
+  color: #3a3326;
+  background: #f3ead8;
+  border: 1px solid #ddd1b8;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.index-flip-turn:hover { color: #1a1c21; background: #fff8e8; }
+.index-flip-turn:focus-visible { outline: 2px solid #1f2228; outline-offset: 1px; }
+
+.index-flip-face {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 5px 3px;
+  text-align: left;
+  background: #fffdf7;
+  border: 1px solid #e4d9c2;
+  border-radius: 3px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 1px 2px rgba(64, 51, 22, 0.12);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.index-flip-face:hover { background: #fff8e8; border-color: #cdbf9f; }
+.index-flip-face:focus-visible { outline: 2px solid #1f2228; outline-offset: 1px; }
+
+.index-flip-title {
+  display: block;
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #2a2418;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-flip-line {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--ui);
+  font-size: 10px;
+  line-height: 1.3;
+  color: rgba(40, 32, 16, 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-flip-at {
+  flex: 0 0 auto;
+  align-self: center;
+  font-family: var(--ui);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  color: rgba(40, 32, 16, 0.55);
+  white-space: nowrap;
 }
 
 .note.index .index-actions {
