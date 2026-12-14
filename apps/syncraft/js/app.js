@@ -4,7 +4,7 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=25';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=26';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=32';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
@@ -14129,7 +14129,30 @@ const TRILLIUM_PIC = '[[picture:';
 const TRILLIUM_PIC_RE = /^\[\[picture:(.+)\]\]$/;
 // A long Trillium note comes in as a document, so it may hold more words than
 // a card. A line of a document holds 400 letters; a longer line is cut in two.
-const TRILLIUM_WORDS_MAX = 200000;
+const TRILLIUM_WORDS_MAX = 2000000;
+// A note longer than one document card is cut into parts of this many lines.
+const DOC_PART_LINES = 560;
+
+// Cut the lines of a long note into parts. A part never ends inside a block
+// of code, so every part reads the same as the note did.
+function docTextParts(text) {
+  const parts = [];
+  let lines = [];
+  let count = 0;
+  let inCode = false;
+  for (const line of String(text || '').split('\n')) {
+    if (/^\s*```/.test(line)) inCode = !inCode;
+    if (count >= DOC_PART_LINES && !inCode && line.trim()) {
+      parts.push(lines.join('\n'));
+      lines = [];
+      count = 0;
+    }
+    lines.push(line);
+    if (line.trim()) count += 1;
+  }
+  if (lines.join('').trim() || !parts.length) parts.push(lines.join('\n'));
+  return parts;
+}
 const DOC_LINE_MAX = 390;
 
 function splitLongLine(line) {
@@ -14198,6 +14221,22 @@ function trilliumWords(html) {
   return parts.join('\n\n');
 }
 
+// How full this web address's browser storage is, from 0 to 1. Every Craft
+// app on the same address shares it. A browser gives about 5 million letters.
+const STORAGE_LETTERS = 5000000;
+function storageShare() {
+  let used = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i) || '';
+      used += key.length + (localStorage.getItem(key) || '').length;
+    }
+  } catch {
+    return 0;
+  }
+  return Math.min(1, used / STORAGE_LETTERS);
+}
+
 function picFile(pic, i) {
   return { id: 'att-' + i, name: pic.name, type: pic.type, size: Math.round((pic.data.length - pic.data.indexOf(',') - 1) * 0.75), data: pic.data };
 }
@@ -14205,7 +14244,7 @@ function picFile(pic, i) {
 // Turn each picture line of a document into a file line that holds the
 // picture. A picture that did not come along drops its line. A picture with
 // no line of its own (a cover picture) goes at the end.
-function picSections(sections, notePics) {
+function picSections(sections, notePics, tail = true) {
   const bySrc = new Map(notePics.filter((pic) => pic.src).map((pic) => [pic.src, pic]));
   const used = new Set();
   const out = [];
@@ -14220,7 +14259,7 @@ function picSections(sections, notePics) {
     used.add(pic.path);
     out.push({ ...sec, kind: 'file', text: pic.name, file: { name: pic.name, type: pic.type, data: pic.data } });
   }
-  for (const pic of notePics) {
+  for (const pic of tail ? notePics : []) {
     if (used.has(pic.path) || out.length >= DOC_SECTIONS_MAX) continue;
     used.add(pic.path);
     out.push({ id: uid(), kind: 'file', text: pic.name, checked: false, file: { name: pic.name, type: pic.type, data: pic.data } });
@@ -14420,6 +14459,31 @@ async function importTrillium(file) {
       group.h = Math.min(700, Math.max(170, down - 26 - y));
       return { id: group.id, bottom: Math.max(y + group.h, down - 26), right };
     }
+    // A note too long for one document card becomes a group of parts, in
+    // order. The group keeps the note id; the export joins the parts again.
+    const textParts = isCode(node) ? [rich] : docTextParts(rich);
+    if (textParts.length > 1) {
+      const group = makeIndex(title, x, y, parentId || null, color);
+      group.trillium = { ...src, split: true };
+      if (rich.length >= TRILLIUM_WORDS_MAX) cutNotes.push(title);
+      nodes.push(group);
+      groups += 1;
+      const ids = [];
+      let down = y;
+      textParts.forEach((part, i) => {
+        const piece = makeNote('', x + 340, down, 300, 220, color, { parentId: group.id, title: `${title} · ${i + 1} of ${textParts.length}` });
+        piece.kind = 'doc';
+        piece.doc = { sections: picSections(sectionsFromText(part), notePics, i === textParts.length - 1) };
+        piece.h = Math.max(220, Math.min(700, (piece.doc.sections.length || 1) * 26 + 60));
+        piece.trillium = { ...src, part: i + 1 };
+        nodes.push(piece);
+        ids.push(piece.id);
+        down += piece.h + 26;
+      });
+      group.order = ids;
+      group.h = Math.min(700, Math.max(170, down - 26 - y));
+      return { id: group.id, bottom: Math.max(y + group.h, down - 26), right: x + 340 + 300 };
+    }
     let note;
     // A long note reads as a document; a short one reads on its card. A note
     // with more than one picture is a document too, with each picture on its
@@ -14493,12 +14557,16 @@ async function importTrillium(file) {
   }
   renderAll();
   fitSoon();
+  const full = storageShare();
+  const fullWords = full >= 0.8
+    ? ` Browser storage is ${Math.round(full * 100)}% full. Export a copy, or delete pages you do not need.`
+    : ` Browser storage: ${Math.round(full * 100)}% full.`;
   const picWords = picsIn ? `, ${picsIn} pictures` : '';
   const leftWords = picsLeft ? ` ${picsLeft} pictures were too big to bring.` : '';
   const cutWords = cutNotes.length
     ? ` ${cutNotes.length === 1 ? 'One note was' : cutNotes.length + ' notes were'} too long for a card and came in cut: ${cutNotes.slice(0, 3).join(', ')}.`
     : '';
-  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards${picWords}.${leftWords}${cutWords}`);
+  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards${picWords}.${leftWords}${cutWords}${fullWords}`);
 }
 
 /* --------------------------------------------- trillium (make a zip back) */
@@ -14651,7 +14719,9 @@ function exportTrillium() {
     const folder = safeName(title);
     const id = newId(note);
     const kids = sortedKids(note.id);
-    const isGroup = note.class === 'index' || kids.length > 0;
+    // The parts of a long note go back out as the one note they came from.
+    const isSplit = Boolean(note.trillium && note.trillium.split) && kids.length > 0 && kids.every((kid) => kid.kind === 'doc');
+    const isGroup = !isSplit && (note.class === 'index' || kids.length > 0);
     const path = [...dir, folder];
     // Each picture goes in the folder of the note, with the note name in
     // front, as Trillium does it. The tree file lists it as an attachment.
@@ -14677,6 +14747,7 @@ function exportTrillium() {
           ? { file: note.attachments.find((item) => item.name === from.whole) } : null);
     const isCode = from.type === 'code' && !kids.length;
     let words = wholeLine ? '' : noteWords(note, picRef);
+    if (isSplit) words = kids.map((kid) => noteWords(kid, picRef)).join('\n');
     if (note.capture && note.capture.image) {
       const ref = picRef({ name: note.capture.fileName, type: String(note.capture.image).slice(5).split(/[;,]/)[0], data: note.capture.image });
       if (ref) words = (TRILLIUM_PIC + ref + ']]\n' + words).trim();
@@ -14707,7 +14778,7 @@ function exportTrillium() {
       isExpanded: false,
       type: isGroup ? 'book' : (isCode ? 'code' : 'text'),
       mime: isGroup ? '' : (isCode ? (from.mime || 'text/plain') : 'text/html'),
-      attributes: note.kind === 'doc' && !isGroup
+      attributes: (note.kind === 'doc' || isSplit) && !isGroup
         ? [{ type: 'label', name: 'syncraftKind', value: 'doc', isInheritable: false, position: 10 }]
         : [],
       attachments,
@@ -14716,7 +14787,7 @@ function exportTrillium() {
       children: [],
     };
     if (!isGroup && !isCode) node.format = 'html';
-    node.children = place(kids, node.notePath, path);
+    node.children = isSplit ? [] : place(kids, node.notePath, path);
     return node;
   });
   const rootTitle = String(info.title || 'Syncraft page').trim();
@@ -16574,9 +16645,10 @@ function toast(message) {
   toastEl.textContent = message;
   toastEl.hidden = false;
   clearTimeout(toastTimer);
+  // A long message stays longer, so there is time to read it.
   toastTimer = setTimeout(() => {
     toastEl.hidden = true;
-  }, 2400);
+  }, Math.min(12000, Math.max(2400, String(message).length * 45)));
 }
 
 window.addEventListener('resize', applyView);

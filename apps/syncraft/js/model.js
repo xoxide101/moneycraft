@@ -763,6 +763,9 @@ export function cleanTrillium(raw) {
     // The name of the file line that holds the whole note, when the note was
     // too long or was code.
     whole: String(raw.whole || '').slice(0, 120),
+    // A note too long for one card is a group (split) of parts (part 1, 2…).
+    ...(raw.split ? { split: true } : {}),
+    ...(Number.isInteger(raw.part) && raw.part > 0 ? { part: raw.part } : {}),
   };
 }
 
