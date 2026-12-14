@@ -13,7 +13,8 @@ libs/
   sketch/         hand-drawn geometry kit: seeded wobble, torn paper, arrows
 scripts/
   sync-libs.sh    copy libs into the apps that use them
-  package.sh      build downloads/<app>.zip for every app
+  package.sh      build downloads/<app>-v<version>-<revision>.zip for every app
+  builds.html     the download page, copied to downloads/index.html
 downloads/        generated packages (gitignored)
 ```
 
@@ -32,7 +33,11 @@ downloads/        generated packages (gitignored)
    line to `scripts/sync-libs.sh`, run it, then import `./vendor/<lib>.js`.
 5. **Packages are built, not edited.** `scripts/package.sh` rebuilds every zip in
    `downloads/` from `apps/`, skipping git metadata, `node_modules`, local
-   credentials and old zips.
+   credentials and old zips. The name holds the version and the short git
+   revision, for example `syncraft-v1-d558c43.zip`, and a `latest` copy follows
+   the newest build. Each zip holds a `REVISION` file. The script also builds
+   `craft-tools-<revision>.zip` (the shared libraries and these scripts) and
+   writes `downloads/index.html`, the download page for every app.
 
 ## Running an app
 
