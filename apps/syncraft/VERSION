@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 117 makes the flip on a group row in the List view easy to see and use. The arrows sit in light round buttons on a pale pill, so they show on the light row, and the name gives room to the flip: `How Sy... ‹ Welcome to Sy... 1/3 ›`.
+
+
+
 Build 116 finishes the size work on a busy board. A box wears the small `size` mark in its badge only when the words scroll inside it: a box of 600 with three lines has no mark, a box of 200 has no mark, and a box of 80 has the mark. `Fit` takes the mark away. The cards under a box come back up when the box shrinks: a box went from 600 to 200 and the four cards under it moved up 400 each, with the message `Box size set. The words scroll inside it. 4 cards moved up.` A card no longer lands on another card when it pushes a column down: a card grew to 600 and the four cards under it went to 1608, 1783, 1958 and 2133, one under the other. `File ▸ Fit every card to its words` fits all the cards on the board as one step, and the cards under them move up or down as needed: `1 card fitted. 11 cards moved.` A picture that makes a card taller moves the cards under it down now, in place of the message that asked you to move them. The Undo and Redo buttons say what the step was: `Undo: Set the box size, 4 cards moved`, `Undo: Fit the box, 4 cards moved`, `Undo: Fit every card, 11 cards moved`, `Undo: Save the words, 4 cards moved`. A group row in the List view turns its cards with `‹` and `›` and says `1/3`, `2/3`, so a group can be read in the list as well as on the board. Tests: 55.
 
 
