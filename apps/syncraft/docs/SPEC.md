@@ -232,8 +232,13 @@ new form, not to make a new one.
   A picture travels both ways. In a document card it is a file line at its
   place in the words; on a short card with one picture it is the card picture.
   A picture over 500 KB stays behind. A document card leaves with the label
-  `syncraftKind=doc` and comes back as a document card. A Trillium theme does
-  not travel.
+  `syncraftKind=doc` and comes back as a document card. A code note, a note
+  over 600 lines and a group over 20,000 letters keep their whole file on a
+  file line (or a group file), and the export writes that file back as it
+  was. A note over 500 KB comes in cut, and the message names it. A Trillium
+  theme does not travel.
+- A document holds up to 600 lines. The board draws the first 80; the
+  `Show N more lines` button draws the rest. Only the screen changes.
   One undo step takes a whole import out.
 - A Group looks like a stack with a tab. Wrapped Ideas fly into it.
 - Every box has eight resize handles. A selected box also has a Size panel
