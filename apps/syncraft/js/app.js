@@ -4,7 +4,7 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=26';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=32';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
@@ -1098,6 +1098,7 @@ function load() {
 
 function applySaved(saved) {
   data = normalize(saved.data, { sample, cleanLinks });
+  markLoadedCards();
   if (saved.ui) {
     expanded = new Set(Array.isArray(saved.ui.expanded) ? saved.ui.expanded : []);
     outlineCollapsed = new Set(Array.isArray(saved.ui.outlineCollapsed) ? saved.ui.outlineCollapsed : []);
@@ -14196,6 +14197,171 @@ async function importOneNote(files) {
 // The note id, its path and its place stay on the card, so the page can go
 // back out as a Trillium zip.
 
+// A short mark of a card's words. An update compares it with the mark saved at
+// the last import, so a card the user changed here is not written over.
+function cardStamp(note) {
+  const body = note.doc ? (note.doc.sections || []).map((sec) => String(sec.text || '')).join('\n') : String(note.text || '');
+  const extras = (note.capture ? 'p' : '') + String((note.attachments || []).length);
+  const all = String(note.title || '') + '\u0000' + String(note.kind || '') + '\u0000' + body + '\u0000' + extras;
+  let hash = 2166136261;
+  for (let i = 0; i < all.length; i += 1) {
+    hash ^= all.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36) + '.' + all.length.toString(36);
+}
+
+// A mark of each card as it was loaded. It is set once, and never again, so a
+// change made later on the board still shows up after a reload.
+function markLoadedCards() {
+  for (const notebook of data.notebooks) for (const section of notebook.sections) for (const page of section.pages) for (const note of page.notes || []) {
+    if (!note.trillium || note.trillium.saved) continue;
+    note.trillium.saved = cardStamp(note);
+  }
+}
+
+// The cards of a new export, next to the cards of the page that is already here.
+// A card takes the new words unless you changed it on the board.
+function bookUpdatePlan(page, nodes, name) {
+  const oldByNoteId = new Map();
+  for (const note of page.notes) {
+    const id = note.trillium && note.trillium.noteId;
+    if (id && !oldByNoteId.has(String(id))) oldByNoteId.set(String(id), note);
+  }
+  const rows = [];
+  let matched = 0;
+  let fresh = 0;
+  let edited = 0;
+  for (const built of nodes) {
+    const noteId = String((built.trillium && built.trillium.noteId) || '');
+    const old = noteId ? oldByNoteId.get(noteId) : null;
+    if (!old) {
+      rows.push({ noteId, title: built.title, state: 'New card', take: true });
+      fresh += 1;
+      continue;
+    }
+    matched += 1;
+    // The saved mark is the words of the last import. A different mark on the
+    // card now means a change you made; a different new mark means the export
+    // changed. The first case wins, so your words are not written over.
+    const was = (old.trillium && old.trillium.stamp) || '';
+    const now = cardStamp(built);
+    // A part of a split note can carry a mark from its parent, so the plain
+    // words decide when the marks disagree.
+    const words = (note) => (note.doc ? (note.doc.sections || []).map((sec) => String(sec.text || '')).join('\n') : String(note.text || ''))
+      .replace(/\s+/g, ' ').trim();
+    if (was && (was === now || (words(built) && words(built) === words(old)))) {
+      rows.push({ noteId, title: built.title, state: 'Same words', take: false });
+      continue;
+    }
+    if (!was) {
+      rows.push({ noteId, title: built.title, state: 'No record: tick to take the export', take: false });
+      continue;
+    }
+    const loaded = (old.trillium && old.trillium.saved) || '';
+    if (loaded && loaded !== cardStamp(old)) {
+      rows.push({ noteId, title: built.title, state: 'You changed it here', take: false });
+      edited += 1;
+      continue;
+    }
+    rows.push({ noteId, title: built.title, state: 'New words from the export', take: true });
+  }
+  const gone = [...oldByNoteId.keys()].filter((id) => !nodes.some((note) => String((note.trillium && note.trillium.noteId) || '') === id)).length;
+  return { name, rows, matched, fresh, edited, gone };
+}
+
+// Ask what to do with a book that is already here: 'update', 'new' or 'cancel'.
+function askBookUpdate(plan) {
+  const dialog = $('update-dialog');
+  if (!dialog) return Promise.resolve('new');
+  const title = $('update-title');
+  if (title) title.textContent = `“${plan.name}” is already here`;
+  const hint = $('update-hint');
+  if (hint) {
+    hint.textContent = `${plan.matched} cards match by note id and ${plan.fresh} are new.`
+      + `${plan.edited ? ` ${plan.edited} have your changes, so they start unticked.` : ''}`
+      + ' A ticked card takes the words from the export. Every card stays where it is.';
+  }
+  const list = $('update-list');
+  if (list) {
+    list.textContent = '';
+    for (const row of plan.rows) {
+      const label = document.createElement('label');
+      label.className = 'update-row';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = row.take;
+      box.dataset.note = row.noteId;
+      const text = document.createElement('span');
+      text.className = 'update-name';
+      text.textContent = row.title;
+      const state = document.createElement('span');
+      state.className = 'update-state';
+      state.textContent = row.state;
+      label.append(box, text, state);
+      list.append(label);
+    }
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      dialog.removeEventListener('close', done);
+      const answer = dialog.returnValue || 'cancel';
+      resolve(answer === 'update' && !dialog.querySelector('#update-list input:checked') ? 'cancel' : answer);
+    };
+    dialog.returnValue = '';
+    dialog.addEventListener('close', done);
+    dialog.showModal();
+  });
+}
+
+// Take the new words for each ticked card. Keep every card where it is, and keep
+// every string that is already on the board.
+function applyBookUpdate(page, nodes, links, take) {
+  const oldByNoteId = new Map();
+  for (const note of page.notes) {
+    const id = note.trillium && note.trillium.noteId;
+    if (id && !oldByNoteId.has(String(id))) oldByNoteId.set(String(id), note);
+  }
+  const toOld = new Map();
+  for (const built of nodes) {
+    const id = built.trillium && built.trillium.noteId;
+    const old = id ? oldByNoteId.get(String(id)) : null;
+    if (old) toOld.set(built.id, old);
+  }
+  const finalOf = (builtId) => (toOld.get(builtId) ? toOld.get(builtId).id : builtId);
+  let changed = 0;
+  let added = 0;
+  let kept = 0;
+  for (const built of nodes) {
+    const old = toOld.get(built.id);
+    if (!old) {
+      page.notes.push(built);
+      added += 1;
+      continue;
+    }
+    const noteId = String(built.trillium.noteId);
+    if (!take.has(noteId)) {
+      kept += 1;
+      continue;
+    }
+    const order = Array.isArray(built.order) ? built.order.map(finalOf) : old.order;
+    Object.assign(old, built, { id: old.id, x: old.x, y: old.y, w: old.w, h: old.h, order });
+    changed += 1;
+  }
+  page.links = page.links || [];
+  const have = new Set(page.links.map((link) => link.from + '>' + link.to));
+  let tied = 0;
+  for (const link of links) {
+    const from = finalOf(link.from);
+    const to = finalOf(link.to);
+    if (from === to || have.has(from + '>' + to)) continue;
+    have.add(from + '>' + to);
+    page.links.push({ ...link, id: uid(), no: page.links.length + 1, from, to });
+    tied += 1;
+  }
+  return { changed, added, kept, tied };
+}
+
 // A file name cannot hold some marks, so Trillium drops them.
 function trilliumSafe(name) {
   return String(name || '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim();
@@ -14704,6 +14870,8 @@ async function importTrillium(file) {
       if (noteFiles.length) note.attachments = noteFiles.slice(0, ATTACH_MAX).map(picFile);
     }
     note.trillium = src;
+    // Keep a mark of the words, so a later update can tell an edited card apart.
+    src.stamp = cardStamp(note);
     nodes.push(note);
     return { id: note.id, bottom: y + note.h, right: x + note.w };
   };
@@ -14752,7 +14920,75 @@ async function importTrillium(file) {
       color: linkStyle.color, weight: linkStyle.weight, pin: linkStyle.pin, pinColor: linkStyle.pinColor || '',
     });
   }
-  const page = { id: uid(), name, notes: nodes, links, ink: [], frames: [] };
+  // Every card of the book carries a mark of its words, a group and a part too.
+  // A part of a split note can share the record of its parent, so each card
+  // gets its own copy with its own mark.
+  for (const note of nodes) if (note.trillium) note.trillium = { ...note.trillium, stamp: cardStamp(note) };
+
+  // A book that is already here: ask, then change its cards in place. Every card
+  // keeps its place, and one Ctrl+Z takes the whole update out.
+  const rootId = String(root.noteId || '');
+  // The page of the same book: by its book id, then by the name it was given.
+  const sameBook = () => {
+    const pages = allPages().map(({ page: other }) => other);
+    const byId = pages.find((other) => {
+      if (!rootId) return false;
+      if (other.trillium && String(other.trillium.noteId) === rootId) return true;
+      return (other.notes || []).some((note) => note.trillium && String(note.trillium.noteId) === rootId);
+    });
+    if (byId) return byId;
+    const base = rootTitle.toLowerCase();
+    return pages.find((other) => {
+      const named = String(other.name || '').toLowerCase();
+      return named === base || named.startsWith(base + ' (');
+    }) || null;
+  };
+  {
+    const found = sameBook();
+    const hit = found ? { page: found } : null;
+    if (hit) {
+      const plan = bookUpdatePlan(hit.page, nodes, hit.page.name || rootTitle);
+      const todo = plan.rows.filter((row) => row.take).length;
+      if (!todo && !plan.edited) {
+        undo();
+        toast(`“${plan.name}” already holds every card from this export. Nothing changed.`);
+        return;
+      }
+      const answer = await askBookUpdate(plan);
+      if (answer === 'cancel') {
+        undo();
+        toast('The page was left as it was.');
+        return;
+      }
+      if (answer === 'update') {
+        const take = new Set([...document.querySelectorAll('#update-list input:checked')].map((box) => String(box.dataset.note || '')));
+        if (!hit.page.trillium && rootId) {
+          hit.page.trillium = { noteId: rootId, app: 'trillium', version: String(meta.appVersion || ''), title: rootTitle };
+        }
+        const done = applyBookUpdate(hit.page, nodes, links, take);
+        active = { kind: 'page', pageId: hit.page.id };
+        lastBoardId = hit.page.id;
+        sectionView = null;
+        indexStack = [];
+        viewParent = null;
+        sel = null;
+        selected.clear();
+        if (!persist()) {
+          undo();
+          toast('The update is too large to save in this browser.');
+          return;
+        }
+        renderAll();
+        fitSoon();
+        toast(`“${hit.page.name}” updated: ${done.changed} changed, ${done.added} new, ${done.kept} left as you had them${done.tied ? `, ${done.tied} new strings` : ''}.`);
+        return;
+      }
+    }
+  }
+  const page = {
+    id: uid(), name, notes: nodes, links, ink: [], frames: [],
+    trillium: rootId ? { noteId: rootId, app: 'trillium', version: String(meta.appVersion || ''), title: rootTitle } : null,
+  };
   section.pages.push(page);
   expanded.add('nb:' + notebook.id);
   expanded.add('sec:' + section.id);

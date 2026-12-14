@@ -2,6 +2,21 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A newer export of a book can update the page you already have (build 97).
+`Open a Trillium export…` reads the zip, then looks for the page of the same book
+by the book id on the page, and then by its name. If the page is here, one box
+lists every card: `New card`, `New words from the export`, `Same words`, `You
+changed it here`, or `No record`. A ticked card takes the words from the export.
+An unticked card keeps what it has. Every card keeps its place, its size and its
+order. A string you drew stays, and a new string is added once. `Leave it` changes
+nothing, and `Make a new page` does what the app did before. One Ctrl+Z takes the
+whole update out. Checked on the ISFX Home book with one note changed: the box
+listed 57 cards, the changed note was ticked, the page kept 57 cards, the card
+kept its place, and Ctrl+Z put the old words back. Two limits: a card that came
+from a split long note shows as changed, because its mark belongs to the note it
+came from (ticking it writes the same words in place), and a change you make in
+the same session as the import shows up only after one reload.
+
 Attach a document now reads many more files (build 96). The CraftWorks reader
 sits in `js/vendor/craftworks-import.js` and reads PowerPoint (`.pptx`, `.pptm`,
 `.ppsx`, `.odp`), OpenDocument and Excel sheets (`.ods`, `.xlsx`, `.xls`, `.wks`),

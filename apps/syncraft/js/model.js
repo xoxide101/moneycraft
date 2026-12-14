@@ -217,6 +217,15 @@ export function normalize(raw, deps) {
                 links: cleanLinks ? cleanLinks(p.links, notes) : [],
                 tree: cleanTree(p.tree),
                 frames: cleanFrames(p.frames, notes),
+                // The book a page came from, so a newer export finds it again.
+                trillium: p.trillium && p.trillium.noteId
+                  ? {
+                    noteId: String(p.trillium.noteId).slice(0, 32),
+                    app: 'trillium',
+                    version: String(p.trillium.version || '').slice(0, 16),
+                    title: String(p.trillium.title || '').slice(0, 200),
+                  }
+                  : undefined,
               };
             }),
         })),
@@ -766,6 +775,10 @@ export function cleanTrillium(raw) {
     // A note too long for one card is a group (split) of parts (part 1, 2…).
     ...(raw.split ? { split: true } : {}),
     ...(Number.isInteger(raw.part) && raw.part > 0 ? { part: raw.part } : {}),
+    // The words at the last import, and at the last load. An update reads both
+    // to tell a change in the export from a change on the board.
+    ...(raw.stamp ? { stamp: String(raw.stamp).slice(0, 24) } : {}),
+    ...(raw.saved ? { saved: String(raw.saved).slice(0, 24) } : {}),
   };
 }
 

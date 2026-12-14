@@ -237,7 +237,10 @@ new form, not to make a new one.
   A picture travels both ways. In a document card it is a file line at its
   place in the words; on a short card with one picture it is the card picture.
   A picture over 500 KB stays behind. A document card leaves with the label
-  `syncraftKind=doc` and comes back as a document card. A code note, a note
+  `syncraftKind=doc` and comes back as a document card. When the page of the
+  book is already here, the import asks: update that page, or make a new one.
+  An update matches cards by note id, keeps every card where it is, and changes
+  only the cards with a tick. A card changed on the board starts unticked. A code note, a note
   over 600 lines and a group over 20,000 letters keep their whole file on a
   file line (or a group file), and the export writes that file back as it
   was. A note longer than one document card becomes a group of parts
