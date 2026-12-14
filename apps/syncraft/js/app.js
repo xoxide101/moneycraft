@@ -10575,6 +10575,74 @@ function makeBoardMapDoc() {
   toast('Map added as a document card: ' + map.order.length + ' cards in ' + (map.numbers.size ? 'the chains' : 'no chains') + '.');
 }
 
+// The changes another tool can send. Keep this list next to the code that
+// reads it in agentDispatch(), so a new action is easy to add in both places.
+const API_ACTIONS = [
+  ['addCard', 'a new card, with text, a title, a size and a colour'],
+  ['moveCard', 'a new x and y for one card'],
+  ['setCard', 'a new title, text, tags or colour for one card'],
+  ['deleteCard', 'one card, by id'],
+  ['openBoard', 'the board to open, by page id'],
+  ['openSection', 'a section of the library, by name'],
+  ['undo', 'one step back'],
+  ['redo', 'one step forward'],
+];
+
+// A document card that lists the ways another tool reads and changes the
+// board, and the two servers the app can talk to. It changes no setting.
+function makeApiMapDoc() {
+  const sections = [];
+  const add = (kind, text, extra = {}) => {
+    if (sections.length >= DOC_SECTIONS_MAX) return;
+    sections.push({ id: uid(), kind, text: String(text).slice(0, 400), checked: false, ...extra });
+  };
+  add('h1', 'API and AI links');
+  add('p', 'What another tool can read and change on this board, and the two servers.');
+  add('h2', 'Read the board');
+  add('bullet', 'window.__SYNCRAFT__.getState() gives the board as JSON: cards, strings, counts, tags, words and the tree.');
+  add('bullet', 'index.html?export=state shows the same JSON as a plain page.');
+  add('bullet', 'The menu item Copy agent snapshot puts that JSON on the clipboard.');
+  add('bullet', 'window.__SYNCRAFT__.getInferredTree() gives the tree on its own, with a reason for each branch.');
+  add('h2', 'Change the board');
+  add('p', 'window.__SYNCRAFT__.dispatch(action) makes one change. A list of actions makes a batch, and answers with one result for each.');
+  for (const [name, what] of API_ACTIONS) add('bullet', name + ' · ' + what);
+  add('h2', 'Storage in this browser');
+  add('bullet', 'localStorage key syncraft.v1 holds the whole work, as the fast copy.');
+  add('bullet', 'IndexedDB syncraft-db, row current, holds the same work as the second copy.');
+  add('bullet', 'The newer of the two copies wins on start. Every key starts with syncraft.');
+  add('h2', 'The optional server');
+  add('p', 'No call is made until localStorage syncraft.sync holds a url. The server keeps one document for each board.');
+  add('bullet', 'GET /boards/{id} answers the saved document and its revision, or 404 for a new board.');
+  add('bullet', 'PUT /boards/{id} sends the whole document, with If-Match holding the revision.');
+  add('bullet', 'A 409 or 412 answer means another copy got there first.');
+  add('h2', 'The clip-art server');
+  add('bullet', '/api/info says the server answers. /api/items lists pictures. /api/categories lists the groups.');
+  add('h2', 'Where it lives');
+  add('bullet', 'js/app.js · agentSnapshot(), agentDispatch(), the ?export=state page');
+  add('bullet', 'js/core/sync.js and js/core/storage.js · the two servers and the copies');
+  add('bullet', 'js/vendor/clipart-picker.js · the clip-art calls');
+  add('bullet', 'docs/API-MAP.md · the same map as a page, drawn with Mermaid');
+  mark();
+  const box = viewBox();
+  const at = boardCenter();
+  const p = freeSpot(box ? (box.left + box.right) / 2 : at.x, box ? box.top + 210 : at.y, 360, 380);
+  const card = makeNote('', p.x - 180, p.y - 190, 360, 380, 'violet', { parentId: viewParent || null });
+  card.title = 'API and AI links';
+  card.kind = 'doc';
+  card.list = null;
+  card.doc = { sections };
+  activeNotes().push(card);
+  sel = card.id;
+  selected = new Set([card.id]);
+  persist();
+  renderAll();
+  if (nudgeIntoPlace(card)) {
+    persist();
+    renderAll();
+  }
+  toast('API map added as a document card.');
+}
+
 // A document holds sections: headings, text, bullets, numbers, checks.
 function makeDoc(noteId) {
   const note = findActiveNote(noteId);
@@ -11870,6 +11938,7 @@ const APP_MENUS = {
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
     { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
     { label: 'Map this board as a document', action: makeBoardMapDoc },
+    { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
@@ -11911,6 +11980,7 @@ const APP_MENUS = {
     { label: 'Add a file…', action: () => $('capture-file-input').click() },
     { label: 'Attach a document…', action: pickDocFile, hint: 'md, txt, docx' },
     { label: 'Map this board as a document', action: makeBoardMapDoc },
+    { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { sep: true },
     { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
     { label: 'Combine selected boxes', action: combineSelected },
@@ -12025,6 +12095,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'import') fileInput.click();
   else if (action === 'sample') loadExampleWork();
   else if (action === 'map-doc') makeBoardMapDoc();
+  else if (action === 'api-doc') makeApiMapDoc();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();

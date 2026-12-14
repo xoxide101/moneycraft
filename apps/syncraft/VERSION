@@ -2,6 +2,12 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A map of the API and the AI links (build 73). `⋯` › `Map the API and the AI
+links` makes a document card. It lists what another tool can read, the eight
+changes `dispatch()` takes, the two copies in this browser, the optional server
+and the clip-art calls, with the file of each part. The page `docs/API-MAP.md`
+draws the same map with Mermaid, so GitHub shows it as pictures.
+
 A map of the board as a document (build 72). `File` › `Map this board as a
 document` makes a new document card. It holds a heading for each chain with its
 number, an indented line for each card under it, then the two-way pairs, the
