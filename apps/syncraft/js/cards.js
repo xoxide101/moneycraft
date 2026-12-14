@@ -242,6 +242,16 @@ export function docBody(note, ctx) {
       file.dataset.docFile = sec.id;
       file.textContent = (sec.file && sec.file.name ? '\ud83d\udcce ' + sec.file.name : '\ud83d\udcce Attach a file');
       file.title = sec.file ? 'Open or save ' + sec.file.name : 'Attach a file to this line';
+      // A picture shows on its line. The name under it opens or saves it.
+      if (sec.file && /^image\//.test(sec.file.type || '') && /^data:image\//.test(sec.file.data || '')) {
+        const pic = document.createElement('img');
+        pic.className = 'doc-pic';
+        pic.src = sec.file.data;
+        pic.alt = sec.file.name || 'Picture';
+        pic.loading = 'lazy';
+        pic.draggable = false;
+        text.append(pic);
+      }
       text.append(file);
     } else {
       text.append(ctx.inlineNode(sec.text));

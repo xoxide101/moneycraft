@@ -6,7 +6,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=24';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=31';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=32';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -7951,7 +7951,8 @@ function bookRows(sheetXml, sharedXml) {
 }
 
 // A .docx or .xlsx file is a zip. Read the entries that match a name test.
-async function zipReadText(file, pick) {
+// An entry that passes the bytes test comes back as bytes, not as text.
+async function zipReadText(file, pick, asBytes = () => false) {
   if (typeof DecompressionStream !== 'function') return {};
   const buf = new Uint8Array(await file.arrayBuffer());
   const view = new DataView(buf.buffer);
@@ -7984,10 +7985,12 @@ async function zipReadText(file, pick) {
     const localExtra = view.getUint16(localAt + 28, true);
     const start = localAt + 30 + localName + localExtra;
     const data = buf.subarray(start, start + size);
-    if (method === 0) out[name] = decoder.decode(data);
+    const raw = asBytes(name);
+    if (method === 0) out[name] = raw ? data.slice() : decoder.decode(data);
     else if (method === 8) {
       const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      out[name] = await new Response(stream).text();
+      const res = new Response(stream);
+      out[name] = raw ? new Uint8Array(await res.arrayBuffer()) : await res.text();
     }
   }
   return out;
@@ -14113,6 +14116,23 @@ function trilliumKey(name) {
   return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+// The mark of a picture line in the words of a note: [[picture:file name]].
+const TRILLIUM_PIC = '[[picture:';
+const TRILLIUM_PIC_RE = /^\[\[picture:(.+)\]\]$/;
+// The biggest picture a card keeps. A doc line holds 700 000 letters.
+const TRILLIUM_PIC_BYTES = 500 * 1024;
+const PIC_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif' };
+
+function picMime(name) {
+  return PIC_MIME[String(name || '').toLowerCase().split('.').pop()] || '';
+}
+
+function bytesDataUrl(bytes, mime) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return 'data:' + mime + ';base64,' + btoa(bin);
+}
+
 // The words of one HTML note, block by block. A heading stays a heading, a
 // bullet stays a bullet, and the title line is dropped (the card has it).
 function trilliumWords(html) {
@@ -14122,7 +14142,14 @@ function trilliumWords(html) {
   if (!box) return '';
   const parts = [];
   let size = 0;
-  for (const el of box.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td')) {
+  for (const el of box.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td,img')) {
+    // A picture keeps its place as a line of its own. The import puts the
+    // picture there.
+    if (el.tagName === 'IMG') {
+      const src = String(el.getAttribute('src') || '').trim();
+      if (src && !/^(https?:|data:)/i.test(src)) parts.push(TRILLIUM_PIC + src + ']]');
+      continue;
+    }
     if (el.tagName === 'H1') continue;
     if (el.tagName !== 'TD' && el.closest('td')) continue;
     if (el.tagName === 'LI' && el.closest('li') !== el) continue;
@@ -14136,16 +14163,48 @@ function trilliumWords(html) {
     if (size >= NOTE_TEXT_MAX) break;
   }
   // Some notes hold their words in plain boxes, with no heading and no
-  // paragraph. Take the words of the whole note then.
-  if (!parts.length) {
-    return String(box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_TEXT_MAX);
+  // paragraph. Take the words of the whole note then, and the pictures after.
+  if (!parts.some((line) => !line.startsWith(TRILLIUM_PIC))) {
+    const words = String(box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_TEXT_MAX);
+    return [words, ...parts].filter(Boolean).join('\n\n');
   }
   return parts.join('\n\n').slice(0, NOTE_TEXT_MAX);
 }
 
+function picFile(pic, i) {
+  return { id: 'att-' + i, name: pic.name, type: pic.type, size: Math.round((pic.data.length - pic.data.indexOf(',') - 1) * 0.75), data: pic.data };
+}
+
+// Turn each picture line of a document into a file line that holds the
+// picture. A picture that did not come along drops its line. A picture with
+// no line of its own (a cover picture) goes at the end.
+function picSections(sections, notePics) {
+  const bySrc = new Map(notePics.filter((pic) => pic.src).map((pic) => [pic.src, pic]));
+  const used = new Set();
+  const out = [];
+  for (const sec of sections) {
+    const hit = TRILLIUM_PIC_RE.exec(String(sec.text || '').trim());
+    if (!hit) {
+      out.push(sec);
+      continue;
+    }
+    const pic = bySrc.get(hit[1]);
+    if (!pic || used.has(pic.path)) continue;
+    used.add(pic.path);
+    out.push({ ...sec, kind: 'file', text: pic.name, file: { name: pic.name, type: pic.type, data: pic.data } });
+  }
+  for (const pic of notePics) {
+    if (used.has(pic.path) || out.length >= DOC_SECTIONS_MAX) continue;
+    used.add(pic.path);
+    out.push({ id: uid(), kind: 'file', text: pic.name, checked: false, file: { name: pic.name, type: pic.type, data: pic.data } });
+  }
+  return out;
+}
+
 async function importTrillium(file) {
   if (!file) return;
-  const entries = await zipReadText(file, (name) => /(^|\/)!!!meta\.json$/i.test(name) || /\.(html?|txt)$/i.test(name));
+  const entries = await zipReadText(file, (name) => /(^|\/)!!!meta\.json$/i.test(name) || /\.(html?|txt)$/i.test(name) || Boolean(picMime(name)),
+    (name) => Boolean(picMime(name)));
   const metaName = Object.keys(entries).find((name) => /(^|\/)!!!meta\.json$/i.test(name));
   if (!metaName) {
     toast('That zip has no Trillium tree file. Export it again as HTML.');
@@ -14166,9 +14225,16 @@ async function importTrillium(file) {
 
   // A note's words sit in the folder of its parent, in a file whose name
   // starts with the note title. Titles lose some marks, so compare loosely.
+  // The tree file names the file of each note (dataFileName). An older export
+  // may not, so look for it by its title then.
   const byDir = new Map();
+  const pics = new Map();
   for (const [name, text] of Object.entries(entries)) {
     const path = String(name).replace(/^\.\//, '');
+    if (text instanceof Uint8Array) {
+      pics.set(path, text);
+      continue;
+    }
     const cut = path.lastIndexOf('/');
     const dir = cut < 0 ? '' : path.slice(0, cut);
     const base = cut < 0 ? path : path.slice(cut + 1);
@@ -14177,13 +14243,71 @@ async function importTrillium(file) {
     byDir.get(dir).push({ base, text });
   }
   const wordsOf = (node, dir) => {
+    const list = byDir.get(dir) || [];
+    let hit = node.dataFileName ? list.find((item) => item.base === node.dataFileName) : null;
     const want = trilliumKey(node.dirFileName || node.title || '');
-    if (!want) return '';
-    const hit = (byDir.get(dir) || []).find((item) => trilliumKey(item.base.replace(/\.(html?|txt)$/i, '')).startsWith(want));
+    if (!hit && !want) return '';
+    if (!hit) hit = list.find((item) => trilliumKey(item.base.replace(/\.(html?|txt)$/i, '')).startsWith(want));
     if (!hit) return '';
     if (/\.html?$/i.test(hit.base)) return trilliumWords(hit.text);
     return String(hit.text || '').replace(/\r\n?/g, '\n').trim().slice(0, NOTE_TEXT_MAX);
   };
+
+  // A picture sits next to the file of its note. A link in the note can go up
+  // a folder, so walk the path. A picture that is too big stays behind.
+  let picsIn = 0;
+  let picsLeft = 0;
+  const picAt = (dir, src) => {
+    let name = String(src || '');
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      /* keep the name as it is */
+    }
+    const parts = String(dir).split('/').filter(Boolean);
+    for (const step of name.split(/[?#]/)[0].split('/')) {
+      if (step === '..') parts.pop();
+      else if (step && step !== '.') parts.push(step);
+    }
+    const bytes = pics.get(parts.join('/'));
+    const type = picMime(name);
+    if (!bytes || !type) return null;
+    if (bytes.length > TRILLIUM_PIC_BYTES) {
+      picsLeft += 1;
+      return null;
+    }
+    return { path: parts.join('/'), name: parts[parts.length - 1].slice(0, 120), type, data: bytesDataUrl(bytes, type) };
+  };
+  // The pictures of one note, in the order of its words. A picture the words
+  // do not show (a cover picture) comes after them. The small site icon stays out.
+  const picsOf = (node, dir, words) => {
+    const out = [];
+    const seen = new Set();
+    for (const line of String(words || '').split('\n')) {
+      const hit = TRILLIUM_PIC_RE.exec(line.trim());
+      const pic = hit && picAt(dir, hit[1]);
+      if (pic && !seen.has(pic.path)) {
+        seen.add(pic.path);
+        out.push({ ...pic, src: hit[1] });
+      }
+    }
+    for (const item of node.attachments || []) {
+      if (!/^image\//.test(String(item.mime || '')) || item.role === 'favicon' || !item.dataFileName) continue;
+      const pic = picAt(dir, item.dataFileName);
+      if (pic && !seen.has(pic.path)) {
+        seen.add(pic.path);
+        out.push({ ...pic, src: '' });
+      }
+    }
+    return out;
+  };
+  const dropPicLines = (words) => String(words || '').split('\n\n')
+    .filter((line) => !TRILLIUM_PIC_RE.test(line.trim())).join('\n\n').trim();
+  const isDocLabel = (node) => (node.attributes || []).some((item) => item && item.type === 'label' && item.name === 'syncraftKind' && item.value === 'doc');
+  const picCapture = (pic) => ({
+    type: 'Image', form: CAPTURE_FORM.Image || 'Sketch', linkId: null, linkLabel: '', linkKind: '',
+    fileName: pic.name, mime: pic.type, image: pic.data, alt: pic.name,
+  });
 
   const palette = ['yellow', 'sky', 'green', 'coral', 'amber', 'purple'];
   const kidsOf = (node) => [...(node.children || [])]
@@ -14195,7 +14319,10 @@ async function importTrillium(file) {
   // list. The call returns the lowest point of the part it placed.
   const makeCard = (node, x, y, parentId, depth, dir) => {
     const title = String(node.title || '').trim() || 'Untitled note';
-    const words = wordsOf(node, dir);
+    const rich = wordsOf(node, dir);
+    const words = dropPicLines(rich);
+    const notePics = picsOf(node, dir, rich);
+    picsIn += notePics.length;
     const kids = kidsOf(node);
     const color = palette[depth % palette.length];
     const src = {
@@ -14210,6 +14337,7 @@ async function importTrillium(file) {
     if (kids.length) {
       const group = makeIndex(title, x, y, parentId || null, color);
       if (words) group.text = words.slice(0, 4000);
+      if (notePics.length) group.attachments = notePics.slice(0, ATTACH_MAX).map(picFile);
       group.trillium = src;
       nodes.push(group);
       groups += 1;
@@ -14228,14 +14356,21 @@ async function importTrillium(file) {
       return { id: group.id, bottom: Math.max(y + group.h, down - 26), right };
     }
     let note;
-    // A long note reads as a document; a short one reads on its card.
-    if (words && (words.length > 1200 || words.split('\n').filter(Boolean).length > 14)) {
+    // A long note reads as a document; a short one reads on its card. A note
+    // with more than one picture is a document too, with each picture on its
+    // own line. A card that left Syncraft as a document comes back as one.
+    if (isDocLabel(node) || notePics.length > 1
+      || (words && (words.length > 1200 || words.split('\n').filter(Boolean).length > 14))) {
       note = makeNote('', x, y, 300, 220, color, { parentId: parentId || null, title });
       note.kind = 'doc';
-      note.doc = { sections: sectionsFromText(words) };
+      note.doc = { sections: picSections(sectionsFromText(rich), notePics) };
       note.h = Math.max(220, Math.min(700, (note.doc.sections.length || 1) * 26 + 60));
     } else {
       note = makeNote(words, x, y, 280, words ? 190 : 120, color, { parentId: parentId || null, title });
+      if (notePics.length) {
+        note.capture = picCapture(notePics[0]);
+        note.h = Math.max(note.h, 280);
+      }
     }
     note.trillium = src;
     nodes.push(note);
@@ -14286,7 +14421,9 @@ async function importTrillium(file) {
   }
   renderAll();
   fitSoon();
-  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards.`);
+  const picWords = picsIn ? `, ${picsIn} pictures` : '';
+  const leftWords = picsLeft ? ` ${picsLeft} pictures were too big to bring.` : '';
+  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards${picWords}.${leftWords}`);
 }
 
 /* --------------------------------------------- trillium (make a zip back) */
@@ -14315,7 +14452,7 @@ function zipOf(files) {
   let at = 0;
   for (const file of files) {
     const nameBytes = encoder.encode(file.name);
-    const data = encoder.encode(file.text);
+    const data = file.bytes || encoder.encode(file.text);
     const crc = crc32(data);
     const head = new Uint8Array(30 + nameBytes.length);
     const hv = new DataView(head.buffer);
@@ -14364,6 +14501,8 @@ function zipOf(files) {
 function trilliumHtml(name, words) {
   const lines = String(words || '').split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const body = lines.map((line) => {
+    const pic = TRILLIUM_PIC_RE.exec(line);
+    if (pic) return '<p><img src="' + esc(encodeURI(pic[1])) + '" alt="' + esc(pic[1]) + '"></p>';
     const head = /^(#{1,6})\s+(.*)$/.exec(line);
     if (head) return `<h${head[1].length}>${esc(head[2])}</h${head[1].length}>`;
     if (/^[-*]\s+/.test(line)) return '<ul><li>' + esc(line.replace(/^[-*]\s+/, '')) + '</li></ul>';
@@ -14374,9 +14513,15 @@ function trilliumHtml(name, words) {
     + '</h1>\n<div class="ck-content">\n' + body + '\n</div>\n</div>\n</body>\n</html>\n';
 }
 
-function noteWords(note) {
+// The words of a card as lines. A picture is a picture line; picRef gives the
+// file name the picture has in the zip.
+function noteWords(note, picRef = () => '') {
   if (note.doc && (note.doc.sections || []).length) {
     return note.doc.sections.map((line) => {
+      if (line.kind === 'file' && line.file) {
+        const ref = picRef(line.file);
+        if (ref) return TRILLIUM_PIC + ref + ']]';
+      }
       if (line.kind === 'h1' || line.kind === 'h2' || line.kind === 'h3') return '## ' + String(line.text || '');
       if (line.kind === 'bullet') return '- ' + String(line.text || '');
       return String(line.text || '');
@@ -14433,7 +14578,31 @@ function exportTrillium() {
     const kids = sortedKids(note.id);
     const isGroup = note.class === 'index' || kids.length > 0;
     const path = [...dir, folder];
-    files.push({ name: path.join('/') + '.html', text: trilliumHtml(title, noteWords(note)) });
+    // Each picture goes in the folder of the note, with the note name in
+    // front, as Trillium does it. The tree file lists it as an attachment.
+    const attachments = [];
+    const picRef = (pic) => {
+      if (!pic || !/^image\//.test(pic.type || pic.mime || '') || !/^data:/.test(pic.data || pic.image || '')) return '';
+      const type = pic.type || pic.mime;
+      let base = trilliumSafe(pic.name || pic.fileName || '') || 'picture';
+      if (!picMime(base)) base += '.' + (Object.keys(PIC_MIME).find((ext) => PIC_MIME[ext] === type) || 'png');
+      let name = folder + '_' + base;
+      for (let n = 1; usedNames.has(name.toLowerCase()); n += 1) name = `${n}_${folder}_${base}`;
+      usedNames.add(name.toLowerCase());
+      files.push({ name: [...dir, name].join('/'), bytes: dataUrlBytes(pic.data || pic.image) });
+      attachments.push({ attachmentId: newId({}), title: pic.name || pic.fileName || 'picture', role: 'image', mime: type, position: (attachments.length + 1) * 10, dataFileName: name });
+      return name;
+    };
+    let words = noteWords(note, picRef);
+    if (note.capture && note.capture.image) {
+      const ref = picRef({ name: note.capture.fileName, type: String(note.capture.image).slice(5).split(/[;,]/)[0], data: note.capture.image });
+      if (ref) words = (TRILLIUM_PIC + ref + ']]\n' + words).trim();
+    }
+    for (const item of cleanAttachments(note.attachments)) {
+      const ref = picRef(item);
+      if (ref) words = (words + '\n' + TRILLIUM_PIC + ref + ']]').trim();
+    }
+    files.push({ name: path.join('/') + '.html', text: trilliumHtml(title, words) });
     const node = {
       isClone: false,
       noteId: id,
@@ -14444,8 +14613,11 @@ function exportTrillium() {
       isExpanded: false,
       type: isGroup ? 'book' : 'text',
       mime: isGroup ? '' : 'text/html',
-      attributes: [],
-      attachments: [],
+      attributes: note.kind === 'doc' && !isGroup
+        ? [{ type: 'label', name: 'syncraftKind', value: 'doc', isInheritable: false, position: 10 }]
+        : [],
+      attachments,
+      dataFileName: folder + '.html',
       dirFileName: folder,
       children: [],
     };

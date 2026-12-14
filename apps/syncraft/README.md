@@ -118,7 +118,8 @@ Then open `http://localhost:8000/`.
   makes one page for the book. A note with children is a group, a note with
   words is a card, and a long note is a document card. Each card keeps the
   Trillium note id and path, so **File › Send this page to Trillium…** can send
-  the same tree back out as a zip.
+  the same tree back out as a zip. Pictures come along both ways, and a
+  document card stays a document card.
 - The top bar, capture dialog and editor use the same 16-colour selector. The
   last button opens the Craft colour tool for any other colour. The colour sets
   the card, the sub category dot and the information edge.
