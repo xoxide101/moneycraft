@@ -39,12 +39,12 @@ echo "--- version marks"
 stale=""
 for file in $(git diff --name-only HEAD -- "$app/js" "$app/app.css" | sed "s|^$app/||"); do
   base="$(basename "$file")"
-  if ! grep -q "$base?v=" "$app/index.html"; then
+  if ! grep -q "$base?v=" "$app/index.html" "$app/js/app.js"; then
     stale="$stale $file"
   fi
 done
 if [ -n "$stale" ]; then
-  echo "These files changed. Bump their ?v= mark in $app/index.html:$stale" >&2
+  echo "These files changed. Bump their ?v= mark (index.html, or the import line in js/app.js):$stale" >&2
   exit 1
 fi
 
