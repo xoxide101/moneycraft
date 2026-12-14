@@ -214,6 +214,10 @@ function clearFromDock() {
 }
 
 // A wheel turn changes the zoom many times. Save it once, a moment later.
+// The long documents whose every line is drawn. Only the screen uses it; it
+// is not saved.
+const docShown = new Set();
+
 function persistZoomSoon() {
   clearTimeout(zoomSaveTimer);
   zoomSaveTimer = setTimeout(persist, 400);
@@ -12866,7 +12870,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-more], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -12904,7 +12908,7 @@ canvas.addEventListener('click', (event) => {
     setTagFilter(tagEl.dataset.tag);
     return;
   }
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-more], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -12919,6 +12923,10 @@ canvas.addEventListener('click', (event) => {
   else if (action.dataset.docAdd) addDocSection(note.id);
   else if (action.dataset.docHl) toggleDocHighlight(note.id, action.dataset.docHl);
   else if (action.dataset.docFold) toggleDocFold(note.id, action.dataset.docFold);
+  else if (action.dataset.docMore) {
+    docShown.add(note.id);
+    renderBoard();
+  }
   else if (action.dataset.docIndent) shiftDocDepth(note.id, action.dataset.docIndent, 1);
   else if (action.dataset.docOutdent) shiftDocDepth(note.id, action.dataset.docOutdent, -1);
   else if (action.dataset.listFold) toggleListFold(note.id);
@@ -16640,6 +16648,7 @@ function noteEl(note) {
     excerptSource,
     applyMarks,
     inkTarget: cardInkId,
+    docShown,
     displayTitle,
     inlineNode,
     formatDate,

@@ -140,6 +140,9 @@ export function listAnchorBtn(anchor) {
 // and the title has one anchor for the whole list.
 // A document card: headings, paragraphs, bullets, checks and highlights.
 // Each section is a string end, just like a list item.
+// The lines a long document draws on the board before its "Show more" button.
+const DOC_DRAW_FIRST = 80;
+
 export function docBody(note, ctx) {
   const body = document.createElement('div');
   body.className = 'doc-body';
@@ -171,10 +174,20 @@ export function docBody(note, ctx) {
   // A collapsed heading hides the lines under it until the next line at its
   // own level or above.
   let hideBelow = -1;
+  // A long document draws its first lines only, so a board with long cards
+  // stays quick. A button under them draws the rest. No line is lost.
+  const allShown = !ctx.docShown || ctx.docShown.has(note.id);
+  let drawn = 0;
+  let notDrawn = 0;
   note.doc.sections.forEach((sec, index) => {
     const depth = Math.min(5, Math.max(0, Number(sec.depth) || 0));
     if (hideBelow >= 0 && depth > hideBelow) return;
     hideBelow = -1;
+    if (!allShown && drawn >= DOC_DRAW_FIRST) {
+      notDrawn += 1;
+      return;
+    }
+    drawn += 1;
     if (sec.kind !== 'num') numRun = 0;
     const row = document.createElement('div');
     row.className = 'doc-sec doc-' + sec.kind;
@@ -326,6 +339,15 @@ export function docBody(note, ctx) {
     body.append(row);
     if (sec.collapsed && (sec.kind === 'h1' || sec.kind === 'h2')) hideBelow = depth;
   });
+  if (notDrawn) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'doc-more';
+    more.dataset.docMore = '1';
+    more.textContent = 'Show ' + notDrawn + ' more lines';
+    more.title = 'Draw every line of this document';
+    body.append(more);
+  }
   if (!note.doc.sections.length) {
     const empty = document.createElement('p');
     empty.className = 'list-empty';

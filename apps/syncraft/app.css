@@ -4842,6 +4842,18 @@ colour, so any colour works. */
   cursor: pointer;
 }
 
+.doc-more {
+  display: block;
+  margin: 6px auto 2px;
+  padding: 3px 10px;
+  font: 600 10px var(--ui);
+  color: #1864ab;
+  background: #e7f1fb;
+  border: 1px solid #b9d4ee;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
 /* A picture on a doc line. It keeps its shape and fits the card. */
 .doc-pic {
   display: block;
