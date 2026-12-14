@@ -104,6 +104,19 @@ export function noteKindBadge(note) {
   return badge;
 }
 
+// The source of a literature note: who wrote it, what it is, and the page.
+export function noteSource(note) {
+  const src = note.source;
+  if (!src) return null;
+  const bits = [src.author, src.title, src.page ? 'p. ' + src.page : ''].filter(Boolean);
+  if (!bits.length) return null;
+  const line = document.createElement('div');
+  line.className = 'note-source';
+  line.textContent = 'Source: ' + bits.join(', ');
+  line.title = 'Right-click the card to change the source';
+  return line;
+}
+
 export function noteInfoLine(note) {
   if (!String(note.info || '').trim()) return null;
   const info = document.createElement('div');
@@ -979,6 +992,8 @@ export function renderNote(note, ctx) {
   el.append(title, noteSubLine(note));
   const kindBadge = noteKindBadge(note);
   if (kindBadge) el.append(kindBadge);
+  const source = noteSource(note);
+  if (source) el.append(source);
   const info = noteInfoLine(note);
   if (info) el.append(info);
   const tags = noteTags(note);

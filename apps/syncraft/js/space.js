@@ -221,17 +221,8 @@ export function openSpace(data) {
     const oz = focus ? focus.z : 0;
     const cosY = Math.cos(yaw); const sinY = Math.sin(yaw);
     const cosP = Math.cos(pitch); const sinP = Math.sin(pitch);
-    // A focused card fills the view with its own neighbours, not the whole map.
-    let watched = nodes;
-    if (focusId) {
-      const keep = new Set([focusId]);
-      for (const edge of edges) {
-        if (edge.from === focusId) keep.add(edge.to);
-        else if (edge.to === focusId) keep.add(edge.from);
-      }
-      const near = nodes.filter((node) => keep.has(node.id));
-      if (near.length > 1) watched = near;
-    }
+    // The whole map stays in view, at any angle and around any focus.
+    const watched = nodes;
     let extX = 1;
     let extY = 1;
     for (const node of watched) {
@@ -541,7 +532,9 @@ export function openSpace(data) {
       ? 'Focus: ' + (node.num ? node.num + ' · ' : '') + node.title + ' · drag to turn · wheel to zoom · click the empty space to go back'
       : restHint;
     showFoot(node);
-    tip.hidden = true;
+    // A finger cannot hover, so a tap opens the details at the point touched.
+    if (node && event.pointerType === 'touch') showTip(node, event);
+    else tip.hidden = true;
     schedule();
   };
   const onWheel = (event) => {

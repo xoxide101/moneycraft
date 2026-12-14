@@ -785,6 +785,13 @@ export function cleanNotes(list) {
       subcategory: truncateTitle(n.subcategory) || 'General',
       info: String(n.info == null ? '' : n.info).slice(0, 2000),
       noteKind: n.noteKind === 'fleeting' || n.noteKind === 'literature' || n.noteKind === 'permanent' ? n.noteKind : '',
+      source: n.source && typeof n.source === 'object'
+        ? {
+          author: String(n.source.author == null ? '' : n.source.author).slice(0, 120),
+          title: String(n.source.title == null ? '' : n.source.title).slice(0, 200),
+          page: String(n.source.page == null ? '' : n.source.page).slice(0, 40),
+        }
+        : null,
       tags: cleanTags(n.tags),
       todos: cleanTodos(n.todos),
       stage: cleanStage(n.stage, n.class === 'index' ? 'index' : 'note'),

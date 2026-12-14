@@ -4,11 +4,11 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=21';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=22';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=29';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=30';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
-import { openSpace } from './space.js?v=15';
+import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -10475,6 +10475,7 @@ function linkMenuItems(target) {
       note && note.class !== 'index' && activeLinks().some((link) => link.from === note.id || link.to === note.id)
         ? { key: 'draft', label: 'Make a draft from this chain' }
         : null,
+      note && note.class !== 'index' ? { key: 'source', label: 'Add the source…' } : null,
       note && note.class !== 'index' ? { key: 'kind-fleeting', label: (note.noteKind === 'fleeting' ? '✓ ' : '') + 'Note type: fleeting' } : null,
       note && note.class !== 'index' ? { key: 'kind-literature', label: (note.noteKind === 'literature' ? '✓ ' : '') + 'Note type: literature' } : null,
       note && note.class !== 'index' ? { key: 'kind-permanent', label: (note.noteKind === 'permanent' ? '✓ ' : '') + 'Note type: permanent' } : null,
@@ -10598,6 +10599,7 @@ function openAiPanel() {
         <button type="button" class="ai-chip" data-ai-ask="What is missing here? Name the gaps and the cards that show them.">Gaps</button>
         <button type="button" class="ai-chip" data-ai-ask="What are the next three steps, in order?">Next steps</button>
         <button type="button" class="ai-chip" data-ai-ask="Which cards belong together, and which string should join them?">Connections</button>
+        <button type="button" class="ai-chip" data-ai-ask="Look at this board and say how to organise it. Name the groups, the cards in each group, and the strings to add. Answer as short numbered lines.">Organise</button>
       </div>
       <textarea id="ai-question" rows="3" class="ai-question" placeholder="Ask about this board"></textarea>
       <pre id="ai-reply" class="ai-reply" hidden></pre>
@@ -10906,6 +10908,70 @@ function makeBoardMapDoc() {
     renderAll();
   }
   toast('Map added as a document card: ' + map.order.length + ' cards in ' + (map.numbers.size ? 'the chains' : 'no chains') + '.');
+}
+
+// A literature note says where it came from: the author, the title, the page.
+function setNoteSource(noteId, src) {
+  const note = findActiveNote(noteId);
+  if (!note || note.class === 'index') return;
+  const clean = {
+    author: String(src.author || '').trim().slice(0, 120),
+    title: String(src.title || '').trim().slice(0, 200),
+    page: String(src.page || '').trim().slice(0, 40),
+  };
+  mark();
+  if (clean.author || clean.title || clean.page) note.source = clean;
+  else delete note.source;
+  persist();
+  renderAll();
+  toast(note.source ? 'The source is on the card.' : 'The source is off this card.');
+}
+
+let sourceDialog = null;
+let sourceFor = '';
+
+function openSourceDialog(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note) return;
+  const src = note.source || { author: '', title: '', page: '' };
+  sourceFor = note.id;
+  if (!sourceDialog) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'dialog note-source-dialog';
+    dialog.innerHTML = `
+      <div class="ai-form">
+        <div class="ai-head"><b>Source of this note</b><button type="button" class="btn" id="src-close">Close</button></div>
+        <p class="ai-note">A literature note keeps the words of a source. These words sit under the card title.</p>
+        <div class="ai-row"><span>Author</span><input id="src-author" type="text" autocomplete="off" maxlength="120" placeholder="Sönke Ahrens" /></div>
+        <div class="ai-row"><span>Title</span><input id="src-title" type="text" autocomplete="off" maxlength="200" placeholder="How to Take Smart Notes" /></div>
+        <div class="ai-row"><span>Page</span><input id="src-page" type="text" autocomplete="off" maxlength="40" placeholder="42" /></div>
+        <div class="ai-actions">
+          <button type="button" class="btn" id="src-clear">Take off</button>
+          <button type="button" class="btn primary" id="src-save">Save</button>
+        </div>
+      </div>
+    `;
+    document.body.append(dialog);
+    sourceDialog = dialog;
+    dialog.querySelector('#src-close').addEventListener('click', () => dialog.close());
+    dialog.querySelector('#src-clear').addEventListener('click', () => {
+      setNoteSource(sourceFor, {});
+      dialog.close();
+    });
+    dialog.querySelector('#src-save').addEventListener('click', () => {
+      setNoteSource(sourceFor, {
+        author: dialog.querySelector('#src-author').value,
+        title: dialog.querySelector('#src-title').value,
+        page: dialog.querySelector('#src-page').value,
+      });
+      dialog.close();
+    });
+  }
+  sourceDialog.querySelector('#src-author').value = src.author || '';
+  sourceDialog.querySelector('#src-title').value = src.title || '';
+  sourceDialog.querySelector('#src-page').value = src.page || '';
+  sourceDialog.showModal();
+  sourceDialog.querySelector('#src-author').focus();
 }
 
 // The slip-box keeps three kinds of notes apart. This sets the kind of a card.
@@ -11363,6 +11429,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'draft' && target.kind === 'note') {
     makeDraftFromChain(target.noteId);
+    return;
+  }
+  if (key === 'source' && target.kind === 'note') {
+    openSourceDialog(target.noteId);
     return;
   }
   if (target.kind === 'note' && key.startsWith('kind-')) {

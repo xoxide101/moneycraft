@@ -6034,3 +6034,18 @@ body.space3d-on {
   opacity: 0.78;
   font-style: normal;
 }
+
+/* The source under a literature note. */
+.note-source {
+  margin-top: 2px;
+  font: 10.5px var(--ui, system-ui, sans-serif);
+  color: rgba(31, 34, 40, 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-source-dialog input {
+  width: 100%;
+  box-sizing: border-box;
+}
