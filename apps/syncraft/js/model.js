@@ -759,6 +759,10 @@ export function cleanTrillium(raw) {
     path: Array.isArray(raw.path) ? raw.path.slice(0, 8).map((part) => String(part).slice(0, 200)) : [],
     position: Number.isFinite(Number(raw.position)) ? Number(raw.position) : 0,
     type: String(raw.type || '').slice(0, 12),
+    mime: String(raw.mime || '').slice(0, 60),
+    // The name of the file line that holds the whole note, when the note was
+    // too long or was code.
+    whole: String(raw.whole || '').slice(0, 120),
   };
 }
 

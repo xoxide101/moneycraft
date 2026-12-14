@@ -14222,8 +14222,8 @@ function picSections(sections, notePics) {
 
 async function importTrillium(file) {
   if (!file) return;
-  const entries = await zipReadText(file, (name) => /(^|\/)!!!meta\.json$/i.test(name) || /\.(html?|txt)$/i.test(name) || Boolean(picMime(name)),
-    (name) => Boolean(picMime(name)));
+  // Read every file: a code note can have a file name with no ending.
+  const entries = await zipReadText(file, (name) => !name.endsWith('/'), (name) => Boolean(picMime(name)));
   const metaName = Object.keys(entries).find((name) => /(^|\/)!!!meta\.json$/i.test(name));
   if (!metaName) {
     toast('That zip has no Trillium tree file. Export it again as HTML.');
@@ -14257,19 +14257,39 @@ async function importTrillium(file) {
     const cut = path.lastIndexOf('/');
     const dir = cut < 0 ? '' : path.slice(0, cut);
     const base = cut < 0 ? path : path.slice(cut + 1);
-    if (!/\.(html?|txt)$/i.test(base)) continue;
     if (!byDir.has(dir)) byDir.set(dir, []);
     byDir.get(dir).push({ base, text });
   }
-  const wordsOf = (node, dir) => {
+  const fileOf = (node, dir) => {
     const list = byDir.get(dir) || [];
-    let hit = node.dataFileName ? list.find((item) => item.base === node.dataFileName) : null;
+    const hit = node.dataFileName ? list.find((item) => item.base === node.dataFileName) : null;
+    if (hit) return hit;
     const want = trilliumKey(node.dirFileName || node.title || '');
-    if (!hit && !want) return '';
-    if (!hit) hit = list.find((item) => trilliumKey(item.base.replace(/\.(html?|txt)$/i, '')).startsWith(want));
+    if (!want) return null;
+    return list.find((item) => /\.(html?|txt)$/i.test(item.base)
+      && trilliumKey(item.base.replace(/\.(html?|txt)$/i, '')).startsWith(want)) || null;
+  };
+  // A code note keeps its lines as code. A text note is read block by block.
+  const isCode = (node) => node.type === 'code';
+  const wordsOf = (node, dir) => {
+    const hit = fileOf(node, dir);
     if (!hit) return '';
-    if (/\.html?$/i.test(hit.base)) return trilliumWords(hit.text);
-    return String(hit.text || '').replace(/\r\n?/g, '\n').trim().split('\n').flatMap(splitLongLine).join('\n').slice(0, TRILLIUM_WORDS_MAX);
+    const raw = String(hit.text || '').replace(/\r\n?/g, '\n').trim();
+    if (isCode(node)) return raw ? '```\n' + raw.slice(0, TRILLIUM_WORDS_MAX) + '\n```' : '';
+    if (/\.html?$/i.test(hit.base) || (node.mime === 'text/html' && /<\w/.test(raw))) return trilliumWords(hit.text);
+    return raw.split('\n').flatMap(splitLongLine).join('\n').slice(0, TRILLIUM_WORDS_MAX);
+  };
+  // The whole file of a note that is too long for a card, as a file line. The
+  // card shows the first lines; the file line keeps every word.
+  const wholeOf = (node, dir, title) => {
+    const hit = fileOf(node, dir);
+    const raw = hit ? String(hit.text || '') : '';
+    const bytes = new TextEncoder().encode(raw);
+    if (!raw || bytes.length > TRILLIUM_PIC_BYTES) return null;
+    const html = !isCode(node) && /\.html?$/i.test(hit.base);
+    const type = html ? 'text/html' : 'text/plain';
+    const name = (trilliumSafe(title).slice(0, 100) || 'note') + (html ? '.html' : '.txt');
+    return { name, type, data: bytesDataUrl(bytes, type + ';charset=utf-8') };
   };
 
   // A picture sits next to the file of its note. A link in the note can go up
@@ -14353,6 +14373,7 @@ async function importTrillium(file) {
       path: [...String(dir).split('/').filter(Boolean), title].slice(-8),
       position: Number(node.notePosition) || 0,
       type: String(node.type || ''),
+      mime: String(node.mime || ''),
     };
     if (kids.length) {
       const group = makeIndex(title, x, y, parentId || null, color);
@@ -14379,12 +14400,18 @@ async function importTrillium(file) {
     // A long note reads as a document; a short one reads on its card. A note
     // with more than one picture is a document too, with each picture on its
     // own line. A card that left Syncraft as a document comes back as one.
-    if (isDocLabel(node) || notePics.length > 1
+    if (isDocLabel(node) || isCode(node) || notePics.length > 1
       || (words && (words.length > 1200 || words.split('\n').filter(Boolean).length > 14))) {
       note = makeNote('', x, y, 300, 220, color, { parentId: parentId || null, title });
       note.kind = 'doc';
       note.doc = { sections: picSections(sectionsFromText(rich), notePics) };
-      if (note.doc.sections.length >= DOC_SECTIONS_MAX || rich.length >= TRILLIUM_WORDS_MAX) cutNotes.push(title);
+      const full = note.doc.sections.length >= DOC_SECTIONS_MAX || rich.length >= TRILLIUM_WORDS_MAX;
+      const whole = (full || isCode(node)) && wholeOf(node, dir, title);
+      if (whole) {
+        if (note.doc.sections.length >= DOC_SECTIONS_MAX) note.doc.sections.length = DOC_SECTIONS_MAX - 1;
+        note.doc.sections.unshift({ id: uid(), kind: 'file', text: whole.name, checked: false, file: whole });
+        src.whole = whole.name;
+      } else if (full) cutNotes.push(title);
       note.h = Math.max(220, Math.min(700, (note.doc.sections.length || 1) * 26 + 60));
     } else {
       note = makeNote(words, x, y, 280, words ? 190 : 120, color, { parentId: parentId || null, title });
@@ -14617,7 +14644,14 @@ function exportTrillium() {
       attachments.push({ attachmentId: newId({}), title: pic.name || pic.fileName || 'picture', role: 'image', mime: type, position: (attachments.length + 1) * 10, dataFileName: name });
       return name;
     };
-    let words = noteWords(note, picRef);
+    // A long note or a code note keeps its whole file on a file line. That
+    // file goes back out as it came in.
+    const from = note.trillium || {};
+    const wholeLine = from.whole && note.doc
+      ? note.doc.sections.find((line) => line.kind === 'file' && line.file && line.file.name === from.whole)
+      : null;
+    const isCode = from.type === 'code' && !kids.length;
+    let words = wholeLine ? '' : noteWords(note, picRef);
     if (note.capture && note.capture.image) {
       const ref = picRef({ name: note.capture.fileName, type: String(note.capture.image).slice(5).split(/[;,]/)[0], data: note.capture.image });
       if (ref) words = (TRILLIUM_PIC + ref + ']]\n' + words).trim();
@@ -14626,7 +14660,18 @@ function exportTrillium() {
       const ref = picRef(item);
       if (ref) words = (words + '\n' + TRILLIUM_PIC + ref + ']]').trim();
     }
-    files.push({ name: path.join('/') + '.html', text: trilliumHtml(title, words) });
+    let dataFileName = folder + '.html';
+    if (isCode) {
+      dataFileName = folder + '.txt';
+      const code = wholeLine ? dataUrlText(wholeLine.file.data)
+        : (note.doc ? note.doc.sections.filter((line) => line.kind === 'code' || line.kind === 'p').map((line) => line.text).join('\n') : String(note.text || ''));
+      files.push({ name: [...dir, dataFileName].join('/'), text: code });
+    } else if (wholeLine && /html/.test(wholeLine.file.type)) {
+      files.push({ name: [...dir, dataFileName].join('/'), text: dataUrlText(wholeLine.file.data) });
+    } else {
+      if (wholeLine) words = dataUrlText(wholeLine.file.data);
+      files.push({ name: [...dir, dataFileName].join('/'), text: trilliumHtml(title, words) });
+    }
     const node = {
       isClone: false,
       noteId: id,
@@ -14635,17 +14680,17 @@ function exportTrillium() {
       notePosition: (index + 1) * 10,
       prefix: null,
       isExpanded: false,
-      type: isGroup ? 'book' : 'text',
-      mime: isGroup ? '' : 'text/html',
+      type: isGroup ? 'book' : (isCode ? 'code' : 'text'),
+      mime: isGroup ? '' : (isCode ? (from.mime || 'text/plain') : 'text/html'),
       attributes: note.kind === 'doc' && !isGroup
         ? [{ type: 'label', name: 'syncraftKind', value: 'doc', isInheritable: false, position: 10 }]
         : [],
       attachments,
-      dataFileName: folder + '.html',
+      dataFileName,
       dirFileName: folder,
       children: [],
     };
-    if (!isGroup) node.format = 'html';
+    if (!isGroup && !isCode) node.format = 'html';
     node.children = place(kids, node.notePath, path);
     return node;
   });
