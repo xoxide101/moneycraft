@@ -14385,7 +14385,8 @@ async function importTrillium(file) {
     };
     if (kids.length) {
       const group = makeIndex(title, x, y, parentId || null, color);
-      if (words) group.text = words.slice(0, 4000);
+      if (words) group.text = words.slice(0, NOTE_TEXT_MAX);
+      if (words.length > NOTE_TEXT_MAX) cutNotes.push(title);
       if (notePics.length) group.attachments = notePics.slice(0, ATTACH_MAX).map(picFile);
       group.trillium = src;
       nodes.push(group);
