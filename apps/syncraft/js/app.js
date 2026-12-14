@@ -14386,8 +14386,15 @@ async function importTrillium(file) {
     if (kids.length) {
       const group = makeIndex(title, x, y, parentId || null, color);
       if (words) group.text = words.slice(0, NOTE_TEXT_MAX);
-      if (words.length > NOTE_TEXT_MAX) cutNotes.push(title);
       if (notePics.length) group.attachments = notePics.slice(0, ATTACH_MAX).map(picFile);
+      // Words too long for the group card go on it as a file, whole.
+      if (words.length > NOTE_TEXT_MAX) {
+        const whole = wholeOf(node, dir, title);
+        if (whole) {
+          group.attachments = [...(group.attachments || []).slice(0, ATTACH_MAX - 1), picFile(whole, ATTACH_MAX - 1)];
+          src.whole = whole.name;
+        } else cutNotes.push(title);
+      }
       group.trillium = src;
       nodes.push(group);
       groups += 1;
@@ -14656,9 +14663,10 @@ function exportTrillium() {
     // A long note or a code note keeps its whole file on a file line. That
     // file goes back out as it came in.
     const from = note.trillium || {};
-    const wholeLine = from.whole && note.doc
-      ? note.doc.sections.find((line) => line.kind === 'file' && line.file && line.file.name === from.whole)
-      : null;
+    const wholeLine = !from.whole ? null
+      : (note.doc && note.doc.sections.find((line) => line.kind === 'file' && line.file && line.file.name === from.whole))
+        || ((note.attachments || []).some((item) => item.name === from.whole)
+          ? { file: note.attachments.find((item) => item.name === from.whole) } : null);
     const isCode = from.type === 'code' && !kids.length;
     let words = wholeLine ? '' : noteWords(note, picRef);
     if (note.capture && note.capture.image) {
