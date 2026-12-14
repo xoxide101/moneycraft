@@ -965,6 +965,26 @@ export function renderNote(note, ctx) {
     count.className = 'index-count';
     count.textContent = held === 1 ? '1 idea inside' : held + ' ideas inside';
 
+    // A closed group shows the first three titles inside it, so the board says
+    // what is in a chapter before it is opened.
+    const peek = document.createElement('span');
+    peek.className = 'index-peek';
+    // A chapter with one card of its own name says nothing new, so that row is
+    // left out of the list.
+    const shown = kids.filter((kid) => ctx.displayTitle(kid) !== ctx.displayTitle(note));
+    for (const kid of shown.slice(0, 3)) {
+      const row = document.createElement('span');
+      row.className = 'index-peek-row';
+      row.textContent = ctx.displayTitle(kid);
+      peek.append(row);
+    }
+    if (shown.length > 3) {
+      const more = document.createElement('span');
+      more.className = 'index-peek-row index-peek-more';
+      more.textContent = '+' + (shown.length - 3) + ' more';
+      peek.append(more);
+    }
+
     const actions = document.createElement('span');
     actions.className = 'index-actions';
     const edit = document.createElement('button');
@@ -996,7 +1016,9 @@ export function renderNote(note, ctx) {
     countRow.className = 'index-count-row';
     if (held) countRow.append(indexStack(kids, ctx));
     countRow.append(count);
-    el.append(countRow, actions, ...resizeHandles());
+    el.append(countRow);
+    if (shown.length) el.append(peek);
+    el.append(actions, ...resizeHandles());
     return el;
   }
 

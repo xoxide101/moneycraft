@@ -5,7 +5,7 @@
 // then builds one group for each chapter and one card for each section. It uses
 // no page and no database, so a test can run it alone.
 
-const MAX_CHAPTERS = 12;
+const MAX_CHAPTERS = 16;
 const MAX_SECTIONS = 15;
 const MAX_LINE = 160;
 
@@ -29,7 +29,7 @@ function firstSentence(text) {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
   const stop = clean.search(/[.!?](\s|$)/);
-  const line = stop > 20 && stop < MAX_LINE ? clean.slice(0, stop + 1) : clean.slice(0, MAX_LINE);
+  const line = stop >= 8 && stop < MAX_LINE ? clean.slice(0, stop + 1) : clean.slice(0, MAX_LINE);
   return line.trim();
 }
 
@@ -50,32 +50,56 @@ export function blocksOfHtml(html) {
 // heading under it. The line under a section is its first sentence.
 export function chaptersOfBlocks(blocks) {
   const list = Array.isArray(blocks) ? blocks : [];
-  const top = list.some((b) => b.tag === 'h1') ? 'h1' : 'h2';
-  const under = top === 'h1' ? ['h2', 'h3', 'h4'] : ['h3', 'h4'];
+  // The chapter level is the level the file uses for chapters. A book with one
+  // h1 for its title and many h2 for its chapters is the common case: the h2
+  // is the chapter, not a section of the title.
+  const count = (tag) => list.filter((b) => b.tag === tag).length;
+  const h1 = count('h1');
+  const h2 = count('h2');
+  const h3 = count('h3');
+  let top = 'h2';
+  if (h1 >= 2) top = 'h1';
+  else if (h2 >= 3) top = 'h2';
+  else if (h1 === 1) top = 'h1';
+  else if (h2 >= 1) top = 'h2';
+  else if (h3 >= 3) top = 'h3';
+  const under = top === 'h3' ? ['h4'] : ['h2', 'h3', 'h4'];
   const chapters = [];
   let chapter = null;
   let section = null;
   for (const block of list) {
+    // A licence page is not a chapter of the book.
+    if (/project gutenberg/i.test(block.text)) continue;
     if (block.tag === top) {
       if (chapters.length >= MAX_CHAPTERS) break;
-      chapter = { title: block.text, sections: [] };
+      chapter = { title: block.text, sections: [], open: true };
       chapters.push(chapter);
-      section = null;
+      // The chapter card holds its own first line. A sub-heading that follows
+      // takes its place, as the first section of the chapter.
+      section = { title: block.text, line: '' };
+      chapter.sections.push(section);
       continue;
     }
     if (under.includes(block.tag) && chapter) {
-      if (chapter.sections.length < MAX_SECTIONS) {
+      if (chapter.open && section && !section.line) {
+        section.title = block.text;
+        chapter.open = false;
+      } else if (chapter.sections.length < MAX_SECTIONS) {
         section = { title: block.text, line: '' };
         chapter.sections.push(section);
+        chapter.open = false;
       } else {
         section = null;
       }
       continue;
     }
-    if (section && !section.line) section.line = firstSentence(block.text);
+    if (section && !section.line) {
+      section.line = firstSentence(block.text);
+      chapter.open = false;
+    }
   }
-  // A chapter with no section still gets one card, so the chapter is not lost.
   for (const item of chapters) {
+    delete item.open;
     if (!item.sections.length) item.sections.push({ title: item.title, line: '' });
     item.sections = item.sections.slice(0, MAX_SECTIONS);
   }
@@ -120,16 +144,33 @@ export function chaptersOfText(text, fallbackTitle) {
 export function pageFromChapters(title, chapters, newId) {
   const make = typeof newId === 'function' ? newId : (() => Math.random().toString(36).slice(2));
   const palette = ['yellow', 'sky', 'green', 'coral', 'amber', 'purple'];
-  const COL = 760;
-  const ROW = 1240;
   const CARD_W = 330;
   const CARD_H = 190;
+  const GAP = 24;
+  const GROUP_W = 260;
+  const PER_COLUMN = 6; // cards in one column of a chapter
+  const BOARD_W = 2400; // a wider board fits the screen at a smaller size
   const notes = [];
   const links = [];
-  (chapters || []).slice(0, MAX_CHAPTERS).forEach((chapter, row) => {
-    const gx = 60 + (row % 3) * COL;
-    const gy = 60 + Math.floor(row / 3) * ROW;
-    const color = palette[row % palette.length];
+  // The groups are packed by the room each one needs, so a book of one card a
+  // chapter makes a small board and fits the screen at a size you can read.
+  let x = 60;
+  let y = 60;
+  let rowH = 0;
+  (chapters || []).slice(0, MAX_CHAPTERS).forEach((chapter, index) => {
+    const columns = Math.max(1, Math.ceil(chapter.sections.length / PER_COLUMN));
+    const blockW = GROUP_W + 40 + columns * (CARD_W + GAP);
+    const blockH = 30 + Math.min(chapter.sections.length || 1, PER_COLUMN) * (CARD_H + 22);
+    if (x > 60 && x + blockW > 60 + BOARD_W) {
+      x = 60;
+      y += rowH + 40;
+      rowH = 0;
+    }
+    const gx = x;
+    const gy = y;
+    x += blockW + 40;
+    rowH = Math.max(rowH, blockH);
+    const color = palette[index % palette.length];
     const group = {
       id: make('g'),
       class: 'index',
@@ -147,8 +188,8 @@ export function pageFromChapters(title, chapters, newId) {
     };
     notes.push(group);
     chapter.sections.slice(0, MAX_SECTIONS).forEach((section, at) => {
-      const col = Math.floor(at / 5);
-      const line = at % 5;
+      const col = Math.floor(at / PER_COLUMN);
+      const line = at % PER_COLUMN;
       const card = {
         id: make('c'),
         class: 'note',
@@ -157,7 +198,7 @@ export function pageFromChapters(title, chapters, newId) {
         subcategory: chapter.title.slice(0, 60),
         tags: [],
         parentId: group.id,
-        x: gx + 300 + col * (CARD_W + 24),
+        x: gx + GROUP_W + 40 + col * (CARD_W + GAP),
         y: gy + 20 + line * (CARD_H + 22),
         w: CARD_W,
         h: CARD_H,

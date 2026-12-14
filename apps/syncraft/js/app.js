@@ -3,12 +3,12 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
-import { mapBook } from './core/book-map.js?v=2';
+import { mapBook } from './core/book-map.js?v=5';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=33';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=35';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -13727,11 +13727,16 @@ function frameNotes(notes, scale) {
     return;
   }
   const b = boardBounds(notes);
-  const inset = dockInset();
+  // The real gap from the bottom of the stage to the top of the dock, measured,
+  // so the lowest card never sits behind the dock.
+  const dockRect = toolDock ? toolDock.getBoundingClientRect() : null;
+  const inset = dockRect ? Math.max(0, Math.round(rect.bottom - dockRect.top) + 10) : dockInset();
   const z = scale || Math.max(0.1, Math.min(1.1, Math.min((rect.width - 130) / b.w, (rect.height - inset - 130) / b.h)));
   view.z = z;
   view.x = (rect.width - b.w * z) / 2 - b.x * z;
-  view.y = inset + (rect.height - inset - b.h * z) / 2 - b.y * z;
+  // The room above the tool dock is the room the board may use, so the lowest
+  // card stays clear of the dock.
+  view.y = Math.max(12, (rect.height - inset - b.h * z) / 2) - b.y * z;
   applyView();
   persistZoomSoon();
 }

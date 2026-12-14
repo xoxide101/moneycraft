@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Four changes (build 106). The book map has its own tests: `test/book-map.test.js` holds 12 tests for the headings, the chapter level, the first line, the plain text, the caps and the board, and the suite now runs 46. A closed group shows the first three titles inside it, so the board says what a chapter holds. Fit leaves the tool dock its room: the gap is measured from the stage to the dock, so the lowest card stays clear (checked at 75 to 231 px above the dock). The map packs the groups by the room each one needs, so 14 chapters of one card make a board of 2078 by 1398 and fit at 35 percent. A real book came in: Alice's Adventures in Wonderland from Project Gutenberg mapped to 14 groups, one for each chapter, each with its own first line. The parser now takes the h2 as the chapter level when a book has one h1 for its title, and leaves out the Gutenberg licence heading.
+
+
+
 Map a book from a file (build 105). File › `Map a book from a file…` reads an EPUB, a Word file, an OpenDocument file, a web page or plain text, and builds one board: one group for each chapter (h1, or h2 when the file has no h1), one card for each section with its first sentence under the title. The board goes into a book called Books, and the page takes the name of the file; the same file twice takes a number. The reader is `js/core/book-map.js`: `mapBook` takes HTML or text and gives the page, and it uses no page and no database, so a test can run it alone. Checked with a 3 chapter EPUB: 3 groups and 9 cards, each card with its own first line. Checked with a plain text file of four headings: 1 chapter and 4 cards, each heading with its line. A file with no headings gives one chapter and a card for each opening line. The second copy of a file came back as `testbook (2)`.
 
 

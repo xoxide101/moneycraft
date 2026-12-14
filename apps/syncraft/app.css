@@ -2134,6 +2134,28 @@ body.sectioning .board-scroll { display: none; }
 .note-text .see-also:hover { background: #fff; border-color: rgba(31, 34, 40, 0.55); }
 .note-text .see-also:focus-visible { outline: 2px solid #1f2228; outline-offset: 2px; }
 
+/* A closed group shows the first three titles inside it. */
+.index-peek {
+  display: block;
+  min-height: 0;
+  max-height: 4.1em;
+  margin: 2px 0 0;
+  overflow: hidden;
+  font-family: var(--ui);
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(31, 34, 40, 0.66);
+}
+
+.index-peek-row {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.index-peek-more { opacity: 0.7; }
+
 .note-text.rich { white-space: normal; font-family: var(--ui); font-size: 12.5px; line-height: 1.45; }
 .note-text.rich p, .note-text.rich div { margin: 0 0 6px; }
 .note-text.rich h1, .note-text.rich h2, .note-text.rich h3 { margin: 0 0 5px; line-height: 1.15; }
