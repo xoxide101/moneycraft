@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Change a whole document in the card window (build 88). Open a document card and
+press `Change the lines here`. A box holds one row for each line of the document.
+Change the words, then Save. A row keeps its kind, its bold and links, its highlight
+and its pins, because a row keeps its place in the document. Cancel drops the
+change. A new row becomes a plain line of text. If the box holds fewer rows than the
+document, the app asks first, and says how many lines will go and that a pin on such
+a line loses its line. One undo step brings the lines back.
+
 A Cards tab in the card window (build 87). Double-click a card, then pick `Cards`.
 The tab lists the cards that use this card: a card pinned to one of its document
 lines, with the number of that line and its first words, and a card that shares a

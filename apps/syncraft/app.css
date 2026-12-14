@@ -6302,3 +6302,22 @@ body.space3d-on {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The whole document, in a box in the card window. */
+.edoc-area {
+  width: 100%;
+  min-height: 100px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid #3a3f48;
+  background: #0d0f13;
+  color: var(--ink);
+  font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+}
+
+.edoc-hint {
+  margin: 0;
+  font: 10.5px var(--ui, system-ui, sans-serif);
+  color: var(--dim);
+}

@@ -7043,7 +7043,44 @@ function renderEditorDoc(note) {
   const head = document.createElement('div');
   head.className = 'edoc-head';
   head.textContent = 'Document card · ' + lines.length + (lines.length === 1 ? ' line' : ' lines')
-    + ' · click a line to change it on the board. Double-click a line on the board does the same.';
+    + (editorDocDraft === null ? ' · click a line to change it on the board.' : ' · a box holds the whole document.');
+  if (editorDocDraft === null) {
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'btn small';
+    edit.textContent = 'Change the lines here';
+    edit.title = 'Change the whole document in this window. Each row keeps its kind.';
+    edit.addEventListener('click', () => {
+      editorDocDraft = lines.map((line) => String(line.text || '')).join('\n');
+      renderEditorDoc(note);
+      editorDocEl.querySelector('.edoc-area')?.focus();
+    });
+    head.append(edit);
+  } else {
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.className = 'btn small';
+    back.textContent = 'Back to the list';
+    back.addEventListener('click', () => {
+      editorDocDraft = null;
+      renderEditorDoc(note);
+    });
+    head.append(back);
+  }
+  if (editorDocDraft !== null) {
+    const area = document.createElement('textarea');
+    area.className = 'edoc-area';
+    area.rows = Math.min(14, Math.max(4, lines.length));
+    area.spellcheck = true;
+    area.value = editorDocDraft;
+    area.setAttribute('aria-label', 'The lines of this document, one for each row');
+    area.addEventListener('input', () => { editorDocDraft = area.value; });
+    const hint = document.createElement('p');
+    hint.className = 'edoc-hint';
+    hint.textContent = 'One row for each line. Save keeps them; a row keeps its kind, its marks and its pins. Cancel drops them.';
+    editorDocEl.replaceChildren(head, area, hint);
+    return;
+  }
   const list = document.createElement('div');
   list.className = 'edoc-list';
   for (const line of lines) {
@@ -7105,6 +7142,17 @@ function openPartFromProps(noteId, part) {
         }
       }, 240);
     }
+  });
+}
+
+// The drafted lines go back into the document. A row that stays keeps its id,
+// its kind, its depth, its marks and its highlight, so a pin still finds it.
+function applyDocDraft(note, lines) {
+  const old = note.doc.sections || [];
+  note.doc.sections = lines.map((text, index) => {
+    const kept = old[index];
+    if (kept) return { ...kept, text };
+    return { id: uid(), kind: 'p', text, depth: 0 };
   });
 }
 
@@ -7216,6 +7264,8 @@ function noteTextPreview(note) {
 // The picture and the chart of the open card are drafts. Save writes them,
 // and Cancel leaves the card as it was.
 let editorPicture = null;
+// The lines of a document card, as a draft while the card window is open.
+let editorDocDraft = null;
 let editorPictureDirty = false;
 let editorChart = null;
 let editorInkCleared = false;
@@ -8446,7 +8496,16 @@ function saveEditor(closeAfter = true) {
     toast('Empty note removed.');
     return true;
   }
-  const before = { text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments, h: note.h, ink: Array.isArray(note.ink) ? JSON.parse(JSON.stringify(note.ink)) : null, capture: note.capture ? JSON.parse(JSON.stringify(note.capture)) : null, chart: note.chart ? JSON.parse(JSON.stringify(note.chart)) : null };
+  const docDraft = editorDocDraft === null || !note.doc ? null : editorDocDraft.split('\n').map((line) => line.replace(/\s+$/, ''));
+  while (docDraft && docDraft.length && !docDraft[docDraft.length - 1]) docDraft.pop();
+  if (docDraft) {
+    const had = (note.doc.sections || []).length;
+    if (docDraft.length < had) {
+      const gone = had - docDraft.length;
+      if (!window.confirm('This removes ' + gone + (gone === 1 ? ' line' : ' lines') + ' from the document, and a pin on a line that goes away loses its line. Keep the lines?')) return false;
+    }
+  }
+  const before = { doc: note.doc ? JSON.parse(JSON.stringify(note.doc)) : null, text: note.text, html: note.html, title: note.title, subcategory: note.subcategory, info: note.info, color: note.color, tags: note.tags, todos: note.todos, stage: note.stage, attachments: note.attachments, h: note.h, ink: Array.isArray(note.ink) ? JSON.parse(JSON.stringify(note.ink)) : null, capture: note.capture ? JSON.parse(JSON.stringify(note.capture)) : null, chart: note.chart ? JSON.parse(JSON.stringify(note.chart)) : null };
   const wasDone = new Map(cleanTodos(note.todos).map((task) => [task.text, task.done]));
   mark();
   note.text = text;
@@ -8471,6 +8530,7 @@ function saveEditor(closeAfter = true) {
   note.color = isColor(editorColor) ? editorColor : note.color;
   note.attachments = editorAttachments.map((item) => ({ ...item }));
   if (editorInkCleared) note.ink = [];
+  if (docDraft) applyDocDraft(note, docDraft);
   applyEditorPicture(note);
   applyEditorDetails(note);
   if (editorChart) {
@@ -8500,6 +8560,7 @@ function saveEditor(closeAfter = true) {
     else delete note.capture;
     if (before.chart) note.chart = before.chart;
     else delete note.chart;
+    if (before.doc) note.doc = before.doc;
     return false;
   }
   editorWasNew = false;
@@ -8528,6 +8589,7 @@ editorDialog.addEventListener('close', () => {
   editorNoteId = null;
   editorAttachments = [];
   editorPicture = null;
+  editorDocDraft = null;
   editorPictureDirty = false;
   editorChart = null;
   editorDetails = null;
