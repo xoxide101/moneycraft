@@ -221,9 +221,12 @@ new form, not to make a new one.
   string is saved with the page.
 - Insert › Attach a document reads Markdown, text, CSV, JSON, HTML, Word,
   PowerPoint, OpenDocument and Excel sheets, SYLK, DIF, EPUB, MHTML, FB2, RTF,
-  mail, a contact card and a calendar. Its words become the lines of one
-  document card. A slide show gives a line for each slide, and a sheet gives a
-  line for each row.
+  mail, a contact card, a calendar and a comic book zip. Its words become the
+  lines of one document card. A slide show gives a line for each slide, and a
+  sheet gives a line for each row. A picture inside a Word, PowerPoint or
+  OpenDocument file, or a page of a comic book, comes along as a file line at
+  the end of the card: up to 8 pictures, each under 400 KB. A picture from an
+  EPUB or an old binary file does not come along.
 - File › Open a OneNote export reads an HTML export. Each file becomes a page
   in the OneNote notebook, and each heading becomes a note. A `.one` notebook
   file is not read.
@@ -239,8 +242,11 @@ new form, not to make a new one.
   A picture over 500 KB stays behind. A document card leaves with the label
   `syncraftKind=doc` and comes back as a document card. When the page of the
   book is already here, the import asks: update that page, or make a new one.
-  An update matches cards by note id, keeps every card where it is, and changes
-  only the cards with a tick. A card changed on the board starts unticked. A code note, a note
+  An update matches cards by note id and part number, keeps every card where
+  it is, and changes only the cards with a tick. Each part of a split note has
+  its own mark, so a part that did not change reads `Same words`. A card
+  changed on the board starts unticked, also in the same session as the
+  import. A code note, a note
   over 600 lines and a group over 20,000 letters keep their whole file on a
   file line (or a group file), and the export writes that file back as it
   was. A note longer than one document card becomes a group of parts

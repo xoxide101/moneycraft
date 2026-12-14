@@ -10069,11 +10069,14 @@ function readerLines(result) {
 }
 
 // The text of one file, and a flag when only its words came out (an old file).
+// A picture inside the file comes along too, as a line of its own.
 async function readDocFile(file) {
-  const plain = { text: '', textOnly: false };
-  if (/\.docx$/i.test(file.name)) return { text: await docxText(file), textOnly: false };
+  const plain = { text: '', textOnly: false, pictures: [] };
+  if (/\.docx$/i.test(file.name)) {
+    return { text: await docxText(file), textOnly: false, pictures: await docPictures(file).catch(() => []) };
+  }
   if (String(file.type).startsWith('text/') || /\.(md|markdown|txt|text|csv|tsv|json|html?|xml|log|ya?ml)$/i.test(file.name)) {
-    return { text: await file.text(), textOnly: false };
+    return { text: await file.text(), textOnly: false, pictures: [] };
   }
   // The other formats come from the CraftWorks reader: PowerPoint, OpenDocument
   // sheets, old Word and Excel, EPUB, MHTML, FB2, mail, vCard and calendar.
@@ -10081,7 +10084,7 @@ async function readDocFile(file) {
   if (!reader || typeof reader.read !== 'function') return plain;
   const got = await reader.read(file, { maxPicture: 400 * 1024 }).catch(() => null);
   if (!got) return plain;
-  return { text: readerLines(got), textOnly: Boolean(got.textOnly) };
+  return { text: readerLines(got), textOnly: Boolean(got.textOnly), pictures: await docPictures(file, got).catch(() => []) };
 }
 
 async function addDocFromFile(file) {
@@ -10097,6 +10100,11 @@ async function addDocFromFile(file) {
     toast('That document has no lines to read.');
     return;
   }
+  // Each picture of the file becomes a file line, so the card shows it.
+  const pics = (got.pictures || []).slice(0, Math.max(0, DOC_SECTIONS_MAX - sections.length));
+  for (const pic of pics) {
+    sections.push({ id: uid(), kind: 'file', text: pic.name, checked: false, file: picFile(pic, sections.length) });
+  }
   mark();
   const at = boardCenter();
   const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'Document';
@@ -10110,7 +10118,8 @@ async function addDocFromFile(file) {
   renderAll();
   centerViewOnNote(note);
   const only = got.textOnly ? ' Only the text came out of this file; the layout and the pictures stay behind.' : '';
-  toast(`Attached ${file.name}. ${sections.length} lines. Highlight lines, then press Wheel.${only}`);
+  const picWords = pics.length ? ` ${pics.length === 1 ? '1 picture came' : pics.length + ' pictures came'} along.` : '';
+  toast(`Attached ${file.name}. ${sections.length} lines.${picWords} Highlight lines, then press Wheel.${only}`);
 }
 
 $('attach-document-input').addEventListener('change', (event) => {
@@ -14197,12 +14206,24 @@ async function importOneNote(files) {
 // The note id, its path and its place stay on the card, so the page can go
 // back out as a Trillium zip.
 
+// The name of one card of a book: its note id, then the number of its part. A
+// split note has one card for each part, and every part has its own name.
+function trilliumKeyOf(note) {
+  const which = (note && note.trillium) || {};
+  const id = String(which.noteId || '');
+  if (!id) return '';
+  return which.part ? id + '#' + String(which.part) : id;
+}
+
 // A short mark of a card's words. An update compares it with the mark saved at
 // the last import, so a card the user changed here is not written over.
 function cardStamp(note) {
   const body = note.doc ? (note.doc.sections || []).map((sec) => String(sec.text || '')).join('\n') : String(note.text || '');
   const extras = (note.capture ? 'p' : '') + String((note.attachments || []).length);
-  const all = String(note.title || '') + '\u0000' + String(note.kind || '') + '\u0000' + body + '\u0000' + extras;
+  // A plain card has no kind when the import makes it. The app fills in 'note'
+  // when it loads the board, so both forms count as one card.
+  const kind = String(note.kind || '');
+  const all = String(note.title || '') + '\u0000' + (kind === 'note' ? '' : kind) + '\u0000' + body + '\u0000' + extras;
   let hash = 2166136261;
   for (let i = 0; i < all.length; i += 1) {
     hash ^= all.charCodeAt(i);
@@ -14223,18 +14244,31 @@ function markLoadedCards() {
 // The cards of a new export, next to the cards of the page that is already here.
 // A card takes the new words unless you changed it on the board.
 function bookUpdatePlan(page, nodes, name) {
+  const oldByKey = new Map();
   const oldByNoteId = new Map();
   for (const note of page.notes) {
     const id = note.trillium && note.trillium.noteId;
-    if (id && !oldByNoteId.has(String(id))) oldByNoteId.set(String(id), note);
+    if (!id) continue;
+    const key = trilliumKeyOf(note);
+    if (!oldByKey.has(key)) oldByKey.set(key, note);
+    const list = oldByNoteId.get(String(id)) || [];
+    list.push(note);
+    oldByNoteId.set(String(id), list);
   }
+  const usedOld = new Set();
   const rows = [];
   let matched = 0;
   let fresh = 0;
   let edited = 0;
   for (const built of nodes) {
     const noteId = String((built.trillium && built.trillium.noteId) || '');
-    const old = noteId ? oldByNoteId.get(noteId) : null;
+    // The part number is in the key, so a part matches only its own card.
+    let old = noteId ? oldByKey.get(trilliumKeyOf(built)) : null;
+    if (!old || usedOld.has(old)) old = null;
+    // A board from an older build may hold no part number. Then take the next
+    // card of the same note that no other card has taken.
+    if (!old && noteId) old = (oldByNoteId.get(noteId) || []).find((note) => !usedOld.has(note)) || null;
+    if (old) usedOld.add(old);
     if (!old) {
       rows.push({ noteId, title: built.title, state: 'New card', take: true });
       fresh += 1;
@@ -14317,16 +14351,27 @@ function askBookUpdate(plan) {
 // Take the new words for each ticked card. Keep every card where it is, and keep
 // every string that is already on the board.
 function applyBookUpdate(page, nodes, links, take) {
+  const oldByKey = new Map();
   const oldByNoteId = new Map();
   for (const note of page.notes) {
     const id = note.trillium && note.trillium.noteId;
-    if (id && !oldByNoteId.has(String(id))) oldByNoteId.set(String(id), note);
+    if (!id) continue;
+    const key = trilliumKeyOf(note);
+    if (!oldByKey.has(key)) oldByKey.set(key, note);
+    const list = oldByNoteId.get(String(id)) || [];
+    list.push(note);
+    oldByNoteId.set(String(id), list);
   }
+  const usedOld = new Set();
   const toOld = new Map();
   for (const built of nodes) {
-    const id = built.trillium && built.trillium.noteId;
-    const old = id ? oldByNoteId.get(String(id)) : null;
-    if (old) toOld.set(built.id, old);
+    const id = String((built.trillium && built.trillium.noteId) || '');
+    let old = id ? oldByKey.get(trilliumKeyOf(built)) : null;
+    if (!old || usedOld.has(old)) old = null;
+    if (!old && id) old = (oldByNoteId.get(id) || []).find((note) => !usedOld.has(note)) || null;
+    if (!old) continue;
+    usedOld.add(old);
+    toOld.set(built.id, old);
   }
   const finalOf = (builtId) => (toOld.get(builtId) ? toOld.get(builtId).id : builtId);
   let changed = 0;
@@ -14360,6 +14405,31 @@ function applyBookUpdate(page, nodes, links, take) {
     tied += 1;
   }
   return { changed, added, kept, tied };
+}
+
+// Pictures inside a file: Word, PowerPoint, OpenDocument and a comic book. A
+// picture bigger than a card keeps stays behind.
+const DOC_PIC_MAX = 8;
+const DOC_PIC_BYTES = 400 * 1024;
+const DOC_PIC_ENTRY = /^(word|ppt|Pictures)\/.+\.(png|jpe?g|gif|webp|bmp)$/i;
+
+// The pictures of one file, as data, ready for a line of a document card.
+async function docPictures(file, got) {
+  const name = String(file.name || '');
+  const out = [];
+  const add = (picName, bytes, mime) => {
+    const type = mime || picMime(picName);
+    if (!type || type === 'image/svg+xml' || out.length >= DOC_PIC_MAX) return;
+    if (!bytes || !bytes.length || bytes.length > DOC_PIC_BYTES) return;
+    out.push({ name: String(picName || 'picture').split('/').pop(), type, data: bytesDataUrl(bytes, type) });
+  };
+  for (const page of (got && got.pictures) || []) add(page.name, page.bytes, page.mime);
+  if (/[.](docx|docm|dotx|dotm|pptx|pptm|ppsx|ppsm|odt|odp|ott|otp|sxw|sxi)$/i.test(name)
+    && typeof DecompressionStream === 'function') {
+    const inside = await zipReadText(file, (entry) => DOC_PIC_ENTRY.test(entry), () => true).catch(() => ({}));
+    for (const entry of Object.keys(inside).sort()) add(entry, inside[entry]);
+  }
+  return out.slice(0, DOC_PIC_MAX);
 }
 
 // A file name cannot hold some marks, so Trillium drops them.
@@ -14922,8 +14992,13 @@ async function importTrillium(file) {
   }
   // Every card of the book carries a mark of its words, a group and a part too.
   // A part of a split note can share the record of its parent, so each card
-  // gets its own copy with its own mark.
-  for (const note of nodes) if (note.trillium) note.trillium = { ...note.trillium, stamp: cardStamp(note) };
+  // gets its own copy with its own mark. The same mark is the one it loaded
+  // with, so a change you make now shows up at the next import, with no reload.
+  for (const note of nodes) {
+    if (!note.trillium) continue;
+    const stamp = cardStamp(note);
+    note.trillium = { ...note.trillium, stamp, saved: stamp };
+  }
 
   // A book that is already here: ask, then change its cards in place. Every card
   // keeps its place, and one Ctrl+Z takes the whole update out.

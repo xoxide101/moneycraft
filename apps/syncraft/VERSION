@@ -2,6 +2,28 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Each part of a split note keeps its own mark now (build 98). An update of a book
+matches a card by its note id and its part number, so a part that did not change
+reads `Same words` and is not ticked. On the ISFX Home book, all 21 part cards
+read `Same words`, and a second import of the same zip says the page already
+holds every card. A card you change here reads `You changed it here` and starts
+unticked, also in the same session as the import: the mark of a card no longer
+counts the plain kind that the app fills in when it loads the board. Checked
+with one note changed in the export and one card changed here: 57 rows, the
+changed note was ticked, your card was not, and 56 cards kept their words. The
+ticked card took the new words and kept its place, and one Ctrl+Z put the old
+words back.
+
+A picture inside an attached file comes along now (build 98). A Word,
+PowerPoint or OpenDocument file gives the pictures in `word/media`, `ppt/media`
+or `Pictures`, and a comic book zip (`.cbz`, now in the file list) gives its
+pages. Each picture becomes a file line at the foot of the document card, where
+the card shows it. Up to 8 pictures come along, each under 400 KB. An EPUB and
+an old binary file still give their words only. The message says how many
+pictures came along. Checked with a Word file of 2 pictures and a PowerPoint
+file of 1: each card showed its pictures, and no card moved. A picture sits at
+the foot of the card, not at its place in the words.
+
 A newer export of a book can update the page you already have (build 97).
 `Open a Trillium export…` reads the zip, then looks for the page of the same book
 by the book id on the page, and then by its name. If the page is here, one box
@@ -12,10 +34,10 @@ order. A string you drew stays, and a new string is added once. `Leave it` chang
 nothing, and `Make a new page` does what the app did before. One Ctrl+Z takes the
 whole update out. Checked on the ISFX Home book with one note changed: the box
 listed 57 cards, the changed note was ticked, the page kept 57 cards, the card
-kept its place, and Ctrl+Z put the old words back. Two limits: a card that came
-from a split long note shows as changed, because its mark belongs to the note it
-came from (ticking it writes the same words in place), and a change you make in
-the same session as the import shows up only after one reload.
+kept its place, and Ctrl+Z put the old words back. Build 97 had two limits: a
+card that came from a split long note showed as changed, and a change you made
+in the same session as the import showed up only after one reload. Build 98
+takes both out.
 
 Attach a document now reads many more files (build 96). The CraftWorks reader
 sits in `js/vendor/craftworks-import.js` and reads PowerPoint (`.pptx`, `.pptm`,
