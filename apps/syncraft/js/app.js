@@ -7065,15 +7065,45 @@ function renderEditorDoc(note) {
 
 function openDocLineFromWindow(noteId, secId) {
   editorDialog.close();
+  requestAnimationFrame(() => openDocLineOnBoard(noteId, secId));
+}
+
+function openDocLineOnBoard(noteId, secId) {
+  const row = canvas.querySelector('.doc-sec[data-sec="' + CSS.escape(secId) + '"]');
+  const span = row && row.querySelector('.doc-text');
+  if (!span) {
+    toast('That line is not on the board now.');
+    return;
+  }
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  editDocSection(noteId, span);
+}
+
+// Properties sends a person to the right place: the card window on the tab
+// that holds the part, or the line or row on the board.
+function openPartFromProps(noteId, part) {
+  const dialog = $('props-dialog');
+  if (dialog && dialog.open) dialog.close();
+  const tabs = { title: 'text', text: 'text', picture: 'picture', files: 'files', chart: 'chart', ink: 'ink', details: 'details' };
   requestAnimationFrame(() => {
-    const row = canvas.querySelector('.doc-sec[data-sec="' + CSS.escape(secId) + '"]');
-    const span = row && row.querySelector('.doc-text');
-    if (!span) {
-      toast('That line is not on the board now.');
+    if (part === 'list') {
+      const row = canvas.querySelector('.note[data-id="' + CSS.escape(noteId) + '"] .list-text');
+      if (row) {
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        editListItem(noteId, row);
+      } else toast('That list is not on the board now.');
       return;
     }
-    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    editDocSection(noteId, span);
+    openEditor(noteId, { tab: tabs[part] || 'text' });
+    if (part === 'title') {
+      setTimeout(() => {
+        const title = $('editor-title');
+        if (title) {
+          title.focus();
+          title.select();
+        }
+      }, 240);
+    }
   });
 }
 
@@ -13570,6 +13600,33 @@ function propStringRow(link, id) {
   return `<button type="button" class="prop-link" data-prop-link="${esc(link.id)}">${arrow} ${esc(other ? displayTitle(other) : 'Missing card')}${link.no ? ' · #' + link.no : ''}</button>`;
 }
 
+// A part of the card, with the place where it changes and a button that goes
+// there. A card can hold a title, words, document lines, list rows, a picture,
+// files, a chart and ink, and each one changes in its own place.
+function propPart(note, name, where, part, extra = '') {
+  return `<div class="prop-row prop-part"><span class="prop-label">${esc(name)}</span>`
+    + `<span class="prop-value">${esc(where)}${extra}</span>`
+    + `<button type="button" class="prop-jump" data-prop-card="${esc(note.id)}" data-prop-edit="${esc(part)}">Change</button></div>`;
+}
+
+function propCardParts(note) {
+  const parts = [propPart(note, 'Title', 'Card window · Text tab', 'title')];
+  if (String(note.text || '').replace(/<[^>]*>/g, '').trim()) parts.push(propPart(note, 'Words', 'Card window · Text tab', 'text'));
+  if (note.doc && (note.doc.sections || []).length) {
+    const lines = note.doc.sections.slice(0, 8).map((line) => `<button type="button" class="prop-link" data-prop-card="${esc(note.id)}" data-prop-line="${esc(line.id)}">`
+      + `<span class="prop-line-kind">${esc(String(line.kind || 'text').slice(0, 6))}</span> ${esc(String(line.text || line.title || '').trim().slice(0, 60) || '(an empty line)')}</button>`).join('');
+    parts.push(propPart(note, 'Document lines', 'On the board · a click on a line', 'doc'));
+    if (lines) parts.push(`<div class="prop-lines">${lines}${note.doc.sections.length > 8 ? '<span class="prop-quiet">and ' + (note.doc.sections.length - 8) + ' more</span>' : ''}</div>`);
+  }
+  if (note.list) parts.push(propPart(note, 'List rows', 'On the board · double-click a row', 'list'));
+  if (cleanTodos(note.todos).length) parts.push(propPart(note, 'To-dos', 'Card window · Text tab', 'text'));
+  if (note.capture && note.capture.image) parts.push(propPart(note, 'Picture', 'Card window · Picture tab', 'picture'));
+  if (cleanAttachments(note.attachments).length) parts.push(propPart(note, 'Files', 'Card window · Files tab', 'files'));
+  if (note.chart) parts.push(propPart(note, 'Chart', 'Card window · Chart tab', 'chart'));
+  if ((note.ink || []).length) parts.push(propPart(note, 'Ink', 'Card window · Ink tab', 'ink'));
+  return '<div class="prop-list-head">What this card holds · and where to change it</div>' + parts.join('');
+}
+
 function propsShell(title, sub, body) {
   const dialog = $('props-dialog');
   if (!dialog) return;
@@ -13623,7 +13680,7 @@ function propsNote(id) {
     propRow('Board', `${esc(activeInfo().title)} · <code>${shortCode(active.id === 'inbox' ? 'inbox' : active.pageId)}</code>`),
     propRow('Id', `<code>${shortCode(note.id)}</code> · ${esc(note.id)}`),
   ].filter(Boolean).join('');
-  propsShell(displayTitle(note), 'One object on this board.', back + rows);
+  propsShell(displayTitle(note), 'This card, what it holds, and where to change each part.', back + propCardParts(note) + rows);
 }
 
 function propsLink(id) {
@@ -13688,6 +13745,18 @@ propsDialogEl?.addEventListener('click', (event) => {
   const noteBtn = event.target.closest('[data-prop-note]');
   if (noteBtn) {
     propsNote(noteBtn.dataset.propNote);
+    return;
+  }
+  const lineBtn = event.target.closest('[data-prop-line]');
+  if (lineBtn) {
+    const cardId = lineBtn.dataset.propCard;
+    $('props-dialog')?.close();
+    requestAnimationFrame(() => openDocLineOnBoard(cardId, lineBtn.dataset.propLine));
+    return;
+  }
+  const jumpBtn = event.target.closest('[data-prop-edit]');
+  if (jumpBtn) {
+    openPartFromProps(jumpBtn.dataset.propCard, jumpBtn.dataset.propEdit);
     return;
   }
   const linkBtn = event.target.closest('[data-prop-link]');

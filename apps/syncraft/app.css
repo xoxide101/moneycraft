@@ -6215,3 +6215,51 @@ body.space3d-on {
   padding: 1px 0;
   color: var(--ink);
 }
+
+/* What a card holds, and the button that goes to the place it changes. */
+.prop-part .prop-value {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+
+.prop-jump {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #3a3f48;
+  background: #191b20;
+  color: var(--ink);
+  font: 10.5px var(--ui, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.prop-jump:hover,
+.prop-jump:focus-visible {
+  border-color: #b45309;
+  background: #b45309;
+  color: #fffdf6;
+}
+
+.prop-lines {
+  display: grid;
+  gap: 2px;
+  margin: -2px 0 6px;
+  padding-left: 8px;
+}
+
+.prop-lines .prop-link {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.prop-line-kind {
+  display: inline-block;
+  min-width: 34px;
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+}

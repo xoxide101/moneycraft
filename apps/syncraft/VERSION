@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Properties sends you to the part you want to change (build 86). Right-click a card,
+then `Properties…`. A block at the top lists what the card holds: its title, its
+words, its document lines, its list rows, its to-dos, its picture, its files, its
+chart and its ink. Each line says where that part changes and has a `Change` button
+that goes there: the card window on the right tab, the cursor in the title, or the
+line or the row on the board. A document card also lists its first eight lines; a
+click on one puts the cursor in that line.
+
 A document card lists its lines in the card window (build 85). Double-click the
 blue top of a document card. A box above the text now lists every line with its
 kind, in order. A click on a line closes the window and puts the cursor in that
