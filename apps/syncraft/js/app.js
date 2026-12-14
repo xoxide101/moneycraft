@@ -2,12 +2,12 @@
 // Notes, pages and boards live in this browser only. Export makes a copy.
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
-import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=1';
+import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=2';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=32';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=33';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -3198,6 +3198,39 @@ function openNoteCard(id) {
   selectNote(note.id);
   centerViewOnNote(note);
 }
+
+// A card that ends with `See also: Book > Group` carries a button. It opens the
+// page of that book and the group on it, so the three subjects join by a click.
+function openSeeAlso(bookName, groupName) {
+  const book = String(bookName || '').trim().toLowerCase();
+  const group = String(groupName || '').trim().toLowerCase();
+  for (const notebook of data.notebooks) {
+    if (String(notebook.name || '').trim().toLowerCase() !== book) continue;
+    for (const section of notebook.sections) {
+      for (const page of section.pages) {
+        const hit = (page.notes || []).find((n) => n.class === 'index' && String(n.title || '').trim().toLowerCase() === group);
+        if (!hit) continue;
+        selectPage(page.id);
+        // The page draws once more after a page opens. The group step waits for
+        // that draw, then opens the row in the outline, as a click does.
+        setTimeout(() => {
+          const row = document.querySelector('[data-outline-index="' + hit.id + '"]');
+          if (row) row.click();
+          else openNoteCard(hit.id);
+        }, 150);
+        return;
+      }
+    }
+    toast('That book has no group called ' + groupName + '.');
+    return;
+  }
+  toast('This work has no book called ' + bookName + '.');
+}
+
+document.addEventListener('syncraft:see-also', (event) => {
+  const detail = event.detail || {};
+  openSeeAlso(detail.book, detail.group);
+});
 
 function openCaptureLink(note) {
   if (!note || !note.capture || !note.capture.linkId) return;

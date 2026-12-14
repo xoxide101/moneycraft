@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Three changes (build 102). A card that ends with `See also: Book > Group` shows a button in its words; a click opens that page and that group, so the three subjects join in one move. The button waits for the page to draw, then opens the group from the outline. Checked: `See also: Computer Security > Backups against Ransomware` opened the Computer Security page and its group, 15 cards. The SQL file gives its room back now: `VACUUM` runs when a save deletes a row, so the meter drops with a page. Checked with a 50 KB filler page: the file went 311 KB, 380 KB with the page, then 307 KB after the delete. A book is in the test library: chapter 1 of The C Programming Language is one group of 15 cards. Checked at 55 percent: 3 columns of 5, no overlap, no cut text.
+
+
+
 A test library found a wrong number in the room box (build 101). The hint said `The biggest page takes X` but X was the sum of every page. It now reads the biggest page on its own. Checked with the test library: the box lists Computers at 66 KB, Computer Security at 65 KB and Web Development at 64 KB, and the hint reads 66 KB, not 236 KB.
 
 

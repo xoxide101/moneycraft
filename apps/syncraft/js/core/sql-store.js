@@ -190,6 +190,7 @@ export function loadStore() {
 // a move on one board writes one page, not the whole library.
 function writeRows(table, wanted, extra = {}) {
   const seen = new Set();
+  let dropped = 0;
   const exists = new Set(rows(`SELECT id FROM ${table}`).map((row) => row.id));
   for (const [id, json] of wanted) {
     seen.add(id);
@@ -208,6 +209,8 @@ function writeRows(table, wanted, extra = {}) {
     run(`DELETE FROM ${table} WHERE id IN (${drop.map(() => '?').join(', ')})`, drop);
     for (const id of drop) written.delete(`${table}:${id}`);
   }
+  dropped = drop.length;
+  return dropped;
 }
 
 function writeNow() {
@@ -217,6 +220,7 @@ function writeNow() {
   const notebooks = Array.isArray(doc.data && doc.data.notebooks) ? doc.data.notebooks : [];
   const binders = Array.isArray(doc.data && doc.data.binders) ? doc.data.binders : [];
   try {
+    let dropped = 0;
     db.run('BEGIN');
     run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['format', APP_FORMAT]);
     run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['version', '1']);
@@ -224,7 +228,7 @@ function writeNow() {
 
     const binderRows = new Map();
     binders.forEach((binder, at) => binderRows.set(String(binder.id), JSON.stringify(binder)));
-    writeRows('binders', binderRows, { sort: (id) => binders.findIndex((b) => String(b.id) === id) });
+    dropped += writeRows('binders', binderRows, { sort: (id) => binders.findIndex((b) => String(b.id) === id) });
 
     const bookRows = new Map();
     const partRows = new Map();
@@ -248,12 +252,12 @@ function writeNow() {
         });
       });
     });
-    writeRows('notebooks', bookRows, { sort: (id) => notebooks.findIndex((n) => String(n.id) === id) });
-    writeRows('sections', partRows, {
+    dropped += writeRows('notebooks', bookRows, { sort: (id) => notebooks.findIndex((n) => String(n.id) === id) });
+    dropped += writeRows('sections', partRows, {
       sort: (id) => (ownerOfPart.get(id) || {}).partAt || 0,
       owner: (id) => ({ notebook: (ownerOfPart.get(id) || {}).notebook || '' }),
     });
-    writeRows('pages', pageRows, {
+    dropped += writeRows('pages', pageRows, {
       sort: (id) => (ownerOfPage.get(id) || {}).pageAt || 0,
       owner: (id) => {
         const where = ownerOfPage.get(id) || {};
@@ -269,6 +273,15 @@ function writeNow() {
       written.set(`inbox:${key}`, value);
     }
     db.run('COMMIT');
+    // A deleted page leaves its room in the file. VACUUM gives that room back,
+    // so the meter drops when a big page goes.
+    if (dropped) {
+      try {
+        db.run('VACUUM');
+      } catch (e) {
+        /* the next save gets another chance */
+      }
+    }
     scheduleFlush();
   } catch (e) {
     try {

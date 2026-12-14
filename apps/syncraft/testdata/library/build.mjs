@@ -11,11 +11,12 @@ import { writeFile } from 'node:fs/promises';
 import { computers } from './computers.mjs';
 import { security } from './security.mjs';
 import { web } from './web.mjs';
+import { books } from './books.mjs';
 
 const PALETTE = ['yellow', 'sky', 'green', 'coral', 'amber', 'purple'];
 const LINK = { color: '#1f2228', weight: 'string', pin: 'push', pinColor: 'white' };
 const COL = 720; // three groups across
-const ROW = 620; // three rows down
+const ROW = 1240; // three rows down
 const TOPIC_W = 330;
 const TOPIC_H = 190;
 
@@ -128,11 +129,10 @@ function board(subject, key, groups) {
     notes.push(group);
     groupIds.set(entry.group, group.id);
     entry.topics.forEach(([title, detail], at) => {
-      const col = Math.floor(at / 8);
-      const line = at % 8;
-      // The board ignores these points inside a group, but a page that shows
-      // the topic on its own still needs a place for it. They stay inside the
-      // group card, so the board is only as big as its eight groups.
+      // Three columns of five. The board hides these cards until the group
+      // opens, and the group view draws them at these points.
+      const col = Math.floor(at / 5);
+      const line = at % 5;
 
       const card = {
         id: id('c'),
@@ -144,8 +144,8 @@ function board(subject, key, groups) {
         subcategory: entry.group,
         tags: [key],
         parentId: group.id,
-        x: gx + 14 + col * 18,
-        y: gy + 34 + line * 8,
+        x: gx + 300 + col * (TOPIC_W + 24),
+        y: gy + 20 + line * (TOPIC_H + 22),
         w: TOPIC_W,
         h: TOPIC_H,
         color: group.color,
@@ -195,6 +195,7 @@ const BOOKS = [
   { key: 'computers', name: 'Computers', color: '#6fb3ff', groups: computers },
   { key: 'security', name: 'Computer Security', color: '#ef6f6c', groups: security },
   { key: 'web', name: 'Web Development', color: '#8ad07a', groups: web },
+  { key: 'books', name: 'Books', color: '#9b8cff', groups: books },
 ];
 
 const binder = {

@@ -1003,9 +1003,30 @@ export function renderNote(note, ctx) {
   const text = document.createElement('div');
   text.className = 'note-text';
   const rich = note.html ? ctx.sanitizeRich(note.html) : '';
+  // A card that points at another subject ends with `See also: Book > Group`.
+  // That line becomes a button, so a click opens the page of the other book.
+  const seeAlso = rich ? null : /(^|\n)[ \t]*See also:[ \t]*([^>\n]+?)[ \t]*>[ \t]*([^\n]+?)[ \t]*$/m.exec(String(note.text || ''));
   if (rich) {
     text.classList.add('rich');
     text.innerHTML = rich;
+  } else if (seeAlso) {
+    text.textContent = String(note.text || '').slice(0, seeAlso.index).replace(/\s+$/, '');
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'see-also';
+    jump.dataset.seeBook = seeAlso[2].trim();
+    jump.dataset.seeGroup = seeAlso[3].trim();
+    jump.textContent = 'Open ' + seeAlso[2].trim() + ' > ' + seeAlso[3].trim();
+    jump.title = 'Open this page and group';
+    jump.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      jump.dispatchEvent(new CustomEvent('syncraft:see-also', {
+        bubbles: true,
+        detail: { book: jump.dataset.seeBook, group: jump.dataset.seeGroup },
+      }));
+    });
+    text.append(jump);
   } else {
     text.textContent = note.text;
   }

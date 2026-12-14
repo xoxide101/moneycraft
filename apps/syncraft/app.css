@@ -2111,6 +2111,29 @@ body.sectioning .board-scroll { display: none; }
   scrollbar-width: thin;
 }
 
+/* A `See also` line is a button that opens the other book and group. */
+.note-text .see-also {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0 2px;
+  padding: 5px 9px;
+  border: 1px solid rgba(31, 34, 40, 0.28);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.62);
+  color: #1f2228;
+  font-family: var(--ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.note-text .see-also:hover { background: #fff; border-color: rgba(31, 34, 40, 0.55); }
+.note-text .see-also:focus-visible { outline: 2px solid #1f2228; outline-offset: 2px; }
+
 .note-text.rich { white-space: normal; font-family: var(--ui); font-size: 12.5px; line-height: 1.45; }
 .note-text.rich p, .note-text.rich div { margin: 0 0 6px; }
 .note-text.rich h1, .note-text.rich h2, .note-text.rich h3 { margin: 0 0 5px; line-height: 1.15; }
