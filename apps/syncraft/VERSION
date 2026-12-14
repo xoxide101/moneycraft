@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Map a book from a file (build 105). File › `Map a book from a file…` reads an EPUB, a Word file, an OpenDocument file, a web page or plain text, and builds one board: one group for each chapter (h1, or h2 when the file has no h1), one card for each section with its first sentence under the title. The board goes into a book called Books, and the page takes the name of the file; the same file twice takes a number. The reader is `js/core/book-map.js`: `mapBook` takes HTML or text and gives the page, and it uses no page and no database, so a test can run it alone. Checked with a 3 chapter EPUB: 3 groups and 9 cards, each card with its own first line. Checked with a plain text file of four headings: 1 chapter and 4 cards, each heading with its line. A file with no headings gives one chapter and a card for each opening line. The second copy of a file came back as `testbook (2)`.
+
+
+
 Two changes and a book (build 104). The `See also` jump is harder to break: it takes a book by its name, then by a part of it, then a group, then a page, then the first page, and it says what it did. Checked four ways: a lower-case name opened the group; a missing group opened the page with `The group Nope is gone`; a half name, `Web`, found Web Development; a missing book only raised a message and changed nothing. The book you pick in the dialog comes back next time (`syncraft.see-book.v1`). Checked: Computers was saved and the next dialog opened on Computers. The test library holds the whole of The C Programming Language: 9 groups, 94 cards, 3 strings, one card for each section of chapters 1 to 8 and the appendices.
 
 

@@ -3,6 +3,7 @@
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
 import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
+import { mapBook } from './core/book-map.js?v=2';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
@@ -10338,6 +10339,64 @@ async function readDocFile(file) {
   return { text: readerLines(got), textOnly: Boolean(got.textOnly), pictures: await docPictures(file, got).catch(() => []) };
 }
 
+// A book file, as HTML with its headings. The CraftWorks reader keeps h1, h2 and
+// h3 for an EPUB, a Word file, an OpenDocument file and a web page.
+async function readBookFile(file) {
+  const name = String(file.name || '');
+  const reader = window.CraftWorksImport;
+  if (reader && typeof reader.read === 'function' && !/\.(txt|text)$/i.test(name)) {
+    const got = await reader.read(file, { maxPicture: 0 }).catch(() => null);
+    if (got && got.html) return { html: got.html, text: got.text || '' };
+    if (got && got.text) return { html: '', text: got.text };
+  }
+  return { html: '', text: await file.text() };
+}
+
+// Map a book: one group for each chapter, one card for each section. The board
+// goes into a book called Books, and the page takes the name of the file.
+async function mapBookFromFile(file) {
+  if (!file) return;
+  const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'A book';
+  toast('Reading ' + title + '…');
+  const got = await readBookFile(file);
+  const built = mapBook({ html: got.html, text: got.text, title, newId: (kind) => `${kind}-${uid()}` });
+  if (!built.page) {
+    toast('That file has no chapters or lines I can read.');
+    return;
+  }
+  let binder = data.binders.find((item) => String(item.name || '') === 'Books');
+  if (!binder) {
+    binder = { id: uid(), name: 'Books', color: '#9b8cff', note: 'Books mapped from a file.' };
+    data.binders.push(binder);
+  }
+  let notebook = data.notebooks.find((item) => String(item.name || '') === 'Books');
+  if (!notebook) {
+    notebook = { id: uid(), name: 'Books', color: '#9b8cff', binderId: binder.id, sections: [] };
+    data.notebooks.push(notebook);
+  }
+  if (!notebook.sections.length) notebook.sections.push({ id: uid(), name: 'Books', pages: [] });
+  // The same file twice makes two pages, so the second one takes a number.
+  const taken = new Set();
+  for (const item of data.notebooks) {
+    for (const section of item.sections) {
+      for (const page of section.pages) taken.add(String(page.name || ''));
+    }
+  }
+  let pageName = built.page.name;
+  if (taken.has(pageName)) {
+    let count = 2;
+    while (taken.has(pageName + ' (' + count + ')')) count += 1;
+    pageName = pageName + ' (' + count + ')';
+  }
+  built.page.name = pageName;
+  mark();
+  built.page.parentId = null;
+  notebook.sections[0].pages.push(built.page);
+  persist();
+  selectPage(built.page.id);
+  toast('Mapped ' + plural(built.chapters, 'chapter') + ' and ' + plural(built.cards, 'card') + '. Open a group to read it.');
+}
+
 async function addDocFromFile(file) {
   if (!file) return;
   const got = await readDocFile(file);
@@ -13764,6 +13823,7 @@ const APP_MENUS = {
     { label: 'Sync with a server…', action: openSyncDialog },
     { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
     { label: 'Open a Trillium export…', hint: 'zip', action: () => $('trillium-input').click() },
+    { label: 'Map a book from a file…', hint: 'EPUB, Word, text', action: () => $('book-input').click() },
     { label: 'Send this page to Trillium…', hint: 'zip', action: exportTrillium },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
@@ -17153,6 +17213,12 @@ $('trillium-input').addEventListener('change', () => {
   const file = input.files && input.files[0];
   input.value = '';
   importTrillium(file).catch(() => toast('The Trillium export could not be read.'));
+});
+$('book-input').addEventListener('change', () => {
+  const input = $('book-input');
+  const file = input.files && input.files[0];
+  input.value = '';
+  mapBookFromFile(file).catch(() => toast('That book could not be read.'));
 });
 $('add-note').addEventListener('click', centerNote);
 $('empty-add').addEventListener('click', centerNote);
