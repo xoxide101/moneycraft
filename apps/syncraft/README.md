@@ -321,14 +321,18 @@ Run `npm test` in this folder for the small checks on the ladder and the three
 move helpers.
     js/vendor/craft-editor.js  the shared Craft rich-text editor (MIT)
 
-Notes and pages are stored in `localStorage` under `syncraft.v1`. Link rules and
-their script use `syncraft.link-rules.v1`. Input plugins use
-`syncraft.input-plugins.v1`. The same work goes to this app's own database,
-`syncraft-db` in IndexedDB. The database name belongs to Syncraft alone, so
-another app on the same web address cannot read or change it. On start the app
-keeps the newer copy, so the work comes back when the localStorage copy is
-cleared or full. There is no account and no upload. Export a copy before you
-clear the browser data.
+Notes and pages are stored in a small SQL database in this browser. SQLite runs
+in the page (`js/vendor/sql-wasm.js`, sql.js, MIT) and the database file sits in
+IndexedDB, so the work is not held to the 5 million letters of `localStorage`.
+Each part is a row: binders, notebooks, sections, pages and the inbox. The small
+UI marks (zoom, folds, the open board) stay in `localStorage` under
+`syncraft.ui.v1`. Link rules and their script use `syncraft.link-rules.v1`.
+Input plugins use `syncraft.input-plugins.v1`. A browser that cannot run the
+WebAssembly file still keeps the old `syncraft.v1` copy in `localStorage`. On
+the first start with the database, the app moves that copy in, checks the move
+and drops the old copy. The database name belongs to Syncraft alone, so another
+app on the same web address cannot read or change it. There is no account and no
+upload. Export a copy before you clear the browser data.
 
 The colour tool and the editor paste mode use the same `syncraft.` prefix. A
 palette you save here stays here. These two shared scripts carry a local change:

@@ -2,6 +2,32 @@ Syncraft v1
 
 Built 2026-12-14.
 
+The work sits in a small SQL database in this browser now (build 100). SQLite
+runs in the page (`js/vendor/sql-wasm.js`, sql.js, MIT) and the database file is
+kept in IndexedDB. So the 5 million letter limit of `localStorage` is gone: this
+browser gives the app 10 GB. Each part is a row (`binders`, `notebooks`,
+`sections`, `pages`, `inbox`, `meta`), and a row holds the JSON of that part, so
+one page is written on its own. A save waits half a second, and the file is put
+down two seconds after the last change, also when the page is hidden or left.
+
+The first start moves the old `localStorage` copy into the database, checks the
+move, and then drops the old copy. The `syncraft-db` copy of build 99 and older
+is read once and then cleared. The small UI marks (zoom, folds, the open board)
+stay in `localStorage`, so a scroll writes a few hundred letters. The meter now
+reads the room the browser gives, with the size of the SQL file as a floor, and
+`Room in this browser` asks SQL for the biggest pages.
+
+Checked with the ISFX Home book in this browser. The move: 4.1 MB, 65 cards,
+and `localStorage` went down to 657 letters. A card title changed on the board
+came back after a reload. Then a second copy of the book came in as a new page:
+the file grew to 7.9 MB, past the old 5 MB limit. A reload kept both pages (174
+notes), and the box listed them at 4.0 MB and 3.8 MB.
+
+Two limits: a reload reads the whole file, so a large library takes a few
+seconds before the board shows, and the whole file is written each time. A very
+large library will want a database that writes one page to disk on its own
+(SQLite with OPFS), and no SQL editor is in the app yet.
+
 The board shows how full this browser is (build 99). A meter at the end of the
 tool bar reads the same store the save uses: green under 80%, amber from 80%,
 red from 93%. A click opens `Room in this browser`: the share, then the biggest

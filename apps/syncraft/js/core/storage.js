@@ -1,9 +1,11 @@
-// Syncraft Core: IndexedDB copy of the work, with localStorage as the fast copy.
+// Syncraft Core: the old copy of the work, in IndexedDB.
+//
+// The SQL database in sql-store.js holds the work now. This file keeps the copy
+// from build 99 and older, so an older browser moves its work across once.
+// After that move the row is cleared, and the room comes back.
 //
 // The database is named after this app. Another app on the same web address
 // has its own database, so it cannot read or change these notes.
-// localStorage stays the first copy. The database keeps the same document and
-// restores it when localStorage is cleared or full.
 
 const DB_NAME = 'syncraft-db';
 const DB_VERSION = 1;
@@ -44,6 +46,24 @@ export async function saveToIDB(doc) {
         savedAt: Number(doc.savedAt) || Date.now(),
         doc,
       });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (e) {
+      resolve(false);
+    }
+  });
+}
+
+// Drop the old copy. The SQL database holds the work now, so this room comes
+// back to the browser.
+export async function clearIDB() {
+  const db = await openDB();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_WORKSPACE, 'readwrite');
+      tx.objectStore(STORE_WORKSPACE).delete(ROW_KEY);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
       tx.onabort = () => resolve(false);

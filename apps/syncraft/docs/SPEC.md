@@ -273,12 +273,20 @@ new form, not to make a new one.
   when a narrower width makes the text wrap. Every box fits its content when the
   board opens, and the fitted size is saved.
 - The open view is saved with the work. A reload opens the same group.
-- Data lives in `localStorage` under `syncraft.v1`. Link rules use a second key,
-  `syncraft.link-rules.v1`.
-- The same document is copied to the `syncraft-db` IndexedDB database. The name
-  belongs to Syncraft alone, so another app on the same web address cannot read
-  or change it. On start the newer copy wins, so the work comes back when the
-  localStorage copy is cleared or full.
+- Data lives in a small SQL database in this browser. SQLite runs in the page,
+  and the database file sits in IndexedDB. The rows are `binders`, `notebooks`,
+  `sections`, `pages`, `inbox` and `meta`, and each row holds the JSON of its
+  part. One page is written on its own. So the work is not held to the 5 million
+  letters of `localStorage`, and the browser gives the app the room it gives a
+  web site (about 10 GB here).
+- The UI marks (zoom, folds, the open board) stay in `localStorage` under
+  `syncraft.ui.v1`. Link rules use `syncraft.link-rules.v1`.
+- A browser that cannot run the WebAssembly file keeps the old `syncraft.v1`
+  copy in `localStorage`. The first start with the database moves that copy in,
+  checks the move, and drops it. The old `syncraft-db` copy is read once and
+  then cleared.
+- The tool bar meter shows the room the browser gives and the room the work
+  takes. A click lists the biggest pages, from one SQL query.
 
 ## 10. Data
 

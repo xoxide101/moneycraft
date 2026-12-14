@@ -1,7 +1,7 @@
 // Syncraft Core: the optional server copy.
 //
 // It is off by default. With no setting there is no network call at all, so
-// the app stays guest-only: localStorage and the IndexedDB copy hold the work.
+// the app stays guest-only: the SQL database in this browser holds the work.
 //
 // To turn it on, save one setting in this browser:
 //   localStorage.setItem('syncraft.sync', JSON.stringify({

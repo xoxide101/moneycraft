@@ -1973,7 +1973,7 @@ mark.attach-hit.now { background: #f5b942; }
 
 .store-fill.warn { background: #f5b942; }
 .store-fill.full { background: #ef6f6c; }
-.store-text { min-width: 26px; text-align: right; }
+.store-text { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 
 .store-dialog { width: min(94vw, 460px); }
 .store-list { max-height: 46vh; overflow: auto; margin: 6px 0 2px; }

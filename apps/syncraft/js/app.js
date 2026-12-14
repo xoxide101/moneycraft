@@ -1,7 +1,8 @@
 // Syncraft — OneNote structure, WBCraft surface.
 // Notes, pages and boards live in this browser only. Export makes a copy.
 
-import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
+import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
+import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
@@ -1179,7 +1180,60 @@ function setSimple(on, tell) {
   }
 }
 
-const boot = load();
+const MARKS_KEY = 'syncraft.ui.v1';
+
+function loadMarks() {
+  try {
+    return JSON.parse(localStorage.getItem(MARKS_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+// The work comes from the SQL database first. The first visit moves the copy
+// from localStorage into the database, and one browser that cannot run the
+// WebAssembly file keeps the copy it had. The move is checked before the old
+// copy is dropped.
+async function bootWork() {
+  setStoreError(() => toast('The browser database could not save. Export a copy to keep your work.'));
+  const opened = await openStore().catch(() => false);
+  if (!opened) return load();
+  const stored = loadStore();
+  if (stored) {
+    const marks = loadMarks();
+    if (marks && marks.ui) stored.ui = marks.ui;
+    // The SQL database holds the work. The old copy is no longer needed, and
+    // its room comes back.
+    clearIDB().catch(() => {});
+    return stored;
+  }
+  const local = load();
+  if (local) {
+    saveStore(local);
+    await flushStore();
+    const back = loadStore();
+    const books = local.data && Array.isArray(local.data.notebooks) ? local.data.notebooks.length : 0;
+    if (back && back.data.notebooks.length === books) {
+      try {
+        localStorage.removeItem(KEY);
+      } catch {
+        /* the old copy stays, and does no harm */
+      }
+      clearIDB().catch(() => {});
+    }
+    return local;
+  }
+  // A browser that lost localStorage still has the older copy in IndexedDB.
+  const old = await loadFromIDB().catch(() => null);
+  if (old && old.doc && old.doc.format === 'syncraft' && old.doc.data) {
+    saveStore(old.doc);
+    await flushStore();
+    return old.doc;
+  }
+  return null;
+}
+
+const boot = await bootWork();
 // A first visit starts with the board, the library and the tools only.
 simpleView = boot ? Boolean(boot.ui && boot.ui.simple) : true;
 if (boot) {
@@ -1235,21 +1289,25 @@ function persist() {
     savedAt: Date.now(),
   };
   let stored = true;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(saved));
-  } catch {
-    stored = false;
+  if (storeReady()) {
+    // The work goes into the SQL database. The small UI marks stay in the fast
+    // store, so a scroll writes a few hundred letters, not a whole page.
+    saveStore(saved);
+    try {
+      localStorage.setItem(MARKS_KEY, JSON.stringify({ ui: saved.ui, savedAt: saved.savedAt }));
+    } catch {
+      /* a full store loses only the marks, not the work */
+    }
+  } else {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(saved));
+    } catch {
+      stored = false;
+    }
   }
   // Guest mode stops here. With a server setting, a slow timer sends the same
   // document up, so a drag never waits for the network.
   if (stored) queueSync();
-  // The same document goes to this app's own database. That copy comes back
-  // when localStorage is cleared or full.
-  saveToIDB(saved)
-    .then((savedInDB) => {
-      if (!stored && !savedInDB) toast('Could not save in this browser. Export a copy to keep your work.');
-    })
-    .catch(() => {});
   return stored;
 }
 
@@ -8950,7 +9008,8 @@ $('editor-form').addEventListener('submit', (event) => event.preventDefault());
 function bytesWords(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1048576) return `${Math.round(n / 1024)} KB`;
-  return `${(n / 1048576).toFixed(1)} MB`;
+  if (n < 1073741824) return `${(n / 1048576).toFixed(1)} MB`;
+  return `${(n / 1073741824).toFixed(1)} GB`;
 }
 
 function readDataUrl(file) {
@@ -12163,9 +12222,10 @@ function makeApiMapDoc() {
   add('p', 'window.__SYNCRAFT__.dispatch(action) makes one change. A list of actions makes a batch, and answers with one result for each.');
   for (const [name, what] of API_ACTIONS) add('bullet', name + ' · ' + what);
   add('h2', 'Storage in this browser');
-  add('bullet', 'localStorage key syncraft.v1 holds the whole work, as the fast copy.');
-  add('bullet', 'IndexedDB syncraft-db, row current, holds the same work as the second copy.');
-  add('bullet', 'The newer of the two copies wins on start. Every key starts with syncraft.');
+  add('bullet', 'The work sits in a small SQL database: SQLite runs in the page, and the file lives in IndexedDB syncraft-sql, row work.db.');
+  add('bullet', 'Tables: binders, notebooks, sections, pages, inbox and meta. Each row holds the JSON of one part, so one page is written on its own.');
+  add('bullet', 'localStorage holds only the small UI marks, under syncraft.ui.v1. An older copy under syncraft.v1 is moved in once.');
+  add('bullet', 'The meter at the end of the tool bar shows the room this browser gives. Every key starts with syncraft.');
   add('h2', 'The optional server');
   add('p', 'No call is made until localStorage syncraft.sync holds a url. The server keeps one document for each board.');
   add('bullet', 'GET /boards/{id} answers the saved document and its revision, or 404 for a new board.');
@@ -14748,8 +14808,8 @@ function storageShare() {
   return Math.min(1, used / STORAGE_LETTERS);
 }
 
-// The pages of the whole library, biggest first. The work has no server and no
-// database, so this is all the room it can fill.
+// The pages of the whole library, biggest first, from the work in memory. The
+// SQL database gives the same list with one query.
 function pageSizes() {
   const out = [];
   for (const notebook of data.notebooks) for (const section of notebook.sections) for (const page of section.pages) {
@@ -14758,39 +14818,69 @@ function pageSizes() {
   return out.sort((a, b) => b.size - a.size);
 }
 
-// The meter at the end of the tool bar. It reads the same store the save uses.
+let storeUsed = 0;
+let storeQuota = 0;
+
+// How much room this browser has given this address, and how much is used. The
+// number comes from the browser, so it counts the SQL database and every other
+// thing this app keeps.
+async function measureStore() {
+  try {
+    if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+      const estimate = await navigator.storage.estimate();
+      storeUsed = Number(estimate.usage) || 0;
+      storeQuota = Number(estimate.quota) || 0;
+    }
+  } catch {
+    /* the browser keeps the last number it gave */
+  }
+  // The browser counts a new file a moment after it is written, so the size of
+  // our own database is the floor of the number.
+  storeUsed = Math.max(storeUsed, storeSize());
+  if (!storeQuota) {
+    storeUsed = Math.max(storeUsed, Math.round(storageShare() * STORAGE_LETTERS));
+    storeQuota = 5 * STORAGE_LETTERS;
+  }
+  updateStoreMeter();
+}
+
+// The meter at the end of the tool bar. It shows the room the work takes, and
+// the share of the room the browser gives.
 function updateStoreMeter() {
   const button = $('store-meter');
   if (!button) return;
-  const share = storageShare();
+  const share = storeQuota ? Math.min(1, storeUsed / storeQuota) : 0;
   const percent = Math.round(share * 100);
   const fill = $('store-fill');
   if (fill) {
-    fill.style.width = Math.min(100, percent) + '%';
+    fill.style.width = Math.max(2, Math.min(100, share * 100)).toFixed(1) + '%';
     fill.classList.toggle('warn', share >= 0.8 && share < 0.93);
     fill.classList.toggle('full', share >= 0.93);
   }
   const text = $('store-text');
-  if (text) text.textContent = percent + '%';
-  button.setAttribute('aria-label', `Browser storage ${percent}% full`);
-  button.title = `This work lives in this browser, not on a server: ${percent}% of the room is used. Click for the pages that take the most room.`;
+  if (text) text.textContent = bytesWords(storeUsed);
+  button.setAttribute('aria-label', `Browser storage: ${bytesWords(storeUsed)} of ${bytesWords(storeQuota)} used`);
+  button.title = `This work lives in this browser, not on a server. ${bytesWords(storeUsed)} of ${bytesWords(storeQuota)} used (${percent}%). Click for the biggest pages.`;
 }
 
-// What fills the browser store, one row for each big page.
+// What fills the browser store, one row for each big page. The list comes from
+// the SQL database, so it needs no work in memory.
 function openStoreDialog() {
   const dialog = $('store-dialog');
   if (!dialog) return;
   const hint = $('store-hint');
-  const pages = pageSizes();
+  const fromSql = storeReady();
+  const pages = fromSql ? biggestPages(12) : pageSizes().slice(0, 12);
   const total = pages.reduce((sum, page) => sum + page.size, 0);
   if (hint) {
-    hint.textContent = `This browser gives about 5 million letters to this address, and ${Math.round(storageShare() * 100)}% of it is used.`
-      + ` These ${pages.length === 1 ? '1 page takes' : pages.length + ' pages take'} ${Math.round(total / 1000)} thousand letters.`;
+    hint.textContent = `This browser gives this address ${bytesWords(storeQuota)}, and ${bytesWords(storeUsed)} of it is used.`
+      + ` The work sits in a small SQL database in this browser${fromSql ? ` (${bytesWords(storeSize())})` : ''}.`
+      + (pages.length ? ` The biggest page takes ${bytesWords(total)}.` : ' No page is here yet.');
   }
   const list = $('store-list');
   if (list) {
     list.textContent = '';
-    for (const page of pages.slice(0, 12)) {
+    for (const page of pages) {
       const row = document.createElement('div');
       row.className = 'store-row';
       const name = document.createElement('span');
@@ -14798,16 +14888,23 @@ function openStoreDialog() {
       name.textContent = page.name;
       const size = document.createElement('span');
       size.className = 'store-size';
-      size.textContent = Math.round(page.size / 1000) + 'k';
+      size.textContent = bytesWords(page.size);
       row.append(name, size);
       list.append(row);
     }
-    if (!pages.length) list.textContent = 'This browser holds no page yet.';
   }
+  measureStore();
   dialog.showModal();
 }
 
 $('store-meter')?.addEventListener('click', openStoreDialog);
+
+// The database file is put down a moment after the last change. When the page
+// leaves, that moment does not come, so the file is written now.
+window.addEventListener('pagehide', () => { flushStore().catch(() => {}); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushStore().catch(() => {});
+});
 
 function picFile(pic, i) {
   return { id: 'att-' + i, name: pic.name, type: pic.type, size: Math.round((pic.data.length - pic.data.indexOf(',') - 1) * 0.75), data: pic.data };
@@ -15287,17 +15384,25 @@ async function importTrillium(file) {
   viewParent = null;
   sel = null;
   selected.clear();
-  if (JSON.stringify(data).length - sizeBefore > 4000000 || !persist()) {
+  // The SQL database grows with the browser's own room, so a book is not held
+  // to the 5 million letters of the old store.
+  const added = JSON.stringify(data).length - sizeBefore;
+  const room = storeQuota ? Math.max(0, storeQuota - storeUsed) : 4000000;
+  if (added > room || !persist()) {
     undo();
     toast('The import is too large to save in this browser.');
     return;
   }
   renderAll();
   fitSoon();
-  const full = storageShare();
-  const fullWords = full >= 0.8
-    ? ` Browser storage is ${Math.round(full * 100)}% full. Export a copy, or delete pages you do not need.`
-    : ` Browser storage: ${Math.round(full * 100)}% full.`;
+  measureStore();
+  // The work sits in the SQL database, so the message gives the room it takes,
+  // not the 5 million letter limit of the old store.
+  const held = storeUsed + added;
+  const share = storeQuota ? held / storeQuota : 0;
+  const fullWords = share >= 0.8
+    ? ` This browser is ${Math.round(share * 100)}% full. Export a copy, or delete pages you do not need.`
+    : ` This browser holds ${bytesWords(held)} of work.`;
   const picWords = (picsIn ? `, ${picsIn} pictures` : '') + (filesIn ? `, ${filesIn} files` : '')
     + (links.length ? `, ${links.length} strings` : '');
   const leftWords = picsLeft ? ` ${picsLeft} pictures or files were too big to bring.` : '';
@@ -17500,20 +17605,14 @@ $('sync-off')?.addEventListener('click', syncOff);
 $('sync-pull')?.addEventListener('click', syncPullNow);
 $('sync-push')?.addEventListener('click', syncPushNow);
 
-// localStorage can be cleared or full. Keep the newer of the two copies.
+// The work is in the SQL database now, so the old IndexedDB copy is read only
+// once, in bootWork(), to move an older browser forward.
 startSync();
 
-loadFromIDB()
-  .then((saved) => {
-    if (!saved || !saved.doc || saved.doc.format !== 'syncraft' || !saved.doc.data) return;
-    const localAt = Number(load()?.savedAt) || 0;
-    if (saved.savedAt <= localAt) return;
-    applySaved(saved.doc);
-    renderAll();
-    requestAnimationFrame(() => { frameBoard(savedZoom || 0); clearFromDock(); });
-    toast('Restored your work from the browser database.');
-  })
-  .catch(() => {});
+// The meter reads the room the browser gives. It changes as the work grows, so
+// it is measured again now and then.
+measureStore();
+setInterval(measureStore, 5000);
 
 // The card rectangle comes from the card on screen, so a string follows the
 // card while it moves. The drawing itself lives in cards.js.

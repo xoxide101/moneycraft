@@ -94,11 +94,12 @@ for each board, and the app sends the whole document.
 
 ```mermaid
 flowchart TD
-  S["save"] --> L["localStorage · syncraft.v1"]
-  S --> I["IndexedDB · syncraft-db · row current"]
-  L --> N{"which is newer?"}
-  I --> N
-  N --> W["the newer copy is the work on start"]
+  S["save"] --> Q["SQLite in the page · sql-wasm.js"]
+  Q --> R["IndexedDB · syncraft-sql · work.db"]
+  S --> L["localStorage · syncraft.ui.v1 · the small UI marks"]
+  R --> W["the work on start"]
+  L --> W
+  O["old copy · localStorage syncraft.v1"] -.->|"moved in once"| W
 ```
 
 Every key starts with `syncraft.`, so the work of this app never mixes with
