@@ -1,11 +1,30 @@
 // A 3D look at one board: the cards of the board as planes, and the strings
-// between them. The depth of a card comes from its place in the tree, so a
-// chain reads away from you. The data is read only: this view changes nothing.
+// between them. The most linked card, or the top of the tree, sits in the
+// middle; its branches circle it, and each branch carries its own small
+// system. A card with no path to the middle becomes a satellite. This view
+// changes nothing on the board.
 
 const TAU = Math.PI * 2;
 
 function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value));
+}
+
+function esc(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// A number that stays the same for one card id.
+function hash(id) {
+  let h = 2166136261;
+  const text = String(id);
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
 // Dark ink for the words on a card, from the card colour.
@@ -23,34 +42,114 @@ export function openSpace(data) {
   const { cards, links, depthOf, title } = data;
   if (!cards.length) return null;
   const byId = new Map(cards.map((card) => [card.id, card]));
-  // Centre the board on the middle of its cards, and scale it to the screen.
-  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
-  for (const card of cards) {
-    minX = Math.min(minX, card.x); minY = Math.min(minY, card.y);
-    maxX = Math.max(maxX, card.x + card.w); maxY = Math.max(maxY, card.y + card.h);
+
+  // The strings, and the neighbours of each card.
+  const edges = links
+    .filter((link) => byId.has(link.from) && byId.has(link.to))
+    .map((link) => ({ from: link.from, to: link.to, color: link.color || '#8a5526', two: Boolean(link.two), loop: Boolean(link.loop) }));
+  const arms = new Map(cards.map((card) => [card.id, []]));
+  for (const edge of edges) {
+    if (edge.loop) continue;
+    arms.get(edge.from).push(edge.to);
+    arms.get(edge.to).push(edge.from);
   }
-  const midX = (minX + maxX) / 2;
-  const midY = (minY + maxY) / 2;
-  const span = Math.max(maxX - minX, maxY - minY, 400);
-  // One factor for the places and for the sizes, so the cards keep their gaps.
-  const k = 900 / span;
+  const depthOfCard = (id) => (typeof depthOf === 'function' ? depthOf(id) || 0 : 0);
+
+  // The middle: the card with most strings, and the top of a chain on a tie.
+  let core = cards[0];
+  let best = -Infinity;
+  for (const card of cards) {
+    const depth = depthOfCard(card.id) || 0;
+    const topped = card.num === '1' ? 2 : 0;
+    const score = arms.get(card.id).length * 100 + topped - depth;
+    if (score > best) { best = score; core = card; }
+  }
+
+  // Walk out from the middle along the strings.
+  const parent = new Map([[core.id, null]]);
+  const queue = [core.id];
+  for (let i = 0; i < queue.length; i += 1) {
+    for (const next of arms.get(queue[i])) {
+      if (!parent.has(next)) { parent.set(next, queue[i]); queue.push(next); }
+    }
+  }
+  const kids = new Map();
+  for (const [id, pid] of parent) {
+    if (!pid) continue;
+    if (!kids.has(pid)) kids.set(pid, []);
+    kids.get(pid).push(id);
+  }
+
+  // The first branches ride on a ring around the middle, half of them above
+  // the plane and half below. Each branch then grows its own small system:
+  // its cards sit in a ball around the card that holds them.
+  const RING = 340;
+  const STEP = 210;
+  const place = new Map();
+  place.set(core.id, { x: 0, y: 0, z: 0, angle: 0, elevation: 0 });
+  const lay = (pid, sector, level) => {
+    const list = (kids.get(pid) || []).slice();
+    if (!list.length) return;
+    const from = place.get(pid);
+    const root = pid === core.id;
+    const width = root ? TAU : Math.max(0.85, sector);
+    const slice = width / Math.max(1, list.length);
+    list.forEach((id, index) => {
+      const jitter = ((hash(id) % 60) - 30) / 380;
+      const angle = root
+        ? (index / list.length) * TAU + jitter
+        : from.angle - width / 2 + slice * (index + 0.5) + jitter;
+      const elevation = root
+        ? (index % 2 ? 1 : -1) * (0.55 + (hash(id) % 26) / 55)
+        : clamp(from.elevation * 0.6 + Math.sin(angle * 1.7 + index) * 0.55, -1.1, 1.1);
+      // Each step out is a little shorter, so a long chain keeps a small map.
+      const distance = root ? RING : STEP * Math.pow(0.82, level) * (0.85 + (hash(id) % 28) / 90);
+      const x = from.x + Math.cos(angle) * Math.cos(elevation) * distance;
+      const y = from.y + Math.sin(elevation) * distance * 1.25;
+      const z = from.z + Math.sin(angle) * Math.cos(elevation) * distance;
+      place.set(id, { x, y, z, angle, elevation });
+      lay(id, slice, level + 1);
+    });
+  };
+  lay(core.id, TAU, 0);
+
+  // A card with no path to the middle is a satellite on an outer shell.
+  const loose = cards.filter((card) => !place.has(card.id));
+  let maxRadius = RING;
+  for (const at of place.values()) maxRadius = Math.max(maxRadius, Math.hypot(at.x, at.z, at.y));
+  loose.forEach((card, index) => {
+    const angle = (index / Math.max(1, loose.length)) * TAU + 0.35;
+    const elevation = ((hash(card.id) % 180) - 90) / 110;
+    const radius = maxRadius + 180;
+    place.set(card.id, {
+      x: Math.cos(angle) * Math.cos(elevation) * radius,
+      y: Math.sin(elevation) * radius,
+      z: Math.sin(angle) * Math.cos(elevation) * radius,
+      angle,
+      elevation,
+      satellite: true,
+    });
+  });
+  if (loose.length) maxRadius += 180;
+
   const nodes = cards.map((card) => {
-    const z = clamp((depthOf(card.id) || 0) * -190, -1100, 260);
+    const at = place.get(card.id);
+    const isCore = card.id === core.id;
+    const scale = isCore ? 0.6 : at.satellite ? 0.38 : 0.5;
     return {
       id: card.id,
       title: card.title || 'Card',
       num: card.num || '',
       color: card.color,
-      w: clamp(card.w * k, 40, 210),
-      h: clamp(card.h * k, 30, 150),
-      x: (card.x + card.w / 2 - midX) * k,
-      y: (card.y + card.h / 2 - midY) * k,
-      z,
+      w: clamp(card.w * scale, isCore ? 110 : 62, isCore ? 220 : 190),
+      h: clamp(card.h * scale, isCore ? 80 : 38, isCore ? 150 : 130),
+      x: at.x,
+      y: at.y,
+      z: at.z,
+      core: isCore,
+      satellite: Boolean(at.satellite),
     };
   });
-  const edges = links
-    .filter((link) => byId.has(link.from) && byId.has(link.to))
-    .map((link) => ({ from: link.from, to: link.to, color: link.color || '#8a5526', two: Boolean(link.two), loop: Boolean(link.loop) }));
 
   const overlay = document.createElement('div');
   overlay.className = 'space3d';
@@ -58,8 +157,8 @@ export function openSpace(data) {
   overlay.setAttribute('aria-label', '3D map of ' + title);
   overlay.innerHTML = `
     <div class="space3d-head">
-      <strong>${title}</strong>
-      <span class="space3d-hint">Drag to turn · wheel to zoom · click a card</span>
+      <strong>${esc(title)}</strong>
+      <span class="space3d-hint">Centre: ${esc(core.title || 'Card')} · drag to turn · wheel to zoom · click a card</span>
       <button type="button" class="btn" data-space-reset>Reset</button>
       <button type="button" class="btn" data-space-close>Close</button>
     </div>
@@ -70,8 +169,9 @@ export function openSpace(data) {
   const foot = overlay.querySelector('.space3d-foot');
   const ctx = canvas.getContext('2d');
   let yaw = -0.55;
-  let pitch = 0.32;
-  let zoom = 1.15;
+  let pitch = 0.42;
+  let zoom = 1;
+  let fit = 0.5;
   let drag = null;
   let chosen = null;
   let raf = 0;
@@ -85,17 +185,34 @@ export function openSpace(data) {
   };
 
   // Turn a point of the space into a point of the screen.
-  const project = (node) => {
+  const projectPoint = (x, y, z) => {
     const cosY = Math.cos(yaw); const sinY = Math.sin(yaw);
-    const x1 = node.x * cosY - node.z * sinY;
-    const z1 = node.x * sinY + node.z * cosY;
+    const x1 = x * cosY - z * sinY;
+    const z1 = x * sinY + z * cosY;
     const cosP = Math.cos(pitch); const sinP = Math.sin(pitch);
-    const y1 = node.y * cosP - z1 * sinP;
-    const z2 = node.y * sinP + z1 * cosP;
-    const px = canvas.width / 2;
-    const py = canvas.height / 2;
-    const s = zoom * 2600 / (2600 + z2);
-    return { x: px + x1 * s, y: py + y1 * s, s, z: z2 };
+    const y1 = y * cosP - z1 * sinP;
+    const z2 = y * sinP + z1 * cosP;
+    const s = zoom * fit * 4200 / (4200 + z2);
+    return { x: canvas.width / 2 + x1 * s, y: canvas.height / 2 + y1 * s, s, z: z2 };
+  };
+  const project = (node) => projectPoint(node.x, node.y, node.z);
+
+  // The scale that keeps the whole map on the screen, for the angle in use.
+  const measureFit = () => {
+    const cosY = Math.cos(yaw); const sinY = Math.sin(yaw);
+    const cosP = Math.cos(pitch); const sinP = Math.sin(pitch);
+    let extX = 1;
+    let extY = 1;
+    for (const node of nodes) {
+      const x1 = node.x * cosY - node.z * sinY;
+      const z1 = node.x * sinY + node.z * cosY;
+      const y1 = node.y * cosP - z1 * sinP;
+      const half = Math.hypot(node.w, node.h) / 2;
+      extX = Math.max(extX, Math.abs(x1) + half);
+      extY = Math.max(extY, Math.abs(y1) + half);
+    }
+    const side = Math.min(canvas.width, canvas.height);
+    return clamp(Math.min((canvas.width / 2 - 30) / extX, (side / 2 - 30) / extY), 0.08, 8);
   };
 
   function roundRect(x, y, w, h, r) {
@@ -135,13 +252,43 @@ export function openSpace(data) {
     return out;
   }
 
+  // The ring of the first branches.
+  const rings = [RING];
+
   function draw() {
     raf = 0;
     const scale = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    fit = measureFit();
     const seen = new Map();
     for (const node of nodes) seen.set(node.id, project(node));
+
+    // A faint ring for each step out from the middle.
+    ctx.strokeStyle = 'rgba(138, 85, 38, 0.16)';
+    ctx.lineWidth = 1.2 * scale;
+    for (const radius of rings) {
+      ctx.beginPath();
+      for (let i = 0; i <= 96; i += 1) {
+        const angle = (i / 96) * TAU;
+        const at = projectPoint(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+        if (i === 0) ctx.moveTo(at.x, at.y);
+        else ctx.lineTo(at.x, at.y);
+      }
+      ctx.stroke();
+    }
+
+    // The core gets a soft glow, so the middle reads at a glance.
+    const coreAt = seen.get(core.id);
+    if (coreAt) {
+      const glow = ctx.createRadialGradient(coreAt.x, coreAt.y, 0, coreAt.x, coreAt.y, 190 * scale * coreAt.s);
+      glow.addColorStop(0, 'rgba(180, 83, 9, 0.22)');
+      glow.addColorStop(1, 'rgba(180, 83, 9, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(coreAt.x, coreAt.y, 190 * scale * coreAt.s, 0, TAU);
+      ctx.fill();
+    }
 
     // The strings first, so a card covers its own end.
     for (const edge of edges) {
@@ -150,7 +297,7 @@ export function openSpace(data) {
       if (!a || !b) continue;
       const hot = chosen && (edge.from === chosen || edge.to === chosen);
       ctx.strokeStyle = edge.color;
-      ctx.globalAlpha = hot ? 0.95 : 0.5;
+      ctx.globalAlpha = hot ? 0.95 : chosen ? 0.22 : 0.45;
       ctx.lineWidth = (edge.two ? 3.2 : 2) * scale * Math.min(1.4, (a.s + b.s) / 2);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
@@ -178,32 +325,37 @@ export function openSpace(data) {
       const at = seen.get(node.id);
       const w = node.w * at.s;
       const h = node.h * at.s;
-      if (w < 8 || h < 8) continue;
+      if (w < 6 || h < 6) continue;
       const left = at.x - w / 2;
       const top = at.y - h / 2;
-      ctx.globalAlpha = clamp(1.25 - at.z / 4200, 0.35, 1);
+      const fade = clamp(1.25 - at.z / 4200, 0.32, 1);
+      ctx.globalAlpha = node.satellite ? fade * 0.8 : fade;
       ctx.fillStyle = node.color || '#fef3c7';
       roundRect(left, top, w, h, 6 * scale);
       ctx.fill();
+      if (node.core) {
+        ctx.strokeStyle = 'rgba(180, 83, 9, 0.85)';
+        ctx.lineWidth = 2.5 * scale;
+        ctx.stroke();
+      }
       if (chosen === node.id) {
         ctx.strokeStyle = '#b45309';
         ctx.lineWidth = 3 * scale;
         ctx.stroke();
       }
-      if (w > 54 && h > 34) {
-        const pad = 7 * scale;
+      if (w > 44 && h > 26) {
+        const pad = 6 * scale;
         ctx.fillStyle = inkFor(node.color);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        const size = clamp(13 * scale * at.s, 9 * scale, 22 * scale);
+        const size = clamp(12 * scale * at.s, 8 * scale, 20 * scale);
         ctx.font = `600 ${Math.round(size)}px system-ui, sans-serif`;
-        const rows = lines(node.title, w - pad * 2, h > 90 * at.s ? 4 : 2);
+        const rows = lines(node.title, w - pad * 2, h > 80 * at.s ? 4 : 2);
         rows.forEach((row, index) => ctx.fillText(row, left + pad, top + pad + index * size * 1.22));
-        if (node.num && w > 90) {
+        if (node.num && w > 100) {
           ctx.font = `${Math.round(size * 0.82)}px ui-monospace, monospace`;
           ctx.globalAlpha *= 0.75;
           ctx.fillText(node.num, left + pad, top + h - pad - size);
-          ctx.globalAlpha = clamp(1.25 - at.z / 4200, 0.35, 1);
         }
       }
     }
@@ -222,8 +374,8 @@ export function openSpace(data) {
     const order = [...nodes].sort((a, b) => project(a).z - project(b).z);
     for (const node of order) {
       const at = project(node);
-      const w = node.w * at.s;
-      const h = node.h * at.s;
+      const w = Math.max(node.w * at.s, 14 * scale);
+      const h = Math.max(node.h * at.s, 14 * scale);
       if (Math.abs(x - at.x) <= w / 2 && Math.abs(y - at.y) <= h / 2) return node;
     }
     return null;
@@ -236,8 +388,9 @@ export function openSpace(data) {
       return;
     }
     const out = edges.filter((edge) => edge.from === node.id || edge.to === node.id).length;
+    const where = node.core ? ' The centre of this map.' : node.satellite ? ' No string to the centre.' : '';
     foot.hidden = false;
-    foot.textContent = (node.num ? node.num + ' · ' : '') + node.title + ' — ' + out + (out === 1 ? ' string' : ' strings') + '.';
+    foot.textContent = (node.num ? node.num + ' · ' : '') + node.title + ' — ' + out + (out === 1 ? ' string' : ' strings') + '.' + where;
   };
 
   const onDown = (event) => {
@@ -266,7 +419,7 @@ export function openSpace(data) {
   };
   const onWheel = (event) => {
     event.preventDefault();
-    zoom = clamp(zoom * (event.deltaY < 0 ? 1.08 : 0.93), 0.35, 3);
+    zoom = clamp(zoom * (event.deltaY < 0 ? 1.08 : 0.93), 0.35, 6);
     schedule();
   };
   const onKey = (event) => {
@@ -275,8 +428,8 @@ export function openSpace(data) {
     else if (event.key === 'ArrowRight') yaw += 0.12;
     else if (event.key === 'ArrowUp') pitch = clamp(pitch + 0.1, -1.15, 1.15);
     else if (event.key === 'ArrowDown') pitch = clamp(pitch - 0.1, -1.15, 1.15);
-    else if (event.key === '+' || event.key === '=') zoom = clamp(zoom * 1.1, 0.35, 3);
-    else if (event.key === '-') zoom = clamp(zoom / 1.1, 0.35, 3);
+    else if (event.key === '+' || event.key === '=') zoom = clamp(zoom * 1.1, 0.35, 6);
+    else if (event.key === '-') zoom = clamp(zoom / 1.1, 0.35, 6);
     else return;
     event.preventDefault();
     schedule();
@@ -298,8 +451,8 @@ export function openSpace(data) {
   overlay.querySelector('[data-space-close]').addEventListener('click', close);
   overlay.querySelector('[data-space-reset]').addEventListener('click', () => {
     yaw = -0.55;
-    pitch = 0.32;
-    zoom = 1.15;
+    pitch = 0.42;
+    zoom = 1;
     chosen = null;
     showFoot(null);
     draw();

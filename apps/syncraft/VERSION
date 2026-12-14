@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+The 3D map is a set of orbits (build 76). The card with most strings, or the top
+of a chain, sits in the middle. Its branches ride on a ring around it, half above
+and half below, and each branch carries its own small system of cards. A card
+with no string to the middle is a satellite on the outer shell. Click a card to
+read its number, its title, its strings, and whether it is the centre or a
+satellite. Turn with a drag, zoom with the wheel, and `Reset` puts the map back.
+The whole map always fits the screen, at any angle.
+
 AI insights (build 75). `⋯` › `AI insights…` reads the board as short text: the
 chains with their numbers, then the cards with no string. Choose `Threads`,
 `Gaps`, `Next steps` or `Connections`, or write your own question. The `What it
