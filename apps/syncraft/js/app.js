@@ -8,7 +8,7 @@ import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, conte
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=29';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
-import { openSpace } from './space.js?v=12';
+import { openSpace } from './space.js?v=15';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
@@ -10825,6 +10825,8 @@ function openSpaceView() {
       color: NOTE_HEX[note.color] || '#fef3c7',
       title: note.title || displayTitle(note),
       num: map.numbers.get(note.id) || '',
+      text: String(note.text || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      kind: note.noteKind || '',
     })),
     links,
     depthOf: (id) => depth.get(id) || 0,

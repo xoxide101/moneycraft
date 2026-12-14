@@ -6010,3 +6010,27 @@ body.space3d-on {
   border: 1px solid #3a3f48;
   border-radius: 8px;
 }
+
+/* The card under the pointer in the 3D map. */
+.space3d-tip {
+  position: absolute;
+  z-index: 4;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 20, 26, 0.96);
+  color: #f4ead6;
+  font: 12px/1.45 system-ui, sans-serif;
+  pointer-events: none;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.space3d-tip b {
+  font-size: 12.5px;
+}
+
+.space3d-tip i {
+  opacity: 0.78;
+  font-style: normal;
+}

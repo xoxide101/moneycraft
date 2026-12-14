@@ -2,6 +2,13 @@ Syncraft v1
 
 Built 2026-12-14.
 
+The 3D map turns around the card you pick (build 82). Click a card and the view
+turns around that card; drag to look from other angles, and the card stays in the
+middle. A dashed ring marks it. Click the empty space, or press `Reset`, to turn
+around the middle again. Hover any card to read its number, its title, its string
+count, its note type and its first words. A card too far away to read becomes a
+dot, and the dot answers a hover and a click too.
+
 A model on your own computer first (build 81). `⋯` › `AI insights…` now has a
 `Model source` list: Ollama, LM Studio, a llama.cpp server, NoGPU and WebLLM in
 the page. The first four are local servers. Each one needs an address and a

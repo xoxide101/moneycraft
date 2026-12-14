@@ -149,6 +149,8 @@ export function openSpace(data) {
       z: at.z,
       core: isCore,
       satellite: Boolean(at.satellite),
+      text: String(card.text || ''),
+      kind: String(card.kind || ''),
     };
   });
 
@@ -164,10 +166,14 @@ export function openSpace(data) {
       <button type="button" class="btn" data-space-close>Close</button>
     </div>
     <canvas class="space3d-canvas"></canvas>
+    <div class="space3d-tip" hidden></div>
     <div class="space3d-foot" hidden></div>
   `;
   const canvas = overlay.querySelector('canvas');
   const foot = overlay.querySelector('.space3d-foot');
+  const tip = overlay.querySelector('.space3d-tip');
+  const hint = overlay.querySelector('.space3d-hint');
+  const restHint = hint.textContent;
   const ctx = canvas.getContext('2d');
   let yaw = -0.55;
   let pitch = 0.42;
@@ -175,7 +181,11 @@ export function openSpace(data) {
   let fit = 0.5;
   let drag = null;
   let chosen = null;
+  let hoverId = null;
+  let focusId = null;
   let raf = 0;
+
+  const nodeOf = (id) => nodes.find((node) => node.id === id) || null;
 
   const resize = () => {
     const rect = canvas.getBoundingClientRect();
@@ -185,14 +195,19 @@ export function openSpace(data) {
     draw();
   };
 
-  // Turn a point of the space into a point of the screen.
+  // Turn a point of the space into a point of the screen. The view turns
+  // around the picked card, so its place is taken off every point.
   const projectPoint = (x, y, z) => {
+    const focus = focusId ? nodeOf(focusId) : null;
+    const fx = x - (focus ? focus.x : 0);
+    const fy = y - (focus ? focus.y : 0);
+    const fz = z - (focus ? focus.z : 0);
     const cosY = Math.cos(yaw); const sinY = Math.sin(yaw);
-    const x1 = x * cosY - z * sinY;
-    const z1 = x * sinY + z * cosY;
+    const x1 = fx * cosY - fz * sinY;
+    const z1 = fx * sinY + fz * cosY;
     const cosP = Math.cos(pitch); const sinP = Math.sin(pitch);
-    const y1 = y * cosP - z1 * sinP;
-    const z2 = y * sinP + z1 * cosP;
+    const y1 = fy * cosP - z1 * sinP;
+    const z2 = fy * sinP + z1 * cosP;
     const s = zoom * fit * 4200 / (4200 + z2);
     return { x: canvas.width / 2 + x1 * s, y: canvas.height / 2 + y1 * s, s, z: z2 };
   };
@@ -200,14 +215,31 @@ export function openSpace(data) {
 
   // The scale that keeps the whole map on the screen, for the angle in use.
   const measureFit = () => {
+    const focus = focusId ? nodeOf(focusId) : null;
+    const ox = focus ? focus.x : 0;
+    const oy = focus ? focus.y : 0;
+    const oz = focus ? focus.z : 0;
     const cosY = Math.cos(yaw); const sinY = Math.sin(yaw);
     const cosP = Math.cos(pitch); const sinP = Math.sin(pitch);
+    // A focused card fills the view with its own neighbours, not the whole map.
+    let watched = nodes;
+    if (focusId) {
+      const keep = new Set([focusId]);
+      for (const edge of edges) {
+        if (edge.from === focusId) keep.add(edge.to);
+        else if (edge.to === focusId) keep.add(edge.from);
+      }
+      const near = nodes.filter((node) => keep.has(node.id));
+      if (near.length > 1) watched = near;
+    }
     let extX = 1;
     let extY = 1;
-    for (const node of nodes) {
-      const x1 = node.x * cosY - node.z * sinY;
-      const z1 = node.x * sinY + node.z * cosY;
-      const y1 = node.y * cosP - z1 * sinP;
+    for (const node of watched) {
+      const nx = node.x - ox;
+      const nz = node.z - oz;
+      const x1 = nx * cosY - nz * sinY;
+      const z1 = nx * sinY + nz * cosY;
+      const y1 = (node.y - oy) * cosP - z1 * sinP;
       const half = Math.hypot(node.w, node.h) / 2;
       extX = Math.max(extX, Math.abs(x1) + half);
       extY = Math.max(extY, Math.abs(y1) + half);
@@ -348,7 +380,22 @@ export function openSpace(data) {
       const at = seen.get(node.id);
       const w = node.w * at.s;
       const h = node.h * at.s;
-      if (w < 6 || h < 6) continue;
+      // A card too small to read keeps a dot, so it is still seen and picked.
+      if (w < 8 || h < 8) {
+        ctx.globalAlpha = clamp(1.2 - at.z / 4200, 0.4, 1);
+        ctx.fillStyle = node.color || '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, 3.2 * scale, 0, TAU);
+        ctx.fill();
+        if (hoverId === node.id || chosen === node.id) {
+          ctx.strokeStyle = '#f2c14e';
+          ctx.lineWidth = 2 * scale;
+          ctx.beginPath();
+          ctx.arc(at.x, at.y, 6 * scale, 0, TAU);
+          ctx.stroke();
+        }
+        continue;
+      }
       const left = at.x - w / 2;
       const top = at.y - h / 2;
       const fade = clamp(1.25 - at.z / 4200, 0.32, 1);
@@ -365,6 +412,20 @@ export function openSpace(data) {
         ctx.strokeStyle = '#b45309';
         ctx.lineWidth = 3 * scale;
         ctx.stroke();
+      }
+      if (hoverId === node.id && chosen !== node.id) {
+        ctx.strokeStyle = '#f2c14e';
+        ctx.lineWidth = 2.5 * scale;
+        ctx.stroke();
+      }
+      // The card the view turns around keeps a ring, so the middle is clear.
+      if (focusId === node.id) {
+        ctx.strokeStyle = 'rgba(242, 193, 78, 0.9)';
+        ctx.lineWidth = 2 * scale;
+        ctx.setLineDash([6 * scale, 5 * scale]);
+        roundRect(left - 6 * scale, top - 6 * scale, w + 12 * scale, h + 12 * scale, 9 * scale);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
       if (w > 44 && h > 26) {
         const pad = 6 * scale;
@@ -397,8 +458,9 @@ export function openSpace(data) {
     const order = [...nodes].sort((a, b) => project(a).z - project(b).z);
     for (const node of order) {
       const at = project(node);
-      const w = Math.max(node.w * at.s, 14 * scale);
-      const h = Math.max(node.h * at.s, 14 * scale);
+      // A small card still needs a big enough target for a finger or a mouse.
+      const w = Math.max(node.w * at.s, 20 * scale);
+      const h = Math.max(node.h * at.s, 20 * scale);
       if (Math.abs(x - at.x) <= w / 2 && Math.abs(y - at.y) <= h / 2) return node;
     }
     return null;
@@ -412,8 +474,32 @@ export function openSpace(data) {
     }
     const out = edges.filter((edge) => edge.from === node.id || edge.to === node.id).length;
     const where = node.core ? ' The centre of this map.' : node.satellite ? ' No string to the centre.' : '';
+    const turn = focusId === node.id ? ' The view turns around this card.' : '';
     foot.hidden = false;
-    foot.textContent = (node.num ? node.num + ' · ' : '') + node.title + ' — ' + out + (out === 1 ? ' string' : ' strings') + '.' + where;
+    foot.textContent = (node.num ? node.num + ' · ' : '') + node.title + ' — ' + out + (out === 1 ? ' string' : ' strings') + '.' + where + turn;
+  };
+
+  // The card under the pointer tells its own story, even when it is a dot.
+  const showTip = (node, event) => {
+    if (!node) {
+      tip.hidden = true;
+      return;
+    }
+    const strings = edges.filter((edge) => edge.from === node.id || edge.to === node.id).length;
+    const where = node.core ? 'the centre of this map' : node.satellite ? 'no string to the centre' : 'in a branch';
+    const parts = [
+      '<b>' + esc((node.num ? node.num + ' · ' : '') + node.title) + '</b>',
+      esc(strings + (strings === 1 ? ' string' : ' strings') + ' · ' + where),
+    ];
+    if (node.kind) parts.push(esc('Note type: ' + node.kind));
+    if (node.text) parts.push('<i>' + esc(node.text.slice(0, 180)) + '</i>');
+    tip.innerHTML = parts.join('<br>');
+    tip.hidden = false;
+    const box = overlay.getBoundingClientRect();
+    const left = Math.max(8, Math.min(event.clientX - box.left + 16, box.width - tip.offsetWidth - 10));
+    const top = Math.max(8, Math.min(event.clientY - box.top + 16, box.height - tip.offsetHeight - 10));
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
   };
 
   const onDown = (event) => {
@@ -421,7 +507,18 @@ export function openSpace(data) {
     canvas.setPointerCapture(event.pointerId);
   };
   const onMove = (event) => {
-    if (!drag) return;
+    if (!drag) {
+      const node = pick(event);
+      const id = node ? node.id : null;
+      if (id !== hoverId) {
+        hoverId = id;
+        canvas.style.cursor = id ? 'pointer' : 'grab';
+        schedule();
+      }
+      showTip(node, event);
+      return;
+    }
+    tip.hidden = true;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
@@ -437,7 +534,14 @@ export function openSpace(data) {
     if (moved) return;
     const node = pick(event);
     chosen = node ? node.id : null;
+    // A click makes the card the middle of the turn. A click on the empty
+    // space puts the middle back.
+    focusId = node ? node.id : null;
+    hint.textContent = node
+      ? 'Focus: ' + (node.num ? node.num + ' · ' : '') + node.title + ' · drag to turn · wheel to zoom · click the empty space to go back'
+      : restHint;
     showFoot(node);
+    tip.hidden = true;
     schedule();
   };
   const onWheel = (event) => {
@@ -470,6 +574,11 @@ export function openSpace(data) {
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerup', onUp);
   canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('pointerleave', () => {
+    hoverId = null;
+    tip.hidden = true;
+    schedule();
+  });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   overlay.querySelector('[data-space-close]').addEventListener('click', close);
   overlay.querySelector('[data-space-reset]').addEventListener('click', () => {
@@ -477,7 +586,10 @@ export function openSpace(data) {
     pitch = 0.42;
     zoom = 1;
     chosen = null;
+    focusId = null;
+    hint.textContent = restHint;
     showFoot(null);
+    tip.hidden = true;
     draw();
   });
   document.addEventListener('keydown', onKey, true);
