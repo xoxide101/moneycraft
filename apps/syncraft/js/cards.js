@@ -944,6 +944,15 @@ export function renderNote(note, ctx) {
   code.textContent = shortCode(note.id);
   code.title = 'ID ' + shortCode(note.id);
   badge.append(' ', badgeNo, ' ', code);
+  // A box the person made too short for its words wears a small mark, so the
+  // size is easy to find again and Fit is easy to trust.
+  if (note.sized) {
+    const sized = document.createElement('i');
+    sized.className = 'size-mark';
+    sized.textContent = 'size';
+    sized.title = 'You set this size and the words scroll inside it. Fit in the size panel fits the box to its words again.';
+    badge.append(' ', sized);
+  }
 
   if (isIndex) {
     const kept = Array.isArray(note.order) ? note.order : null;

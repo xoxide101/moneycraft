@@ -9,7 +9,7 @@ import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=29';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=40';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=41';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -368,6 +368,9 @@ const PIN_BLACK = '#1f2228';
 let linkStyle = { color: LINK_COLORS[0], weight: 'string', pin: 'little', pinColor: PIN_WHITE };
 let undoStack = [];
 let redoStack = [];
+// A short name for each step, so the Undo button says what it takes back.
+let undoNames = [];
+let redoNames = [];
 let drag = null;
 let marquee = null;
 let pan = null;
@@ -1385,18 +1388,39 @@ function saveOpenView() {
   }, 400);
 }
 
-function mark() {
+function mark(label) {
   undoStack.push(JSON.stringify({ data, active }));
-  if (undoStack.length > 60) undoStack.shift();
+  undoNames.push(label || '');
+  if (undoStack.length > 60) {
+    undoStack.shift();
+    undoNames.shift();
+  }
   redoStack = [];
+  redoNames = [];
+  renderHistoryButtons();
+}
+
+// The last step can learn its name after the work is done, when the count of
+// cards that moved is known.
+function nameStep(label) {
+  if (!undoStack.length || !label) return;
+  undoNames[undoNames.length - 1] = label;
   renderHistoryButtons();
 }
 
 function renderHistoryButtons() {
   const undoBtn = $('undo-btn');
   const redoBtn = $('redo-btn');
-  if (undoBtn) undoBtn.disabled = undoStack.length === 0;
-  if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+  if (undoBtn) {
+    undoBtn.disabled = undoStack.length === 0;
+    const name = undoNames[undoNames.length - 1];
+    undoBtn.title = name ? 'Undo: ' + name : 'Undo';
+  }
+  if (redoBtn) {
+    redoBtn.disabled = redoStack.length === 0;
+    const name = redoNames[redoNames.length - 1];
+    redoBtn.title = name ? 'Redo: ' + name : 'Redo';
+  }
 }
 
 /* ----------------------------------------------------------------- lookup */
@@ -2007,35 +2031,48 @@ function fitElementSize(el, width, height) {
   return { w, h };
 }
 
+// True when the words do not fit in the box as it is now drawn, so its words
+// scroll inside it.
+function boxScrolls(el) {
+  const box = el && el.querySelector('.note-text');
+  return Boolean(box && box.scrollHeight > box.clientHeight + 2);
+}
+
 function applySize() {
   const note = selected.size === 1 ? findActiveNote(sel) : null;
   if (!note) return;
   const w = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, Math.round(Number(sizeW.value) || note.w)));
   const h = Math.min(NOTE_MAX_H, Math.max(NOTE_MIN_H, Math.round(Number(sizeH.value) || note.h)));
   if (w === note.w && h === note.h && note.sized) return;
-  // The size is the person's choice now, so a card keeps it and its words
-  // scroll. Without this, a short box grew back to fit its words at once.
+  const was = note.h;
   mark();
   note.w = w;
   note.h = h;
-  note.sized = true;
-  // A box that grows over a card moves that card down, so no card is covered.
-  const moved = pushCardsUnder(note);
-  persist();
+  delete note.sized;
+  // A box that grows over a card moves that card down. A box that shrinks lets
+  // the cards under it come back up, so the gap does not stay.
+  const moved = h > was + 2 ? pushCardsUnder(note) : h < was - 2 ? pullCardsUp(note, was - h) : 0;
+  nameStep('Set the box size' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
   renderBoard();
+  // The size is the person's choice only when the box is too short for its words.
+  // Then the words scroll and the box keeps the size the person gave it. A box
+  // that grows for its words keeps no mark; Fit and the next save fit it again.
+  const tooShort = boxScrolls(canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`));
+  note.sized = tooShort ? true : undefined;
+  persist();
+  if (tooShort) renderBoard();
   selectNote(note.id);
-  const box = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .note-text`);
-  const scrolls = Boolean(box && box.scrollHeight > box.clientHeight + 2);
-  const down = moved ? (moved === 1 ? ' 1 card moved down.' : ` ${moved} cards moved down.`) : '';
-  toast((scrolls ? 'Box size set. The words scroll inside it.' : 'Box size set.') + down);
+  const down = moved ? (moved === 1 ? ' 1 card ' : ` ${moved} cards `) + (h > was ? 'moved down.' : 'moved up.') : '';
+  toast((tooShort ? 'Box size set. The words scroll inside it.' : 'Box size set.') + down);
 }
 
-// `Fit` drops the size the person set and grows the box until its words fit,
-// and the cards under it move down.
+// `Fit` drops the size the person set and makes the box as small as its words
+// allow, and the cards it covered move down or come back up.
 function fitSize() {
   const note = selected.size === 1 ? findActiveNote(sel) : null;
   if (!note) return;
   const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+  const was = note.h;
   mark();
   delete note.sized;
   // Fit may make a box smaller too: it grows from the smallest box, not from
@@ -2043,11 +2080,46 @@ function fitSize() {
   const fitted = el ? fitElementSize(el, note.w, minBox(el).h) : { w: note.w, h: note.h };
   note.w = fitted.w;
   note.h = fitted.h;
-  const moved = pushCardsUnder(note);
+  const moved = fitted.h > was + 2 ? pushCardsUnder(note) : fitted.h < was - 2 ? pullCardsUp(note, was - fitted.h) : 0;
+  nameStep('Fit the box' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
   persist();
   renderBoard();
   selectNote(note.id);
-  toast(moved ? 'Box fitted to its words. ' + (moved === 1 ? '1 card moved' : moved + ' cards moved') + ' down.' : 'Box fitted to its words.');
+  const way = fitted.h > was ? 'down' : 'up';
+  toast('Box fitted to its words.' + (moved ? (moved === 1 ? ' 1 card moved ' : ` ${moved} cards moved `) + way + '.' : ''));
+}
+
+// `Fit every card` does the same to every card on the board, as one step, so
+// one Ctrl+Z puts every size back.
+function fitEveryCard() {
+  const notes = shownNotes().slice().sort((a, b) => a.y - b.y);
+  if (!notes.length) {
+    toast('This board has no cards to fit.');
+    return;
+  }
+  mark();
+  const places = new Map(notes.map((note) => [note.id, note.y]));
+  let fittedCount = 0;
+  for (const note of notes) {
+    const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+    if (!el) continue;
+    const fitted = fitElementSize(el, note.w, minBox(el).h);
+    if (fitted.w !== note.w || fitted.h !== note.h) fittedCount += 1;
+    const was = note.h;
+    note.w = fitted.w;
+    note.h = fitted.h;
+    delete note.sized;
+    // A card that shrinks lets the cards under it come back up.
+    if (fitted.h > was + 2) pushCardsUnder(note);
+    else if (fitted.h < was - 2) pullCardsUp(note, was - fitted.h);
+  }
+  // Count each card that moved once, not each time a fit moved it.
+  const moved = notes.filter((note) => places.get(note.id) !== note.y).length;
+  nameStep('Fit every card' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
+  persist();
+  renderBoard();
+  const fitText = fittedCount ? (fittedCount === 1 ? '1 card fitted' : fittedCount + ' cards fitted') : 'Every card already fits';
+  toast(fitText + '.' + (moved ? (moved === 1 ? ' 1 card moved.' : ` ${moved} cards moved.`) : ''));
 }
 
 const LAYERS = FORM_NAMES;
@@ -2352,7 +2424,7 @@ function sectionBodyHtml(cards, gridClass, emptyText, nested) {
       ${cards.map((card) => `
       <div class="section-row${boardSel.has(card.id) ? ' picked' : ''}" role="button" tabindex="0" data-card-kind="${card.kind}" data-card-id="${esc(card.id)}" style="--c:${card.color};--depth:${card.depth || 0};margin-left:${(card.depth || 0) * 18}px">
         <span class="row-kicker">${card.fold ? `<button type="button" class="row-fold" data-board-fold="${esc(card.fold)}" aria-label="${card.closed ? 'Open' : 'Close'} this board">${card.closed ? '▸' : '▾'}</button>` : ''}${esc(card.kicker)}</span>
-        <b>${card.kind === 'board' ? boardPickBox(card.id) : ''}${esc(truncateTitle(card.title))}${card.sub ? `<button type="button" class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>` : ''}</b>
+        <b>${card.kind === 'board' ? boardPickBox(card.id) : ''}${esc(truncateTitle(card.title))}${card.sub ? `<button type="button" class="row-sub" data-board-child="${esc(card.sub)}" title="Add a sub-board under this board">+ sub</button>` : ''}${card.flip ? `<span class="row-flip" style="--c:${card.color}"><button type="button" class="row-flip-btn" data-row-flip="${esc(card.flip.prev)}" data-row-group="${esc(card.id)}" title="The card before" aria-label="The card before">‹</button><span class="row-flip-face"><i title="${esc(card.flip.title)}">${esc(truncateTitle(card.flip.title))}</i><em>${card.flip.at + 1}/${card.flip.total}</em></span><button type="button" class="row-flip-btn" data-row-flip="${esc(card.flip.next)}" data-row-group="${esc(card.id)}" title="The next card" aria-label="The next card">›</button></span>` : ''}</b>
         <span class="row-meta">${esc(card.meta)}${cardMenuButton(card)}</span>
       </div>`).join('')}</div>`;
   }
@@ -2850,7 +2922,18 @@ function sectionCards(key) {
     return activeNotes()
       .filter((n) => n.class === 'index')
       .map((g) => {
-        const kids = activeNotes().filter((n) => n.parentId === g.id).length;
+        // The cards inside a group, in the order the board shows them.
+        const kept = Array.isArray(g.order) ? g.order : null;
+        const rank = (id) => (kept ? kept.indexOf(id) : -1);
+        const kids = activeNotes()
+          .filter((n) => n.parentId === g.id)
+          .sort((a, b) => {
+            const ra = rank(a.id);
+            const rb = rank(b.id);
+            if (ra !== rb) return (ra < 0 ? Infinity : ra) - (rb < 0 ? Infinity : rb);
+            return a.y - b.y || a.x - b.x;
+          });
+        const stack = kids.length ? stackCard(g.id, kids) : null;
         const parent = g.parentId ? findActiveNote(g.parentId) : null;
         return {
           kind: 'group',
@@ -2860,8 +2943,16 @@ function sectionCards(key) {
           place: placeOf(boardHere()),
           title: displayTitle(g),
           kicker: parent ? `Inside ${displayTitle(parent)}` : info.title,
-          meta: [g.subcategory || 'General', plural(kids, 'idea')].filter(Boolean).join(' · '),
+          meta: [g.subcategory || 'General', plural(kids.length, 'idea')].filter(Boolean).join(' · '),
           color: '#f4a7b9',
+          // A group row turns its cards in the List view, like the group card.
+          flip: stack ? {
+            at: stack.at,
+            total: stack.total,
+            title: displayTitle(stack.kid) || String(stack.kid.text || '').slice(0, 40),
+            prev: kids[(stack.at - 1 + kids.length) % kids.length].id,
+            next: kids[(stack.at + 1) % kids.length].id,
+          } : null,
         };
       });
   }
@@ -7119,22 +7210,64 @@ function pushCardsUnder(note) {
   const notes = shownNotes().filter((n) => n.id !== note.id).sort((a, b) => a.y - b.y);
   const low = new Map([[note.id, note]]);
   let moved = 0;
-  for (let pass = 0; pass < 40; pass += 1) {
+  for (let pass = 0; pass < 60; pass += 1) {
     let hit = false;
     for (const other of notes) {
       if (low.has(other.id)) continue;
+      // A card that starts above the grown card is not in the way.
+      if (other.y <= note.y + 2) continue;
+      // The place under every card in the way, not only the first one, so two
+      // cards never land on the same spot. A card already moved down counts
+      // too: it stands where the growth reaches.
+      let need = other.y;
       for (const above of low.values()) {
-        // A card that starts above this one is not in the way.
-        if (other.y <= above.y + 2) continue;
         const across = other.x < above.x + above.w + 8 && above.x < other.x + other.w + 8;
         if (!across) continue;
         const gap = other.y - (above.y + above.h);
         if (gap >= 8) continue;
-        other.y = Math.round(above.y + above.h + 8);
+        need = Math.max(need, above.y + above.h + 8);
+      }
+      if (need > other.y) {
+        other.y = Math.round(need);
         low.set(other.id, other);
         moved += 1;
         hit = true;
-        break;
+      }
+    }
+    if (!hit) break;
+  }
+  return moved;
+}
+
+// A card that shrinks lets the cards it pushed come back up: each card under it
+// moves up by as much as the card lost, and never more than the gap allows. A
+// gap the person made stays a gap. Returns the count that moved.
+function pullCardsUp(note, lost) {
+  if (!(lost > 2)) return 0;
+  const notes = shownNotes().filter((n) => n.id !== note.id).sort((a, b) => a.y - b.y);
+  const low = new Map([[note.id, note]]);
+  let moved = 0;
+  for (let pass = 0; pass < 60; pass += 1) {
+    let hit = false;
+    for (const other of notes) {
+      if (low.has(other.id)) continue;
+      // A card that starts above the shrunk card stays where it is.
+      if (other.y <= note.y + 2) continue;
+      // The smallest gap rules: a card may come up until it has its gap back,
+      // but never into a card above it.
+      let up = Infinity;
+      for (const above of low.values()) {
+        const across = other.x < above.x + above.w + 8 && above.x < other.x + other.w + 8;
+        if (!across) continue;
+        const gap = other.y - (above.y + above.h);
+        up = Math.min(up, gap - 8);
+      }
+      up = Math.min(up, lost);
+      if (up >= 3) {
+        other.y = Math.round(other.y - up);
+        low.set(other.id, other);
+        moved += 1;
+        hit = true;
       }
     }
     if (!hit) break;
@@ -9012,6 +9145,7 @@ function saveEditor(closeAfter = true) {
   // the room it needs: the cards under it move down. One Ctrl+Z takes the words
   // and the move out together.
   if (note.h > before.h + 1) {
+    const places = new Map(shownNotes().map((n) => [n.id, n.y]));
     if (growOverCards(note)) {
       persist();
       renderAll();
@@ -9019,6 +9153,10 @@ function saveEditor(closeAfter = true) {
       persist();
       renderAll();
     }
+    const moved = shownNotes().filter((n) => n.id !== note.id && places.get(n.id) !== n.y).length;
+    nameStep('Save the words' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ' and the room'));
+  } else {
+    nameStep('Save the words');
   }
   if (editorPictureDirty && editorPicture && editorPicture.image && editorPicture.picGrow) growCardForPicture(note);
   editorPictureDirty = false;
@@ -11568,7 +11706,10 @@ function startOrgChange() {
   const before = undoStack.length;
   mark();
   return () => {
-    if (undoStack.length > before) undoStack.pop();
+    if (undoStack.length > before) {
+      undoStack.pop();
+      undoNames.pop();
+    }
     renderHistoryButtons();
   };
 }
@@ -13792,8 +13933,9 @@ window.addEventListener('pointerup', (event) => {
   finished.note.y = Math.round(parseFloat(finished.el.style.top));
   finished.note.w = Math.round(parseFloat(finished.el.style.width));
   finished.note.h = Math.round(parseFloat(finished.el.style.height));
-  // A box the person dragged to a size keeps that size.
-  finished.note.sized = true;
+  // A box the person dragged keeps its size only when the box is too short for
+  // its words. Then the words scroll and the box wears the size mark.
+  finished.note.sized = boxScrolls(finished.el) ? true : undefined;
   for (const mate of finished.partners || []) {
     mate.x = finished.note.x;
     mate.y = finished.note.y;
@@ -14049,6 +14191,7 @@ const APP_MENUS = {
     { label: 'Open a OneNote export…', action: () => $('onenote-input').click() },
     { label: 'Open a Trillium export…', hint: 'zip', action: () => $('trillium-input').click() },
     { label: 'Map a file into groups…', hint: 'PDF, EPUB, Word, text', action: () => $('book-input').click() },
+    { label: 'Fit every card to its words', hint: 'one step', action: fitEveryCard },
     { label: 'Send this page to Trillium…', hint: 'zip', action: exportTrillium },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
@@ -14527,9 +14670,9 @@ function growCardForPicture(note) {
       toast('The card is as tall as the picture now.');
       return;
     }
-    // The card grows into free space only, so it never covers a card below it.
-    const room = roomBelow(note, shownNotes());
-    const target = Math.min(NOTE_MAX_H, want, room);
+    // The card grows over the cards under it, and they move down, so no card is
+    // covered by the picture.
+    const target = Math.min(NOTE_MAX_H, want);
     if (target <= note.h + 4) {
       if (note.capture.picGrow) {
         mark();
@@ -14537,16 +14680,17 @@ function growCardForPicture(note) {
         persist();
         renderBoard();
       }
-      toast('No free space below this card. Move a card first.');
+      toast('The card is as tall as the picture now.');
       return;
     }
     mark();
     note.capture.picGrow = true;
     note.h = target;
+    const moved = pushCardsUnder(note);
     if (!persist()) return;
     renderBoard();
     selectNote(note.id);
-    toast('The card grew for the picture. Keep it this tall or use its handles.');
+    toast('The card grew for the picture.' + (moved ? (moved === 1 ? ' 1 card moved down. Keep it this tall or use its handles.' : ` ${moved} cards moved down. Keep it this tall or use its handles.`) : ' Keep it this tall or use its handles.'));
   };
   img.onerror = () => toast('The shape of this picture could not be read.');
   img.src = note.capture.image;
@@ -17207,7 +17351,9 @@ function undo() {
     toast('Nothing to undo.');
     return;
   }
+  const undoneName = undoNames.pop() || '';
   redoStack.push(JSON.stringify({ data, active }));
+  redoNames.push(undoneName);
   const prev = JSON.parse(undoStack.pop());
   data = normalize(prev.data, { sample, cleanLinks });
   active = prev.active;
@@ -17225,7 +17371,9 @@ function redo() {
     toast('Nothing to redo.');
     return;
   }
+  const redoneName = redoNames.pop() || '';
   undoStack.push(JSON.stringify({ data, active }));
+  undoNames.push(redoneName);
   const next = JSON.parse(redoStack.pop());
   data = normalize(next.data, { sample, cleanLinks });
   active = next.active;
@@ -17709,6 +17857,16 @@ window.addEventListener('resize', closeTreeMenu);
 window.addEventListener('resize', closeBoardMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  // A group row in the List view turns its cards, like the group card does.
+  const flipBtn = event.target.closest('[data-row-flip]');
+  if (flipBtn) {
+    event.preventDefault();
+    event.stopPropagation();
+    stackPicks[flipBtn.dataset.rowGroup] = flipBtn.dataset.rowFlip;
+    saveStackPicks();
+    renderSection();
+    return;
+  }
   const upBtn = event.target.closest('[data-section-up]');
   if (upBtn) {
     const path = sectionPath.slice(0, -1);

@@ -5408,6 +5408,67 @@ colour, so any colour works. */
   font-weight: 700;
 }
 
+/* The size mark: this box is as tall as the person made it, not as its words. */
+.class-badge .size-mark {
+  color: #ffd166;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* A group row in the List view turns its cards, like the group card does. */
+.row-flip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-left: 8px;
+  padding: 1px 5px 1px 3px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.row-flip-btn {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff9e8;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.row-flip-btn:hover { background: var(--c, #ffd166); color: #1a1c21; }
+
+.row-flip-face {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+}
+
+.row-flip-face i {
+  overflow: hidden;
+  font-style: normal;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-flip-face em {
+  color: #a8adba;
+  font-size: 10px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 .class-badge {
   position: absolute;
   top: 7px;
