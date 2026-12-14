@@ -5836,3 +5836,100 @@ colour, so any colour works. */
 body.space3d-on {
   overflow: hidden;
 }
+
+/* The AI panel: a few fields, a question, and the answer. */
+.ai-dialog {
+  width: min(720px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.ai-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.ai-head b {
+  font-size: 15px;
+  letter-spacing: 0.02em;
+}
+
+.ai-head .btn {
+  margin-left: auto;
+}
+
+.ai-form {
+  display: grid;
+  gap: 10px;
+}
+
+.ai-row {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.ai-row > span {
+  font-size: 13px;
+  opacity: 0.78;
+  padding-top: 8px;
+}
+
+.ai-row input,
+.ai-row textarea,
+.ai-question {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ai-note {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-chip {
+  border: 1px solid rgba(31, 34, 40, 0.16);
+  background: #fbf7ec;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ai-chip:hover {
+  background: #f3ead4;
+}
+
+.ai-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.ai-reply {
+  white-space: pre-wrap;
+  max-height: 38vh;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: #fbf7ec;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+
+@media (max-width: 620px) {
+  .ai-row {
+    grid-template-columns: 1fr;
+  }
+}

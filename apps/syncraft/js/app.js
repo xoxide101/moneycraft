@@ -9,6 +9,7 @@ import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfCo
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
 import { openSpace } from './space.js?v=3';
+import { aiConfig, saveAiConfig, aiReady, askBoard } from './ai.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';
 
@@ -10510,6 +10511,109 @@ function boardRightEdge() {
   return maxX;
 }
 
+// The board as short text for the AI: the chains, then the cards with no string.
+function boardSummaryText() {
+  const notes = activeNotes().filter((note) => note.class !== 'index');
+  const links = activeLinks();
+  const map = flowMap(notes, links);
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const page = activePage();
+  const lines = ['Board: ' + (page ? page.name : 'this board') + '. ' + notes.length + ' cards, ' + links.length + ' strings.'];
+  for (const step of map.order.slice(0, 80)) {
+    const note = byId.get(step.id);
+    if (!note) continue;
+    lines.push('  '.repeat(Math.max(0, step.depth - 1)) + step.number + ' ' + (note.title || 'Card'));
+  }
+  const loose = notes.filter((note) => !map.numbers.has(note.id));
+  if (loose.length) {
+    lines.push('Cards with no string:');
+    for (const note of loose.slice(0, 80)) lines.push('- ' + (note.title || 'Card'));
+  }
+  return lines.join('\n').slice(0, 8000);
+}
+
+// The AI panel reads the board and answers a question. The key stays in this
+// browser; the app sends it only to the address saved with it.
+let aiPanel = null;
+
+function openAiPanel() {
+  if (aiPanel) {
+    aiPanel.showModal();
+    return;
+  }
+  const cfg = aiConfig();
+  const dialog = document.createElement('dialog');
+  dialog.className = 'dialog ai-dialog';
+  dialog.id = 'ai-dialog';
+  dialog.innerHTML = `
+    <div class="ai-form">
+      <div class="ai-head"><b>AI insights</b><button type="button" class="btn" id="ai-close">Close</button></div>
+      <div class="ai-row"><span>AI address</span><input id="ai-url" type="url" autocomplete="off" value="${esc(cfg.url)}" /></div>
+      <div class="ai-row"><span>Model</span><input id="ai-model" type="text" autocomplete="off" value="${esc(cfg.model)}" placeholder="the model name" /></div>
+      <div class="ai-row"><span>Key</span><input id="ai-key" type="password" autocomplete="off" value="${esc(cfg.key)}" /></div>
+      <div class="ai-row"><span>What it knows</span><textarea id="ai-about" rows="2" placeholder="How should the AI answer? For example: keep it short and name the cards.">${esc(cfg.about)}</textarea></div>
+      <p class="ai-note">The key stays in this browser, under <code>syncraft.ai</code>. The app sends it only to the address above.</p>
+      <div class="ai-chips">
+        <button type="button" class="ai-chip" data-ai-ask="What are the main threads on this board?">Threads</button>
+        <button type="button" class="ai-chip" data-ai-ask="What is missing here? Name the gaps and the cards that show them.">Gaps</button>
+        <button type="button" class="ai-chip" data-ai-ask="What are the next three steps, in order?">Next steps</button>
+        <button type="button" class="ai-chip" data-ai-ask="Which cards belong together, and which string should join them?">Connections</button>
+      </div>
+      <textarea id="ai-question" rows="3" class="ai-question" placeholder="Ask about this board"></textarea>
+      <pre id="ai-reply" class="ai-reply" hidden></pre>
+      <div class="ai-actions">
+        <button type="button" class="btn" id="ai-save">Save settings</button>
+        <button type="button" class="btn primary" id="ai-send">Ask</button>
+      </div>
+    </div>
+  `;
+  document.body.append(dialog);
+  aiPanel = dialog;
+  const question = dialog.querySelector('#ai-question');
+  const reply = dialog.querySelector('#ai-reply');
+  const send = dialog.querySelector('#ai-send');
+  const fields = () => ({
+    url: dialog.querySelector('#ai-url').value,
+    model: dialog.querySelector('#ai-model').value,
+    key: dialog.querySelector('#ai-key').value,
+    about: dialog.querySelector('#ai-about').value,
+  });
+  dialog.querySelector('#ai-save').addEventListener('click', () => {
+    saveAiConfig(fields());
+    toast('AI settings saved in this browser.');
+  });
+  dialog.querySelector('#ai-close').addEventListener('click', () => dialog.close());
+  for (const chip of dialog.querySelectorAll('[data-ai-ask]')) {
+    chip.addEventListener('click', () => {
+      question.value = chip.dataset.aiAsk;
+      question.focus();
+    });
+  }
+  send.addEventListener('click', async () => {
+    const now = fields();
+    const show = (text) => { reply.hidden = false; reply.textContent = text; };
+    if (!aiReady(now)) {
+      show('Add the address, the model and the key first.');
+      return;
+    }
+    saveAiConfig(now);
+    const ask = question.value.trim() || 'What are the main threads here? What is missing?';
+    send.disabled = true;
+    send.textContent = 'Thinking…';
+    show('Thinking…');
+    try {
+      show(await askBoard(now, now.about, boardSummaryText(), ask));
+    } catch (error) {
+      const hint = error && error.status ? '' : ' The service may block a call from a page. Check the address, or send the call through a small server.';
+      show(String((error && error.message) || error) + hint);
+    } finally {
+      send.disabled = false;
+      send.textContent = 'Ask';
+    }
+  });
+  dialog.showModal();
+}
+
 // Turn an outline into cards with strings: one card for each line, and a string
 // from the card above to the card under it. The depth picks the column.
 function mapFromOutline(items, originX, originY) {
@@ -12109,6 +12213,7 @@ const APP_MENUS = {
     { label: 'Map this board as a document', action: makeBoardMapDoc },
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { label: 'Mind map from a web address…', action: mindMapFromWeb },
+    { label: 'AI insights…', action: openAiPanel },
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
@@ -12153,6 +12258,7 @@ const APP_MENUS = {
     { label: 'Map this board as a document', action: makeBoardMapDoc },
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { label: 'Mind map from a web address…', action: mindMapFromWeb },
+    { label: 'AI insights…', action: openAiPanel },
     { sep: true },
     { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
     { label: 'Combine selected boxes', action: combineSelected },
@@ -12270,6 +12376,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'api-doc') makeApiMapDoc();
   else if (action === 'space') openSpaceView();
   else if (action === 'map-web') mindMapFromWeb();
+  else if (action === 'ai') openAiPanel();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();

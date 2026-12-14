@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+AI insights (build 75). `⋯` › `AI insights…` reads the board as short text: the
+chains with their numbers, then the cards with no string. Choose `Threads`,
+`Gaps`, `Next steps` or `Connections`, or write your own question. The `What it
+knows` box holds your own instructions for the AI. Set the address, the model and
+the key: the app sends them only to that address, and the key stays in this
+browser under `syncraft.ai`. A service that blocks a call from a page shows a
+message that says so.
+
 The board in 3D (build 74). `View` › `3D map of this board…`, also in `⋯`, shows
 the cards and the strings in a space. Drag to turn, wheel to zoom, click a card
 for its title and its string count. The depth of a card comes from its place in
