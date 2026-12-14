@@ -224,9 +224,14 @@ new form, not to make a new one.
   mail, a contact card, a calendar and a comic book zip. Its words become the
   lines of one document card. A slide show gives a line for each slide, and a
   sheet gives a line for each row. A picture inside a Word, PowerPoint or
-  OpenDocument file, or a page of a comic book, comes along as a file line at
-  the end of the card: up to 8 pictures, each under 400 KB. A picture from an
-  EPUB or an old binary file does not come along.
+  OpenDocument file comes along as a file line at its place in the words: after
+  the line it sits with, or after the slide that holds it. A page of a comic
+  book goes at the end of the card. Up to 8 pictures, each under 400 KB. A
+  picture from an EPUB or an old binary file does not come along.
+- The tool bar ends with a meter for the browser store. It shows the share that
+  the save fills, green under 80%, amber from 80% and red from 93%. A click
+  opens `Room in this browser`: the biggest pages with their size. There is no
+  server and no database, so this store is the only room the work has.
 - File › Open a OneNote export reads an HTML export. Each file becomes a page
   in the OneNote notebook, and each heading becomes a note. A `.one` notebook
   file is not read.

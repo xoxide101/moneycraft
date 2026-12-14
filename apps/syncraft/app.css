@@ -1933,6 +1933,62 @@ mark.attach-hit.now { background: #f5b942; }
 .stage.panning { cursor: grabbing; }
 .stage.space { cursor: grab; }
 
+/* The room this browser gives this address, at the end of the tool bar. The work
+   has no server and no database, so this is the only store it fills. */
+.store-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 5px;
+  height: 26px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: #c9ccd3;
+  font: 600 10px var(--ui);
+  cursor: pointer;
+}
+
+.store-meter:hover { background: #3a3f49; }
+.store-meter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.store-track {
+  display: block;
+  width: 54px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.store-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: #8ad07a;
+  transition: width 0.2s ease;
+}
+
+.store-fill.warn { background: #f5b942; }
+.store-fill.full { background: #ef6f6c; }
+.store-text { min-width: 26px; text-align: right; }
+
+.store-dialog { width: min(94vw, 460px); }
+.store-list { max-height: 46vh; overflow: auto; margin: 6px 0 2px; }
+.store-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.store-row:last-child { border-bottom: 0; }
+.store-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-size { flex: 0 0 auto; color: var(--dim); font-variant-numeric: tabular-nums; }
+
 /* The board's scroll bars. They show at all times and sit outside the tool bar,
    which keeps 14px of free space at the right and the bottom edge. */
 .board-scroll {

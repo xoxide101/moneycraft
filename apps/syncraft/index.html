@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=196" />
+    <link rel="stylesheet" href="./app.css?v=197" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -213,6 +213,10 @@
           <button id="todo-toggle" class="zb" type="button" title="To-do: list the open tasks on this board" aria-pressed="false">☑</button>
           <span class="ink-sep" aria-hidden="true"></span>
           <button id="dock-toggle" class="zb" type="button" title="Put the tools at the top of the board" aria-pressed="false">⇅</button>
+          <button id="store-meter" class="store-meter" type="button" aria-label="Browser storage">
+            <span class="store-track" aria-hidden="true"><i id="store-fill" class="store-fill"></i></span>
+            <span id="store-text" class="store-text">0%</span>
+          </button>
         </div>
 
         <!-- The panels share one column, so they never cover each other. -->
@@ -253,6 +257,7 @@
           </div>
           <div id="todo-list" class="todo-list"></div>
         </div>
+
         </div>
       </main>
     </div>
@@ -650,6 +655,18 @@
       </form>
     </dialog>
 
+    <dialog id="store-dialog" class="dialog store-dialog">
+      <form method="dialog">
+        <h2>Room in this browser</h2>
+        <p class="muted" id="store-hint"></p>
+        <div id="store-list" class="store-list"></div>
+        <p class="muted">This work has no server and no database. It stays in this browser. Delete a page you do not need to free its room.</p>
+        <menu>
+          <button class="btn primary" value="close">Close</button>
+        </menu>
+      </form>
+    </dialog>
+
     <dialog id="update-dialog" class="dialog update-dialog">
       <form method="dialog" id="update-form">
         <h2 id="update-title">This book is already here</h2>
@@ -820,6 +837,6 @@
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/craftworks-import.js?v=1"></script>
-    <script type="module" src="./js/app.js?v=258"></script>
+    <script type="module" src="./js/app.js?v=259"></script>
   </body>
 </html>

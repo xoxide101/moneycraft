@@ -1805,6 +1805,7 @@ function renderAll() {
   paintSwatches();
   saveOpenView();
   paintBoardScroll();
+  updateStoreMeter();
 }
 
 // A click on a step of the path goes back to that step's inside.
@@ -10069,13 +10070,27 @@ function readerLines(result) {
 }
 
 // The text of one file, and a flag when only its words came out (an old file).
-// A picture inside the file comes along too, as a line of its own.
+// A picture inside the file comes along too, at its place in the words.
 async function readDocFile(file) {
   const plain = { text: '', textOnly: false, pictures: [] };
-  if (/\.docx$/i.test(file.name)) {
-    return { text: await docxText(file), textOnly: false, pictures: await docPictures(file).catch(() => []) };
+  const name = String(file.name || '');
+  const ext = (name.toLowerCase().match(/\.([a-z0-9]+)$/) || ['', ''])[1];
+  // A file that gives its lines in order, else nothing (the words come next).
+  const ordered = async (step, ...args) => {
+    try {
+      const got = await step(...args);
+      if (got && String(got.text || '').trim()) return got;
+    } catch {
+      /* no order for this file: its words come without the pictures */
+    }
+    return null;
+  };
+  if (DOC_WORD.includes(ext)) {
+    const got = await ordered(docxInOrder, file);
+    if (got) return { text: got.text, textOnly: false, pictures: got.pictures };
+    return { text: await docxText(file), textOnly: false, pictures: [] };
   }
-  if (String(file.type).startsWith('text/') || /\.(md|markdown|txt|text|csv|tsv|json|html?|xml|log|ya?ml)$/i.test(file.name)) {
+  if (String(file.type).startsWith('text/') || /\.(md|markdown|txt|text|csv|tsv|json|html?|xml|log|ya?ml)$/i.test(name)) {
     return { text: await file.text(), textOnly: false, pictures: [] };
   }
   // The other formats come from the CraftWorks reader: PowerPoint, OpenDocument
@@ -10084,6 +10099,9 @@ async function readDocFile(file) {
   if (!reader || typeof reader.read !== 'function') return plain;
   const got = await reader.read(file, { maxPicture: 400 * 1024 }).catch(() => null);
   if (!got) return plain;
+  const inOrder = DOC_ODF.includes(ext) ? await ordered(odtInOrder, file)
+    : DOC_SLIDES.includes(ext) ? await ordered(pptxInOrder, file, got) : null;
+  if (inOrder) return { text: inOrder.text, textOnly: false, pictures: inOrder.pictures };
   return { text: readerLines(got), textOnly: Boolean(got.textOnly), pictures: await docPictures(file, got).catch(() => []) };
 }
 
@@ -10095,16 +10113,15 @@ async function addDocFromFile(file) {
     toast('That file has no text to read. For Word, save it as .docx or .txt.');
     return;
   }
-  const sections = sectionsFromText(text);
-  if (!sections.length) {
+  const body = sectionsFromText(text);
+  if (!body.length) {
     toast('That document has no lines to read.');
     return;
   }
-  // Each picture of the file becomes a file line, so the card shows it.
-  const pics = (got.pictures || []).slice(0, Math.max(0, DOC_SECTIONS_MAX - sections.length));
-  for (const pic of pics) {
-    sections.push({ id: uid(), kind: 'file', text: pic.name, checked: false, file: picFile(pic, sections.length) });
-  }
+  // A picture keeps the place it holds in the file, as a line of its own. A
+  // picture with no place (a page of a comic book) goes at the foot of the card.
+  const sections = picSections(body, got.pictures || [], true).slice(0, DOC_SECTIONS_MAX);
+  const placed = sections.filter((sec) => sec.kind === 'file' && sec.file).length;
   mark();
   const at = boardCenter();
   const title = truncateTitle(String(file.name || '').replace(/\.[^.]+$/, '')) || 'Document';
@@ -10118,7 +10135,7 @@ async function addDocFromFile(file) {
   renderAll();
   centerViewOnNote(note);
   const only = got.textOnly ? ' Only the text came out of this file; the layout and the pictures stay behind.' : '';
-  const picWords = pics.length ? ` ${pics.length === 1 ? '1 picture came' : pics.length + ' pictures came'} along.` : '';
+  const picWords = placed ? ` ${placed === 1 ? '1 picture came' : placed + ' pictures came'} along.` : '';
   toast(`Attached ${file.name}. ${sections.length} lines.${picWords} Highlight lines, then press Wheel.${only}`);
 }
 
@@ -14412,8 +14429,53 @@ function applyBookUpdate(page, nodes, links, take) {
 const DOC_PIC_MAX = 8;
 const DOC_PIC_BYTES = 400 * 1024;
 const DOC_PIC_ENTRY = /^(word|ppt|Pictures)\/.+\.(png|jpe?g|gif|webp|bmp)$/i;
+const DOC_REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const DOC_LINK_NS = 'http://www.w3.org/1999/xlink';
+const DOC_ODF = ['odt', 'ott', 'sxw'];
+const DOC_SLIDES = ['pptx', 'pptm', 'ppsx', 'ppsm', 'potx', 'potm', 'odp', 'otp', 'sxi'];
+const DOC_WORD = ['docx'];
 
-// The pictures of one file, as data, ready for a line of a document card.
+// A path inside a zip, with `..` and `.` taken out: word/ + media/a.png.
+function zipPath(base, target) {
+  const raw = String(target || '');
+  if (!raw || /^(data:|https?:)/i.test(raw)) return '';
+  if (raw.startsWith('/')) return raw.slice(1);
+  const parts = (base + raw).split('/');
+  const out = [];
+  for (const part of parts) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return out.join('/');
+}
+
+// One picture of a file as a line of a document card. A picture that is too big,
+// that is a kind the page cannot show, or that is already on the card is left
+// out, and gives no line.
+function picEntry(path, entries, pics) {
+  const bytes = path ? entries[path] : null;
+  const type = picMime(path);
+  if (!bytes || !bytes.length || !type || type === 'image/svg+xml') return '';
+  if (bytes.length > DOC_PIC_BYTES || pics.length >= DOC_PIC_MAX) return '';
+  if (pics.some((pic) => pic.path === path)) return '';
+  pics.push({ src: path, path, name: String(path).split('/').pop(), type, data: bytesDataUrl(bytes, type) });
+  return TRILLIUM_PIC + path + ']]';
+}
+
+// The relation table of a Word or PowerPoint part: an id (rId2) to its picture.
+function relPictures(xml, base) {
+  const out = new Map();
+  if (!xml) return out;
+  const doc = new DOMParser().parseFromString(String(xml), 'application/xml');
+  for (const rel of doc.getElementsByTagName('*')) {
+    const id = rel.getAttribute('Id');
+    const path = zipPath(base, rel.getAttribute('Target'));
+    if (id && path) out.set(id, path);
+  }
+  return out;
+}
+
+// The pictures of one file, as data. A page of a comic book comes in its order.
 async function docPictures(file, got) {
   const name = String(file.name || '');
   const out = [];
@@ -14424,12 +14486,102 @@ async function docPictures(file, got) {
     out.push({ name: String(picName || 'picture').split('/').pop(), type, data: bytesDataUrl(bytes, type) });
   };
   for (const page of (got && got.pictures) || []) add(page.name, page.bytes, page.mime);
-  if (/[.](docx|docm|dotx|dotm|pptx|pptm|ppsx|ppsm|odt|odp|ott|otp|sxw|sxi)$/i.test(name)
+  if (DOC_WORD.concat(DOC_ODF, DOC_SLIDES).some((ext) => new RegExp('[.]' + ext + '$', 'i').test(name))
     && typeof DecompressionStream === 'function') {
     const inside = await zipReadText(file, (entry) => DOC_PIC_ENTRY.test(entry), () => true).catch(() => ({}));
     for (const entry of Object.keys(inside).sort()) add(entry, inside[entry]);
   }
   return out.slice(0, DOC_PIC_MAX);
+}
+
+// A Word file in its own order: each line, then its picture. The picture sits in
+// the words the way it sits in the file, not at the foot of the card.
+async function docxInOrder(file) {
+  const entries = await zipReadText(file,
+    (name) => name === 'word/document.xml' || name === 'word/_rels/document.xml.rels' || DOC_PIC_ENTRY.test(name),
+    (name) => DOC_PIC_ENTRY.test(name));
+  const xml = entries['word/document.xml'];
+  if (!xml) return null;
+  const rels = relPictures(entries['word/_rels/document.xml.rels'], 'word/');
+  const pics = [];
+  const lines = [];
+  const doc = new DOMParser().parseFromString(String(xml), 'application/xml');
+  const body = doc.getElementsByTagNameNS('*', 'body')[0] || doc.documentElement;
+  const writer = new XMLSerializer();
+  for (const node of body.childNodes) {
+    const tag = node.localName || node.nodeName;
+    if (tag !== 'p' && tag !== 'tbl') continue;
+    const text = wordText(writer.serializeToString(node));
+    for (const line of String(text || '').split('\n')) if (line.trim()) lines.push(line);
+    for (const el of node.getElementsByTagName('*')) {
+      const kind = el.localName || '';
+      if (kind !== 'blip' && kind !== 'imagedata') continue;
+      const id = el.getAttribute('r:embed') || el.getAttributeNS(DOC_REL_NS, 'embed')
+        || el.getAttribute('r:id') || el.getAttributeNS(DOC_REL_NS, 'id');
+      const mark = picEntry(rels.get(id), entries, pics);
+      if (mark) lines.push(mark);
+    }
+  }
+  return { text: lines.join('\n'), pictures: pics };
+}
+
+// An OpenDocument file in its own order: each heading, paragraph or list row,
+// then the pictures inside it.
+async function odtInOrder(file) {
+  const entries = await zipReadText(file,
+    (name) => name === 'content.xml' || DOC_PIC_ENTRY.test(name),
+    (name) => DOC_PIC_ENTRY.test(name));
+  const xml = entries['content.xml'];
+  if (!xml) return null;
+  const pics = [];
+  const lines = [];
+  const doc = new DOMParser().parseFromString(String(xml), 'application/xml');
+  const body = doc.getElementsByTagNameNS('*', 'text')[0] || doc.documentElement;
+  const addPics = (node) => {
+    for (const el of node.getElementsByTagName('*')) {
+      if ((el.localName || '') !== 'image') continue;
+      const href = el.getAttributeNS(DOC_LINK_NS, 'href') || el.getAttribute('xlink:href') || '';
+      const mark = picEntry(zipPath('', href), entries, pics);
+      if (mark) lines.push(mark);
+    }
+  };
+  const words = (node) => String(node.textContent || '').replace(/\s+/g, ' ').trim();
+  for (const node of body.childNodes) {
+    const tag = node.localName || '';
+    if (tag === 'list') {
+      for (const item of node.getElementsByTagName('*')) {
+        if ((item.localName || '') !== 'list-item') continue;
+        const text = words(item);
+        if (text) lines.push('- ' + text);
+        addPics(item);
+      }
+      continue;
+    }
+    if (tag !== 'h' && tag !== 'p') continue;
+    const text = words(node);
+    if (text) lines.push((tag === 'h' ? '# ' : '') + text);
+    addPics(node);
+  }
+  return { text: lines.join('\n'), pictures: pics };
+}
+
+// A slide show: the lines of each slide, then the pictures of that slide.
+async function pptxInOrder(file, got) {
+  const slides = (got && got.slides) || [];
+  const entries = await zipReadText(file,
+    (name) => /^ppt\/slides\/_rels\/slide\d+\.xml\.rels$/i.test(name) || DOC_PIC_ENTRY.test(name),
+    (name) => DOC_PIC_ENTRY.test(name));
+  const pics = [];
+  const lines = [];
+  slides.forEach((slide, i) => {
+    for (const line of slideLines([slide]).split('\n')) if (line.trim()) lines.push(line);
+    const rels = relPictures(entries[`ppt/slides/_rels/slide${i + 1}.xml.rels`], 'ppt/slides/');
+    for (const path of rels.values()) {
+      const mark = picEntry(path, entries, pics);
+      if (mark) lines.push(mark);
+    }
+  });
+  return { text: lines.join('\n'), pictures: pics };
 }
 
 // A file name cannot hold some marks, so Trillium drops them.
@@ -14596,6 +14748,67 @@ function storageShare() {
   return Math.min(1, used / STORAGE_LETTERS);
 }
 
+// The pages of the whole library, biggest first. The work has no server and no
+// database, so this is all the room it can fill.
+function pageSizes() {
+  const out = [];
+  for (const notebook of data.notebooks) for (const section of notebook.sections) for (const page of section.pages) {
+    out.push({ name: String(page.name || 'Untitled page'), notebook: String(notebook.name || ''), size: JSON.stringify(page).length });
+  }
+  return out.sort((a, b) => b.size - a.size);
+}
+
+// The meter at the end of the tool bar. It reads the same store the save uses.
+function updateStoreMeter() {
+  const button = $('store-meter');
+  if (!button) return;
+  const share = storageShare();
+  const percent = Math.round(share * 100);
+  const fill = $('store-fill');
+  if (fill) {
+    fill.style.width = Math.min(100, percent) + '%';
+    fill.classList.toggle('warn', share >= 0.8 && share < 0.93);
+    fill.classList.toggle('full', share >= 0.93);
+  }
+  const text = $('store-text');
+  if (text) text.textContent = percent + '%';
+  button.setAttribute('aria-label', `Browser storage ${percent}% full`);
+  button.title = `This work lives in this browser, not on a server: ${percent}% of the room is used. Click for the pages that take the most room.`;
+}
+
+// What fills the browser store, one row for each big page.
+function openStoreDialog() {
+  const dialog = $('store-dialog');
+  if (!dialog) return;
+  const hint = $('store-hint');
+  const pages = pageSizes();
+  const total = pages.reduce((sum, page) => sum + page.size, 0);
+  if (hint) {
+    hint.textContent = `This browser gives about 5 million letters to this address, and ${Math.round(storageShare() * 100)}% of it is used.`
+      + ` These ${pages.length === 1 ? '1 page takes' : pages.length + ' pages take'} ${Math.round(total / 1000)} thousand letters.`;
+  }
+  const list = $('store-list');
+  if (list) {
+    list.textContent = '';
+    for (const page of pages.slice(0, 12)) {
+      const row = document.createElement('div');
+      row.className = 'store-row';
+      const name = document.createElement('span');
+      name.className = 'store-name';
+      name.textContent = page.name;
+      const size = document.createElement('span');
+      size.className = 'store-size';
+      size.textContent = Math.round(page.size / 1000) + 'k';
+      row.append(name, size);
+      list.append(row);
+    }
+    if (!pages.length) list.textContent = 'This browser holds no page yet.';
+  }
+  dialog.showModal();
+}
+
+$('store-meter')?.addEventListener('click', openStoreDialog);
+
 function picFile(pic, i) {
   return { id: 'att-' + i, name: pic.name, type: pic.type, size: Math.round((pic.data.length - pic.data.indexOf(',') - 1) * 0.75), data: pic.data };
 }
@@ -14619,8 +14832,8 @@ function picSections(sections, notePics, tail = true) {
     out.push({ ...sec, kind: 'file', text: pic.name, file: { name: pic.name, type: pic.type, data: pic.data } });
   }
   for (const pic of tail ? notePics : []) {
-    if (used.has(pic.path) || out.length >= DOC_SECTIONS_MAX) continue;
-    used.add(pic.path);
+    if ((pic.path && used.has(pic.path)) || out.length >= DOC_SECTIONS_MAX) continue;
+    if (pic.path) used.add(pic.path);
     out.push({ id: uid(), kind: 'file', text: pic.name, checked: false, file: { name: pic.name, type: pic.type, data: pic.data } });
   }
   return out;

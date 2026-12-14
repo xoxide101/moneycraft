@@ -2,6 +2,24 @@ Syncraft v1
 
 Built 2026-12-14.
 
+The board shows how full this browser is (build 99). A meter at the end of the
+tool bar reads the same store the save uses: green under 80%, amber from 80%,
+red from 93%. A click opens `Room in this browser`: the share, then the biggest
+pages with their size, biggest first. The work has no server and no database, so
+this store is all the room it has. Checked with the ISFX Home book: the meter
+read 83%, and the box listed the book at 4093k, the Brainstorm room at 33k and
+Welcome at 9k.
+
+A picture inside a Word, PowerPoint or OpenDocument file keeps its place in the
+words now (build 99). A Word file gives its lines in order, and each picture
+after the line it sits with. An OpenDocument file does the same with its
+headings, paragraphs and list rows. A slide show gives the pictures of each slide
+after that slide. A page of a comic book still goes at the foot of the card.
+Checked with a Word file of 6 lines and 2 pictures: heading, line one, picture,
+line two, picture, line three. An OpenDocument file kept its picture between two
+paragraphs, and a slide show put its picture after the slide. Up to 8 pictures
+come along, each under 400 KB.
+
 Each part of a split note keeps its own mark now (build 98). An update of a book
 matches a card by its note id and its part number, so a part that did not change
 reads `Same words` and is not ticked. On the ISFX Home book, all 21 part cards
