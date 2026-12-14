@@ -149,12 +149,15 @@ export function pageFromChapters(title, chapters, newId) {
   const GAP = 24;
   const GROUP_W = 260;
   const PER_COLUMN = 6; // cards in one column of a chapter
-  const BOARD_W = 2400; // a wider board fits the screen at a smaller size
+  // A book of few chapters gets a narrow board: a wide board of four groups
+  // fits the screen at a size too small to read.
+  const list = (chapters || []).slice(0, MAX_CHAPTERS);
+  const BOARD_W = list.length <= 4 ? 1500 : list.length <= 8 ? 2000 : 2600;
   const notes = [];
   const links = [];
   // A contents card sits at the top left: one line for each chapter, and a
   // click on a line opens that group.
-  const contents = (chapters || []).slice(0, MAX_CHAPTERS).map((chapter) => chapter.title);
+  const contents = list.map((chapter) => chapter.title);
   if (contents.length > 1) {
     notes.push({
       id: make('c'),
@@ -177,7 +180,7 @@ export function pageFromChapters(title, chapters, newId) {
   let x = contents.length > 1 ? 440 : 60;
   let y = 60;
   let rowH = 0;
-  (chapters || []).slice(0, MAX_CHAPTERS).forEach((chapter, index) => {
+  list.forEach((chapter, index) => {
     const columns = Math.max(1, Math.ceil(chapter.sections.length / PER_COLUMN));
     const blockW = GROUP_W + 40 + columns * (CARD_W + GAP);
     const blockH = 30 + Math.min(chapter.sections.length || 1, PER_COLUMN) * (CARD_H + 22);

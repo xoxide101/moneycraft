@@ -1,6 +1,6 @@
 # State of the work
 
-Last update: 2026-12-14, build 107.
+Last update: 2026-12-14, build 108.
 
 This file is for a new chat, or for me after the conversation is short. Read it
 before you change anything. It holds the facts, and the steps that ship a build.
@@ -20,7 +20,7 @@ server and no account.
 
 ## Where Syncraft is now
 
-- Build **107**. `apps/syncraft/build.json` says `"revision": 107`.
+- Build **108**. `apps/syncraft/build.json` says `"revision": 108`.
 - Live shows the newest revision; check `build.json` before you trust this line.
 - `File › Open a Trillium export…` reads a Trillium book and makes one page.
   `File › Send this page to Trillium…` writes it back with the same note ids.

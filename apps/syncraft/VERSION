@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Build 108 packs a short book tight. A book of four chapters or fewer makes a board 1500 wide, eight or fewer 2000, and a longer book 2600, so a small book fits the screen at a size you can read. A printed three-chapter book made a board of 1384 by 976.
+
+
+
 Three features (build 107). A PDF book maps now: pdf.js (Apache 2.0, in `js/vendor/`) reads the page, and `js/core/pdf-book.js` gives the book map its headings. The bookmarks of the file are used when the file has them. Without bookmarks, the size of each line gives the level: the biggest size is the title, the next size a chapter, and the next a section, and the body size is the size most lines use. A printed PDF of three chapters mapped to 3 groups and 10 cards. The map also puts a contents card at the top left: one line for each chapter, and a click on a line opens that group (title match on the same board). Study mode reads a board back to you one card at a time (View > Study this board...): the title and the group show first, Show the words or R gives the text, and the arrow keys move between cards. The board stays as it is: study mode opens a dialog and writes nothing.
 
 
