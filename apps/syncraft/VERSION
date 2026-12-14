@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Order the cards in a group (build 89). Right-click a group and pick `Order the
+cards…`, or press `Order` on the group card. The dialog lists the cards inside the
+group, in the flow numbers they already have. Drag a row, or press its arrow, to
+change the order. `Done` saves the list, and `Back to the numbers` drops it. The
+cards do not move on the board: only their numbers and the stack on the group card
+follow the list. Nothing reorders by itself, and one undo step puts the old list
+back.
+
 Change a whole document in the card window (build 88). Open a document card and
 press `Change the lines here`. A box holds one row for each line of the document.
 Change the words, then Save. A row keeps its kind, its bold and links, its highlight

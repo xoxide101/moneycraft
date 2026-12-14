@@ -914,9 +914,16 @@ export function renderNote(note, ctx) {
   badge.append(' ', badgeNo, ' ', code);
 
   if (isIndex) {
+    const kept = Array.isArray(note.order) ? note.order : null;
+    const rank = (id) => (kept ? kept.indexOf(id) : -1);
     const kids = ctx.notes
       .filter((n) => n.parentId === note.id)
-      .sort((a, b) => a.y - b.y || a.x - b.x);
+      .sort((a, b) => {
+        const ra = rank(a.id);
+        const rb = rank(b.id);
+        if (ra !== rb) return (ra < 0 ? Infinity : ra) - (rb < 0 ? Infinity : rb);
+        return a.y - b.y || a.x - b.x;
+      });
     const held = kids.length;
     const title = document.createElement('div');
     title.className = 'index-title';
@@ -933,12 +940,17 @@ export function renderNote(note, ctx) {
     edit.dataset.editGroup = '1';
     edit.textContent = 'Edit group';
     edit.title = 'Edit this group';
+    const order = document.createElement('button');
+    order.type = 'button';
+    order.dataset.orderGroup = '1';
+    order.textContent = 'Order';
+    order.title = 'Put the cards inside in the order you want';
     const open = document.createElement('button');
     open.type = 'button';
     open.dataset.openGroup = '1';
     open.textContent = 'Go to group';
     open.title = 'Open this group';
-    actions.append(edit, open);
+    actions.append(edit, order, open);
 
     el.append(tape, badge);
     if (note.restedAt) el.append(restMark());

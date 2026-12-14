@@ -802,6 +802,7 @@ export function cleanNotes(list) {
       chart: cleanChart(n.chart),
       list: cleanList(n.list),
       doc: cleanDoc(n.doc),
+      order: Array.isArray(n.order) ? n.order.filter((id) => typeof id === 'string').slice(0, 200) : undefined,
       restedAt: Number.isFinite(Number(n.restedAt)) && Number(n.restedAt) > 0 ? Number(n.restedAt) : null,
       flowParentId: n.flowParentId ? String(n.flowParentId) : null,
       html: cleanRichHtml(n.html),
@@ -852,6 +853,16 @@ export function cleanNotes(list) {
       }
       seen.add(cursor);
       cursor = byId.get(cursor).parentId;
+    }
+    // An order list holds the cards that sit in this group now, and nothing else.
+    if (Array.isArray(n.order)) {
+      const kept = [];
+      for (const id of n.order) {
+        const kid = byId.get(id);
+        if (kid && kid.parentId === n.id && !kept.includes(id)) kept.push(id);
+      }
+      if (kept.length) n.order = kept;
+      else delete n.order;
     }
     if (n.class === 'index' && !n.title.trim()) n.title = 'Untitled group';
     if (n.class === 'note' && !n.title.trim()) n.title = truncateTitle(contentTitle(n));

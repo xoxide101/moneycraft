@@ -4,10 +4,10 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=22';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=23';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=30';
-import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=31';
+import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
@@ -10337,6 +10337,178 @@ function saveGroupEditor() {
   toast('Group updated.');
 }
 
+// The order of the cards inside a group. The list starts from the flow numbers
+// the cards already have. Only a drag, or an arrow, changes the order. A card
+// keeps its place on the board; the numbers follow the list.
+let orderDialog = null;
+let orderForId = '';
+let orderRows = [];
+let orderDragId = null;
+
+function groupOrderRows(group) {
+  const kids = activeNotes().filter((note) => note.parentId === group.id);
+  if (!kids.length) return [];
+  const byId = new Map(kids.map((note) => [note.id, note]));
+  const numbers = flowMap(activeNotes(), activeLinks()).numbers;
+  const byNumber = kids.slice().sort((a, b) => String(numbers.get(a.id) || '')
+    .localeCompare(String(numbers.get(b.id) || ''), undefined, { numeric: true })
+    || (a.y - b.y) || (a.x - b.x));
+  const out = [];
+  const seen = new Set();
+  for (const id of Array.isArray(group.order) ? group.order : []) {
+    if (!byId.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  for (const note of byNumber) if (!seen.has(note.id)) out.push(note.id);
+  return out;
+}
+
+function paintGroupOrder() {
+  const list = orderDialog && orderDialog.querySelector('#go-list');
+  if (!list) return;
+  list.replaceChildren();
+  const numbers = flowMap(activeNotes(), activeLinks()).numbers;
+  orderRows.forEach((id, index) => {
+    const note = findActiveNote(id);
+    if (!note) return;
+    const row = document.createElement('div');
+    row.className = 'go-row';
+    row.draggable = true;
+    row.dataset.orderId = id;
+    row.setAttribute('role', 'listitem');
+    row.innerHTML = `<span class="go-grip" aria-hidden="true">⠿</span>
+      <span class="go-num">${index + 1}</span>
+      <span class="go-title"></span>
+      <span class="go-was">${esc(String(numbers.get(id) || '·'))}</span>
+      <button type="button" class="go-arrow" data-order-up title="Move up" aria-label="Move up">↑</button>
+      <button type="button" class="go-arrow" data-order-down title="Move down" aria-label="Move down">↓</button>`;
+    row.querySelector('.go-title').textContent = displayTitle(note);
+    list.append(row);
+  });
+  const foot = orderDialog.querySelector('#go-note');
+  if (foot) {
+    foot.textContent = orderRows.length
+      ? 'Row 1 takes number 1. The small number on the right is the number the card has now.'
+      : 'This group holds no cards yet.';
+  }
+}
+
+function moveOrderCard(fromId, toId, after) {
+  if (!fromId || !toId || fromId === toId) return;
+  const ids = orderRows.filter((id) => id !== fromId);
+  let at = ids.indexOf(toId);
+  if (at < 0) at = ids.length;
+  else if (after) at += 1;
+  ids.splice(at, 0, fromId);
+  orderRows = ids;
+  paintGroupOrder();
+}
+
+function bindOrderDialog(dialog) {
+  const list = dialog.querySelector('#go-list');
+  list.addEventListener('dragstart', (event) => {
+    const row = event.target.closest('.go-row');
+    if (!row) return;
+    orderDragId = row.dataset.orderId;
+    row.classList.add('dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      try { event.dataTransfer.setData('text/plain', orderDragId); } catch {}
+    }
+  });
+  list.addEventListener('dragend', () => {
+    orderDragId = null;
+    list.querySelectorAll('.go-row').forEach((row) => row.classList.remove('dragging', 'over'));
+  });
+  list.addEventListener('dragover', (event) => {
+    if (!orderDragId) return;
+    const row = event.target.closest('.go-row');
+    if (!row || row.dataset.orderId === orderDragId) return;
+    event.preventDefault();
+    list.querySelectorAll('.go-row').forEach((item) => item.classList.toggle('over', item === row));
+  });
+  list.addEventListener('drop', (event) => {
+    const row = event.target.closest('.go-row');
+    if (!orderDragId || !row) return;
+    event.preventDefault();
+    const box = row.getBoundingClientRect();
+    moveOrderCard(orderDragId, row.dataset.orderId, event.clientY > box.top + box.height / 2);
+  });
+  list.addEventListener('click', (event) => {
+    const up = event.target.closest('[data-order-up]');
+    const down = event.target.closest('[data-order-down]');
+    if (!up && !down) return;
+    const row = event.target.closest('.go-row');
+    const at = orderRows.indexOf(row.dataset.orderId);
+    const to = up ? at - 1 : at + 1;
+    if (at < 0 || to < 0 || to >= orderRows.length) return;
+    const ids = orderRows.slice();
+    ids.splice(at, 1);
+    ids.splice(to, 0, row.dataset.orderId);
+    orderRows = ids;
+    paintGroupOrder();
+  });
+}
+
+function openGroupOrder(id) {
+  const group = findActiveNote(id);
+  if (!group || group.class !== 'index') return;
+  orderForId = id;
+  orderRows = groupOrderRows(group);
+  if (!orderDialog) {
+    orderDialog = document.createElement('dialog');
+    orderDialog.className = 'dialog group-order-dialog';
+    orderDialog.innerHTML = `
+      <h2>Order the cards in this group</h2>
+      <p class="muted">Drag a row, or press an arrow. The first row takes number 1. The cards keep their place on the board.</p>
+      <div id="go-list" class="go-list" role="list"></div>
+      <p id="go-note" class="muted go-note"></p>
+      <menu>
+        <button type="button" class="btn" id="go-clear">Back to the numbers</button>
+        <button type="button" class="btn primary" id="go-done">Done</button>
+      </menu>`;
+    document.body.append(orderDialog);
+    bindOrderDialog(orderDialog);
+    orderDialog.querySelector('#go-done').addEventListener('click', saveGroupOrder);
+    orderDialog.querySelector('#go-clear').addEventListener('click', clearGroupOrder);
+  }
+  const head = orderDialog.querySelector('h2');
+  if (head) head.textContent = 'Order the cards in “' + displayTitle(group) + '”';
+  paintGroupOrder();
+  orderDialog.showModal();
+}
+
+function saveGroupOrder() {
+  const group = findActiveNote(orderForId);
+  const ids = orderRows.slice();
+  orderDialog.close();
+  if (!group || !ids.length) return;
+  const before = Array.isArray(group.order) ? group.order : [];
+  if (before.length === ids.length && before.every((id, i) => id === ids[i])) return;
+  mark();
+  group.order = ids;
+  persist();
+  renderAll();
+  toast('Order saved. The numbers follow it. Undo puts them back.');
+}
+
+function clearGroupOrder() {
+  const group = findActiveNote(orderForId);
+  if (!group) return;
+  if (!Array.isArray(group.order)) {
+    toast('This group already follows the place of its cards.');
+    return;
+  }
+  mark();
+  delete group.order;
+  persist();
+  renderAll();
+  orderRows = groupOrderRows(group);
+  paintGroupOrder();
+  toast('The cards follow their place again. Undo puts the list back.');
+}
+
 function editTreeItem(id) {
   const item = findActiveNote(id);
   if (!item) return;
@@ -12480,7 +12652,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   selectNote(el.dataset.id, event.shiftKey || event.ctrlKey || event.metaKey);
-  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
+  if (event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-todo], [data-loose-edit], [data-loose-card], [data-chart-data], [data-chart-type], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-doc-kind], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]')) return;
   const handle = event.target.closest('.note-resize');
   if (handle) {
     startResize(event, el, handle.dataset.resize);
@@ -12493,7 +12665,7 @@ canvas.addEventListener('dblclick', (event) => {
   const el = event.target.closest('.note');
   if (el) {
     event.preventDefault();
-    if (event.target.closest('[data-edit-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
+    if (event.target.closest('[data-edit-group], [data-order-group], [data-open-group], [data-open-link], [data-edit-capture], [data-open-url], [data-todo]')) return;
     if (event.target.closest('.list-text')) {
       editListItem(el.dataset.id, event.target.closest('.list-text'));
       return;
@@ -12518,7 +12690,7 @@ canvas.addEventListener('click', (event) => {
     setTagFilter(tagEl.dataset.tag);
     return;
   }
-  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
+  const action = event.target.closest('[data-open-link], [data-edit-capture], [data-open-url], [data-edit-group], [data-order-group], [data-open-group], [data-loose-edit], [data-loose-card], [data-chart-data], [data-doc-pin], [data-doc-add], [data-doc-hl], [data-doc-indent], [data-doc-outdent], [data-doc-fold], [data-doc-wheel], [data-doc-file], [data-list-fold], [data-excerpt-open], [data-excerpt-unpin]');
   if (!action) return;
   event.preventDefault();
   event.stopPropagation();
@@ -12544,6 +12716,7 @@ canvas.addEventListener('click', (event) => {
   else if (action.dataset.looseEdit) editLoose(note);
   else if (action.dataset.looseCard) makeLooseCard(note);
   else if (action.dataset.editGroup) openGroupEditor(note.id);
+  else if (action.dataset.orderGroup) openGroupOrder(note.id);
   else if (action.dataset.openGroup) openIndex(note.id);
   else if (action.dataset.openLink) openCaptureLink(note);
   else openEditor(note.id, { tab: 'details' });
@@ -15061,6 +15234,7 @@ groupMenuEl.addEventListener('click', (event) => {
   if (item.dataset.groupAct === 'info') openProperties({ kind: 'note', id });
   else if (item.dataset.groupAct === 'edit') openGroupEditor(id);
   else if (item.dataset.groupAct === 'open') openIndex(id);
+  else if (item.dataset.groupAct === 'order') openGroupOrder(id);
 });
 
 treeMenuEl.addEventListener('click', (event) => {

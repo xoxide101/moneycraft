@@ -86,8 +86,25 @@ export function flowMap(notes, links) {
   const numbers = new Map();
   const order = [];
   const seen = new Set();
-  const walk = (list, prefix, depth) => {
-    list.sort(place);
+  // A group can hold an order of its own, made by a drag. That list wins over
+  // the place on the board. A card that is not on the list keeps its place,
+  // after the listed cards. No list means the place alone decides.
+  const held = (parentId) => {
+    const parent = parentId ? byId.get(parentId) : null;
+    return parent && Array.isArray(parent.order) ? parent.order : null;
+  };
+  const walk = (list, prefix, depth, parentId) => {
+    const pinned = held(parentId);
+    list.sort((a, b) => {
+      if (pinned) {
+        const ia = pinned.indexOf(a.id);
+        const ib = pinned.indexOf(b.id);
+        const ra = ia < 0 ? Infinity : ia;
+        const rb = ib < 0 ? Infinity : ib;
+        if (ra !== rb) return ra < rb ? -1 : 1;
+      }
+      return place(a, b);
+    });
     list.forEach((note, index) => {
       if (seen.has(note.id)) return;
       seen.add(note.id);
@@ -95,10 +112,10 @@ export function flowMap(notes, links) {
       const number = prefix + label;
       numbers.set(note.id, number);
       order.push({ id: note.id, number, depth });
-      walk(children.get(note.id) || [], number, depth + 1);
+      walk(children.get(note.id) || [], number, depth + 1, note.id);
     });
   };
-  walk(roots.filter((note) => tied.has(note.id)), '', 1);
+  walk(roots.filter((note) => tied.has(note.id)), '', 1, null);
   return { numbers, children, order };
 }
 
