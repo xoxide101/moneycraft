@@ -14167,6 +14167,10 @@ function splitLongLine(line) {
     let cut = rest.lastIndexOf('. ', DOC_LINE_MAX);
     if (cut < DOC_LINE_MAX / 2) cut = rest.lastIndexOf(' ', DOC_LINE_MAX);
     if (cut < DOC_LINE_MAX / 2) cut = DOC_LINE_MAX - 1;
+    // Never cut inside a [words](address) link: cut before it.
+    for (const hit of rest.matchAll(/\[[^\]]*\]\([^)\s]*\)/g)) {
+      if (hit.index < cut && hit.index + hit[0].length > cut + 1 && hit.index > 0) cut = hit.index - 1;
+    }
     out.push(rest.slice(0, cut + 1).trim());
     rest = rest.slice(cut + 1).trim();
   }
@@ -14190,11 +14194,22 @@ function bytesDataUrl(bytes, mime) {
 
 // The words of one HTML note, block by block. A heading stays a heading, a
 // bullet stays a bullet, and the title line is dropped (the card has it).
-function trilliumWords(html) {
+function trilliumWords(html, noteLink = () => false) {
   const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
   for (const drop of doc.querySelectorAll('script,style,head,nav')) drop.remove();
   const box = doc.querySelector('.ck-content') || doc.body;
   if (!box) return '';
+  // A web or mail link keeps its address as [words](address), so the card can
+  // open it. A link to another note becomes a string (noteLink keeps it), and
+  // its words stay. Code keeps its words only.
+  for (const a of box.querySelectorAll('a[href]')) {
+    const href = String(a.getAttribute('href') || '').trim();
+    const words = String(a.textContent || '').replace(/\s+/g, ' ').trim();
+    if (a.closest('pre') || !words) continue;
+    if (noteLink(href)) continue;
+    const mark = '[' + words.replace(/[[\]]/g, '') + '](' + href + ')';
+    if (/^(https?:\/\/|mailto:)[^\s)]+$/i.test(href) && mark.length <= 360) a.replaceWith(mark);
+  }
   // A line break inside a block is a new line, so words do not run together.
   for (const br of box.querySelectorAll('br')) br.replaceWith('\n');
   const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,pre,blockquote,td';
@@ -14351,9 +14366,46 @@ async function importTrillium(file) {
     if (!hit) return '';
     const raw = String(hit.text || '').replace(/\r\n?/g, '\n').trim();
     if (isCode(node)) return raw ? '```\n' + raw.slice(0, TRILLIUM_WORDS_MAX) + '\n```' : '';
-    if (/\.html?$/i.test(hit.base) || (node.mime === 'text/html' && /<\w/.test(raw))) return trilliumWords(hit.text);
+    if (/\.html?$/i.test(hit.base) || (node.mime === 'text/html' && /<\w/.test(raw))) {
+      return trilliumWords(hit.text, (href) => linkToNote(node, dir, href));
+    }
     return raw.split('\n').flatMap(splitLongLine).join('\n').slice(0, TRILLIUM_WORDS_MAX);
   };
+  // A link from one note to another, and a Trillium relation, become a string
+  // between the two cards. The file path of each note finds the note of a link.
+  const noteAtPath = new Map();
+  const seenNotes = new Set();
+  (function mapPaths(node, dir) {
+    if (!node || !node.noteId) return;
+    seenNotes.add(String(node.noteId));
+    if (node.dataFileName) noteAtPath.set([...String(dir).split('/').filter(Boolean), node.dataFileName].join('/'), String(node.noteId));
+    const kidDir = [...String(dir).split('/').filter(Boolean), node.dirFileName || ''].filter(Boolean).join('/');
+    for (const kid of node.children || []) mapPaths(kid, kidDir);
+  })(root, '');
+  const noteLinks = [];
+  const linkToNote = (node, dir, href) => {
+    let target = '';
+    const inApp = /^#root\/(.+)$/.exec(href);
+    if (inApp) target = inApp[1].split('/').pop().split('?')[0];
+    else if (!/^([a-z]+:|#|\/\/)/i.test(href)) {
+      let path = href.split(/[?#]/)[0];
+      try {
+        path = decodeURIComponent(path);
+      } catch {
+        /* keep it as it is */
+      }
+      const parts = String(dir).split('/').filter(Boolean);
+      for (const step of path.split('/')) {
+        if (step === '..') parts.pop();
+        else if (step && step !== '.') parts.push(step);
+      }
+      target = noteAtPath.get(parts.join('/')) || '';
+    }
+    if (!target || !seenNotes.has(target) || target === String(node.noteId)) return false;
+    noteLinks.push({ from: String(node.noteId), to: target, kind: 'link' });
+    return true;
+  };
+
   // The whole file of a note that is too long for a card, as a file line. The
   // card shows the first lines; the file line keeps every word.
   const wholeOf = (node, dir, title) => {
@@ -14464,6 +14516,12 @@ async function importTrillium(file) {
   // list. The call returns the lowest point of the part it placed.
   const makeCard = (node, x, y, parentId, depth, dir) => {
     const title = String(node.title || '').trim() || 'Untitled note';
+    for (const item of node.attributes || []) {
+      const to = String((item && item.value) || '');
+      if (item && item.type === 'relation' && seenNotes.has(to) && to !== String(node.noteId)) {
+        noteLinks.push({ from: String(node.noteId), to, kind: 'relation', name: String(item.name || '') });
+      }
+    }
     const rich = wordsOf(node, dir);
     const words = dropPicLines(rich);
     const notePics = picsOf(node, dir, rich);
@@ -14594,7 +14652,25 @@ async function importTrillium(file) {
     const out = makeCard(top, across, 60, null, 0, rootDir);
     across = out.right + 120;
   }
-  const page = { id: uid(), name, notes: nodes, ink: [], frames: [] };
+  // Strings: one for each link or relation between two cards of the book.
+  const cardOf = new Map();
+  for (const note of nodes) {
+    const id = note.trillium && note.trillium.noteId;
+    if (id && !cardOf.has(id)) cardOf.set(id, note.id);
+  }
+  const links = [];
+  const tied = new Set();
+  for (const item of noteLinks) {
+    const from = cardOf.get(item.from);
+    const to = cardOf.get(item.to);
+    if (!from || !to || from === to || tied.has(from + '>' + to)) continue;
+    tied.add(from + '>' + to);
+    links.push({
+      id: uid(), no: links.length + 1, from, to, two: false, fromAnchor: '', toAnchor: '',
+      color: linkStyle.color, weight: linkStyle.weight, pin: linkStyle.pin, pinColor: linkStyle.pinColor || '',
+    });
+  }
+  const page = { id: uid(), name, notes: nodes, links, ink: [], frames: [] };
   section.pages.push(page);
   expanded.add('nb:' + notebook.id);
   expanded.add('sec:' + section.id);
@@ -14616,7 +14692,8 @@ async function importTrillium(file) {
   const fullWords = full >= 0.8
     ? ` Browser storage is ${Math.round(full * 100)}% full. Export a copy, or delete pages you do not need.`
     : ` Browser storage: ${Math.round(full * 100)}% full.`;
-  const picWords = (picsIn ? `, ${picsIn} pictures` : '') + (filesIn ? `, ${filesIn} files` : '');
+  const picWords = (picsIn ? `, ${picsIn} pictures` : '') + (filesIn ? `, ${filesIn} files` : '')
+    + (links.length ? `, ${links.length} strings` : '');
   const leftWords = picsLeft ? ` ${picsLeft} pictures or files were too big to bring.` : '';
   const cutWords = cutNotes.length
     ? ` ${cutNotes.length === 1 ? 'One note was' : cutNotes.length + ' notes were'} too long for a card and came in cut: ${cutNotes.slice(0, 3).join(', ')}.`
@@ -14697,6 +14774,18 @@ function zipOf(files) {
   return new Blob([...body, ...index, end], { type: 'application/zip' });
 }
 
+// Words with [words](address) links, as HTML with <a> links.
+function linkedHtml(text) {
+  const out = [];
+  let at = 0;
+  for (const hit of String(text).matchAll(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g)) {
+    out.push(esc(text.slice(at, hit.index)), '<a href="' + esc(hit[2]) + '">' + esc(hit[1]) + '</a>');
+    at = hit.index + hit[0].length;
+  }
+  out.push(esc(String(text).slice(at)));
+  return out.join('');
+}
+
 function trilliumHtml(name, words) {
   // A block of code (between two ``` lines) goes out as one <pre> block.
   const lines = [];
@@ -14711,13 +14800,13 @@ function trilliumHtml(name, words) {
   if (code) lines.push({ pre: code.join('\n') });
   const body = lines.map((line) => {
     if (typeof line === 'object') return '<pre>' + esc(line.pre) + '</pre>';
-    if (line.startsWith('\u200b')) return '<p>' + esc(line.slice(1)) + '</p>';
+    if (line.startsWith('\u200b')) return '<p>' + linkedHtml(line.slice(1)) + '</p>';
     const pic = TRILLIUM_PIC_RE.exec(line);
     if (pic) return '<p><img src="' + esc(encodeURI(pic[1])) + '" alt="' + esc(pic[1]) + '"></p>';
     const head = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (head) return `<h${head[1].length}>${esc(head[2])}</h${head[1].length}>`;
-    if (/^[-*]\s+/.test(line)) return '<ul><li>' + esc(line.replace(/^[-*]\s+/, '')) + '</li></ul>';
-    return '<p>' + esc(line) + '</p>';
+    if (head) return `<h${head[1].length}>${linkedHtml(head[2])}</h${head[1].length}>`;
+    if (/^[-*]\s+/.test(line)) return '<ul><li>' + linkedHtml(line.replace(/^[-*]\s+/, '')) + '</li></ul>';
+    return '<p>' + linkedHtml(line) + '</p>';
   }).join('\n');
   return '<html>\n<head>\n<meta charset="utf-8">\n<title data-trilium-title>' + esc(name)
     + '</title>\n</head>\n<body>\n<div class="content">\n<h1 data-trilium-h1>' + esc(name)
@@ -14780,6 +14869,7 @@ function exportTrillium() {
     return name;
   };
   const files = [];
+  const exported = new Map();
   const sortedKids = (parentId) => {
     const kids = notes.filter((note) => (note.parentId || null) === parentId);
     const group = parentId ? notes.find((note) => note.id === parentId) : null;
@@ -14868,6 +14958,8 @@ function exportTrillium() {
       children: [],
     };
     if (!isGroup && !isCode) node.format = 'html';
+    exported.set(note.id, node);
+    if (isSplit) for (const kid of kids) exported.set(kid.id, node);
     node.children = isSplit ? [] : place(kids, node.notePath, path);
     return node;
   });
@@ -14891,6 +14983,20 @@ function exportTrillium() {
   root.dirFileName = rootFolder;
   files.push({ name: rootFolder + '/' + rootFolder + '.html', text: trilliumHtml(rootTitle, '') });
   root.children = place(sortedKids(null), [rootId], [rootFolder]);
+  // Each string between two cards goes out as a relation of the first note,
+  // so the strings come back on the next import.
+  let strings = 0;
+  for (const link of activeLinks()) {
+    const from = exported.get(link.from);
+    const to = exported.get(link.to);
+    if (!from || !to || from === to) continue;
+    const pairs = link.two ? [[from, to], [to, from]] : [[from, to]];
+    for (const [a, b] of pairs) {
+      if (a.attributes.some((item) => item.type === 'relation' && item.value === b.noteId)) continue;
+      a.attributes.push({ type: 'relation', name: 'syncraftString', value: b.noteId, isInheritable: false, position: (a.attributes.length + 1) * 10 });
+    }
+    strings += 1;
+  }
   const meta = { formatVersion: 2, appVersion: '0.106.0', files: [root] };
   const blob = zipOf([{ name: '!!!meta.json', text: JSON.stringify(meta, null, '\t') }, ...files]);
   const url = URL.createObjectURL(blob);
@@ -14899,7 +15005,7 @@ function exportTrillium() {
   a.download = (trilliumSafe(rootTitle).slice(0, 60) || 'syncraft-page') + '.zip';
   a.click();
   URL.revokeObjectURL(url);
-  toast(`Sent ${notes.length} cards to a Trillium zip.`);
+  toast(`Sent ${notes.length} cards${strings ? ` and ${strings} strings` : ''} to a Trillium zip.`);
 }
 
 /* -------------------------------------------------------------- properties */

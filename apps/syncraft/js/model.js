@@ -58,7 +58,7 @@ export function number(v, fallback) {
 // An inline mark: a colour, a link, code, a strike, bold or italic. Marks can
 // sit inside other marks, so the parser walks the text and builds a small tree.
 const COLOR_START = /^\{(red|green|blue|orange|purple|grey)\}/;
-const LINK_MARK = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+const LINK_MARK = /^\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/;
 const MARK_KINDS = { '~~': 'strike', '**': 'bold', __: 'bold' };
 
 function plainOf(parts) {
