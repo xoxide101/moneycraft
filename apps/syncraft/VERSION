@@ -2,6 +2,19 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Word chips, a link check and a sort plan (build 84). Pick a string and a row of
+words sits under `Relationship`: the words used most on this board, then `needs`,
+`blocks`, `causes`, `depends on` and `amplifies`. One click names the string. Pick
+a card and a `Maybe joins to` list shows up to three cards that share a long word
+with it and have no string to it, with the words they share; `Add` draws one
+string, and `No` keeps that pair out of the list. `⋯` › `Check my links` lists the
+strings with no word, the two-way pairs and the cards with no string at all: `Add
+a word` opens the string, `Make one-way` drops the second arrow, `Show it` picks
+the card. A sort plan never moves a card on its own. When the AI writes a plan as
+`Group 1: 1, 2`, the panel shows one row for each group, and `Add group` makes that
+group card and moves only the cards of that group under it. Each accept is one
+undo step.
+
 Source fields, a tap for details, and the whole map in view (build 83). Right-click
 a card, then `Add the source…`, and write the author, the title and the page. The
 card shows them under its title, with its note type `literature`. In the 3D map

@@ -6049,3 +6049,98 @@ body.space3d-on {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* The words offered for a string, the maybe list, link check and sort plan. */
+.verb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.verb-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #3a3f48;
+  background: #191b20;
+  color: var(--ink);
+  font: 10.5px var(--ui, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.verb-chip:hover {
+  border-color: #b45309;
+}
+
+.verb-chip.on {
+  background: #b45309;
+  border-color: #b45309;
+  color: #fffdf6;
+}
+
+.link-maybe {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  display: grid;
+  gap: 3px;
+}
+
+.maybe-head,
+.lc-head,
+.ai-plan-head {
+  font: 600 10px var(--ui, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.maybe-row,
+.lc-row,
+.ai-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.maybe-name,
+.lc-text,
+.ai-plan-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px var(--ui, system-ui, sans-serif);
+  color: var(--ink);
+}
+
+.maybe-row .btn,
+.lc-row .btn,
+.ai-plan-row .btn {
+  padding: 1px 7px;
+  font-size: 10.5px;
+}
+
+.link-check {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+}
+
+.lc-list {
+  display: grid;
+  gap: 3px;
+}
+
+.lc-head {
+  margin-top: 8px;
+}
+
+.ai-plan {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: #12141a;
+  border: 1px solid #3a3f48;
+}

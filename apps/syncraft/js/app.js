@@ -234,6 +234,8 @@ const linkPinEl = $('link-pin');
 const linkPinColorEl = $('link-pin-color');
 const linkDirEl = $('link-dir');
 const linkVerbEl = $('link-verb');
+const linkVerbChipsEl = $('link-verb-chips');
+const linkMaybeEl = $('link-maybe');
 const searchEl = $('search');
 const menuEl = $('menu');
 const menuBtn = $('menu-btn');
@@ -5237,9 +5239,13 @@ function renderLinkPanel() {
     linkPinColorEl.value = link.pinColor || '';
     linkDirEl.value = link.two ? 'two' : 'one';
     linkVerbEl.value = link.label || '';
+    paintVerbChips(link);
+    paintMaybe(null);
     return;
   }
   linkTitleEl.textContent = numberLabel(note.id) + ' ' + displayTitle(note);
+  paintVerbChips(null);
+  paintMaybe(note);
   const numbers = flowMap(shownNotes(), links).numbers;
   const pick = (list, side) => list
     .map((link) => ({ link, note: findActiveNote(side === 'to' ? link.to : link.from) }))
@@ -10603,6 +10609,7 @@ function openAiPanel() {
       </div>
       <textarea id="ai-question" rows="3" class="ai-question" placeholder="Ask about this board"></textarea>
       <pre id="ai-reply" class="ai-reply" hidden></pre>
+      <div id="ai-plan" class="ai-plan" hidden></div>
       <div class="ai-actions">
         <button type="button" class="btn" id="ai-save">Save settings</button>
         <button type="button" class="btn primary" id="ai-send">Ask</button>
@@ -10666,7 +10673,9 @@ function openAiPanel() {
     send.textContent = 'Thinking…';
     show('Thinking…');
     try {
-      show(await askBoard(now, now.about, boardSummaryText(), ask, (step) => show(step)));
+      const answer = await askBoard(now, now.about, boardSummaryText(), ask, (step) => show(step));
+      show(answer);
+      showSortPlan(answer, dialog.querySelector('#ai-plan'));
     } catch (error) {
       const hint = error && error.status ? '' : ' The page could not reach the address. Check that the server runs, and that it allows a call from this page.';
       show(String((error && error.message) || error) + hint);
@@ -10909,6 +10918,298 @@ function makeBoardMapDoc() {
   }
   toast('Map added as a document card: ' + map.order.length + ' cards in ' + (map.numbers.size ? 'the chains' : 'no chains') + '.');
 }
+
+// The words used most on this board, so a string is quick to name.
+const VERB_WORDS = ['needs', 'blocks', 'causes', 'depends on', 'amplifies'];
+
+function popularWords() {
+  const tally = new Map();
+  for (const link of activeLinks()) {
+    const word = String(link.label || '').trim();
+    if (!word) continue;
+    tally.set(word, (tally.get(word) || 0) + 1);
+  }
+  const used = [...tally.entries()].sort((a, b) => b[1] - a[1]).map(([word]) => word);
+  const out = used.slice(0, 5);
+  for (const word of VERB_WORDS) {
+    if (out.length >= 5) break;
+    if (!out.includes(word)) out.push(word);
+  }
+  return out;
+}
+
+function paintVerbChips(link) {
+  if (!linkVerbChipsEl) return;
+  const now = link ? String(link.label || '').trim() : '';
+  linkVerbChipsEl.innerHTML = link
+    ? popularWords().map((word) => `<button type="button" class="verb-chip${word === now ? ' on' : ''}" data-verb="${esc(word)}">${esc(word)}</button>`).join('')
+    : '';
+}
+
+// The pairs a person said no to stay out of the list, so the app does not ask
+// the same question twice.
+const LINK_NO_KEY = 'syncraft.link-no';
+const MAYBE_STOP = new Set(['that', 'this', 'with', 'from', 'have', 'were', 'they', 'them', 'then', 'than', 'when', 'what', 'your', 'about', 'into', 'over', 'just', 'like', 'also', 'more', 'some', 'will', 'each', 'make', 'made', 'very', 'need', 'does', 'card', 'cards', 'note', 'notes']);
+
+function linkNoList() {
+  try { return new Set(JSON.parse(localStorage.getItem(LINK_NO_KEY) || '[]')); } catch (e) { return new Set(); }
+}
+
+function sayNoToPair(a, b) {
+  const list = linkNoList();
+  list.add([a, b].sort().join('|'));
+  try { localStorage.setItem(LINK_NO_KEY, JSON.stringify([...list].slice(-400))); } catch (e) { /* a full store forgets it */ }
+}
+
+function wordsOf(note) {
+  const text = [note.title, note.text, note.info].filter(Boolean).join(' ').toLowerCase();
+  const out = new Set();
+  for (const word of text.split(/[^a-z0-9äöüß]+/)) {
+    if (word.length < 4) continue;
+    if (MAYBE_STOP.has(word)) continue;
+    out.add(word);
+  }
+  return out;
+}
+
+// Cards that share words with this one and have no string to it yet.
+function maybeJoins(note) {
+  const notes = activeNotes().filter((item) => item.id !== note.id && item.class !== 'index');
+  const joined = new Set();
+  for (const link of activeLinks()) {
+    if (link.from === note.id) joined.add(link.to);
+    else if (link.to === note.id) joined.add(link.from);
+  }
+  const no = linkNoList();
+  const mine = wordsOf(note);
+  const rows = [];
+  for (const other of notes) {
+    if (joined.has(other.id)) continue;
+    if (no.has([note.id, other.id].sort().join('|'))) continue;
+    const theirs = wordsOf(other);
+    const shared = [...mine].filter((word) => theirs.has(word));
+    if (!shared.length) continue;
+    rows.push({ note: other, shared: shared.slice(0, 3), score: shared.length });
+  }
+  rows.sort((a, b) => b.score - a.score);
+  return rows.slice(0, 3);
+}
+
+function paintMaybe(note) {
+  if (!linkMaybeEl) return;
+  if (!note) {
+    linkMaybeEl.hidden = true;
+    linkMaybeEl.replaceChildren();
+    return;
+  }
+  const rows = maybeJoins(note);
+  if (!rows.length) {
+    linkMaybeEl.hidden = true;
+    linkMaybeEl.replaceChildren();
+    return;
+  }
+  linkMaybeEl.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'maybe-head';
+  head.textContent = 'Maybe joins to';
+  linkMaybeEl.replaceChildren(head);
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'maybe-row';
+    const name = document.createElement('span');
+    name.className = 'maybe-name';
+    name.textContent = (row.note.title || displayTitle(row.note)) + ' · ' + row.shared.join(', ');
+    name.title = 'Shares ' + row.shared.join(', ');
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn';
+    add.textContent = 'Add';
+    add.title = 'Draw one string to this card. Undo takes it back.';
+    add.addEventListener('click', () => tieString(note.id, row.note.id));
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.className = 'btn';
+    no.textContent = 'No';
+    no.title = 'Do not offer this pair again.';
+    no.addEventListener('click', () => { sayNoToPair(note.id, row.note.id); paintMaybe(note); });
+    line.append(name, add, no);
+    linkMaybeEl.append(line);
+  }
+}
+
+// A list of the weak links on this board: strings with no word, two-way pairs,
+// and cards with no string at all. Nothing changes until a button is pressed.
+function openLinkCheck() {
+  let dialog = document.getElementById('link-check');
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.className = 'dialog link-check';
+    dialog.id = 'link-check';
+    dialog.innerHTML = `
+      <div class="ai-form">
+        <div class="ai-head"><b>Check my links</b><button type="button" class="btn" id="lc-close">Close</button></div>
+        <div id="lc-list" class="lc-list"></div>
+      </div>
+    `;
+    document.body.append(dialog);
+    dialog.querySelector('#lc-close').addEventListener('click', () => dialog.close());
+  }
+  paintLinkCheck(dialog);
+  dialog.showModal();
+}
+
+function paintLinkCheck(dialog) {
+  const box = dialog.querySelector('#lc-list');
+  const notes = activeNotes().filter((note) => note.class !== 'index');
+  const links = activeLinks();
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const numbers = flowMap(notes, links).numbers;
+  const name = (note) => (note ? note.title || displayTitle(note) : 'card');
+  box.replaceChildren();
+  const section = (text) => {
+    const head = document.createElement('div');
+    head.className = 'lc-head';
+    head.textContent = text;
+    box.append(head);
+  };
+  const row = (text, label, run) => {
+    const line = document.createElement('div');
+    line.className = 'lc-row';
+    const words = document.createElement('span');
+    words.className = 'lc-text';
+    words.textContent = text;
+    words.title = text;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn';
+    btn.textContent = label;
+    btn.addEventListener('click', run);
+    line.append(words, btn);
+    box.append(line);
+  };
+  const noWord = links.filter((link) => byId.has(link.from) && byId.has(link.to) && !String(link.label || '').trim());
+  section('Strings with no word · ' + noWord.length);
+  if (!noWord.length) section('None.');
+  for (const link of noWord.slice(0, 40)) {
+    row(name(byId.get(link.from)) + ' / ' + name(byId.get(link.to)), 'Add a word', () => {
+      dialog.close();
+      selectLink(link.id);
+      setTimeout(() => linkVerbEl.focus(), 80);
+    });
+  }
+  const pairs = links.filter((link) => link.two && byId.has(link.from) && byId.has(link.to));
+  section('Two-way pairs · ' + pairs.length);
+  if (!pairs.length) section('None.');
+  for (const link of pairs.slice(0, 40)) {
+    row('↔ ' + name(byId.get(link.from)) + ' / ' + name(byId.get(link.to)), 'Make one-way', () => {
+      mark();
+      link.two = false;
+      persist();
+      renderAll();
+      paintLinkCheck(dialog);
+    });
+  }
+  const lonely = notes.filter((note) => !links.some((link) => link.from === note.id || link.to === note.id));
+  section('Cards with no string · ' + lonely.length);
+  if (!lonely.length) section('None.');
+  for (const note of lonely.slice(0, 40)) {
+    row(name(note), 'Show it', () => {
+      dialog.close();
+      sel = note.id;
+      selected = new Set([note.id]);
+      renderAll();
+    });
+  }
+}
+
+// A sort plan from the AI. Each group waits for a hand: Add group, or No.
+function membersFor(text, notes, numbers) {
+  const ids = new Set();
+  for (const part of String(text).split(/[,;·]|\band\b/)) {
+    const token = part.trim().replace(/^["“']|["”']$/g, '');
+    if (!token) continue;
+    const lower = token.toLowerCase();
+    const byNumber = [...numbers.entries()].find(([, num]) => String(num).toLowerCase() === lower);
+    if (byNumber) { ids.add(byNumber[0]); continue; }
+    if (lower.length < 3) continue;
+    const hit = notes.find((note) => String(note.title || '').toLowerCase().includes(lower));
+    if (hit) ids.add(hit.id);
+  }
+  return [...ids];
+}
+
+function applySortGroup(text, title) {
+  const notes = activeNotes().filter((note) => note.class !== 'index');
+  const numbers = flowMap(notes, activeLinks()).numbers;
+  const ids = membersFor(text, notes, numbers);
+  const list = ids.map((id) => notes.find((note) => note.id === id)).filter(Boolean);
+  if (!list.length) {
+    toast('No card from that group was found on this board.');
+    return;
+  }
+  mark();
+  const box = viewBox();
+  const at = boardCenter();
+  const p = freeSpot(box ? box.right + 80 : at.x, box ? box.top : at.y, 300, 240);
+  const group = makeIndex(title, p.x, p.y, viewParent || null, 'blue');
+  activeNotes().push(group);
+  list.sort((a, b) => String(numbers.get(a.id) || '').localeCompare(String(numbers.get(b.id) || ''), undefined, { numeric: true }));
+  let y = p.y;
+  for (const note of list) {
+    note.parentId = group.id;
+    note.x = p.x + 340;
+    note.y = y;
+    y += note.h + 26;
+  }
+  sel = group.id;
+  selected = new Set([group.id]);
+  persist();
+  renderAll();
+  toast('Group added: ' + list.length + (list.length === 1 ? ' card' : ' cards') + ' moved under it. Undo brings them back.');
+}
+
+function showSortPlan(text, into) {
+  if (!into) return;
+  const groups = [];
+  for (const line of String(text || '').split('\n')) {
+    const hit = line.trim().match(/^group\s*(\d+)\s*[:.\-–]\s*(.+)$/i);
+    if (hit) groups.push({ n: hit[1], body: hit[2].trim() });
+  }
+  into.replaceChildren();
+  if (!groups.length) {
+    into.hidden = true;
+    return;
+  }
+  into.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'ai-plan-head';
+  head.textContent = 'Sort plan · each group waits for you';
+  into.append(head);
+  for (const group of groups) {
+    const row = document.createElement('div');
+    row.className = 'ai-plan-row';
+    const label = document.createElement('span');
+    label.className = 'ai-plan-text';
+    label.textContent = 'Group ' + group.n + ': ' + group.body.slice(0, 110);
+    label.title = group.body;
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn';
+    add.textContent = 'Add group';
+    add.addEventListener('click', () => {
+      applySortGroup(group.body, 'Group ' + group.n);
+      row.remove();
+    });
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.className = 'btn';
+    no.textContent = 'No';
+    no.addEventListener('click', () => row.remove());
+    row.append(label, add, no);
+    into.append(row);
+  }
+}
+
 
 // A literature note says where it came from: the author, the title, the page.
 function setNoteSource(noteId, src) {
@@ -12621,6 +12922,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'map-web') mindMapFromWeb();
   else if (action === 'ai') openAiPanel();
   else if (action === 'fleeting') processFleeting();
+  else if (action === 'check-links') openLinkCheck();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();
@@ -14166,6 +14468,12 @@ function updateLinkVerb(text) {
   renderAll();
 }
 linkVerbEl.addEventListener('change', () => updateLinkVerb(linkVerbEl.value));
+linkVerbChipsEl.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-verb]');
+  if (!chip) return;
+  linkVerbEl.value = chip.dataset.verb;
+  updateLinkVerb(chip.dataset.verb);
+});
 linkVerbEl.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') {
     event.preventDefault();
