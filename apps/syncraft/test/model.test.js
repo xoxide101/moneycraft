@@ -78,11 +78,11 @@ test('a combined list reads the same after a round trip', () => {
 
 test('the caps hold in one place for the app and the load', () => {
   assert.equal(LIST_ITEMS_MAX, 60);
-  assert.equal(DOC_SECTIONS_MAX, 40);
+  assert.equal(DOC_SECTIONS_MAX, 600);
   assert.equal(NOTE_TEXT_MAX, 20000);
   const items = Array.from({ length: 70 }, (_, i) => ({ id: 'i' + i, text: 'row ' + i }));
   assert.equal(cleanList({ items }).items.length, LIST_ITEMS_MAX);
-  const sections = Array.from({ length: 45 }, (_, i) => ({ id: 's' + i, kind: 'p', text: 'line ' + i }));
+  const sections = Array.from({ length: DOC_SECTIONS_MAX + 5 }, (_, i) => ({ id: 's' + i, kind: 'p', text: 'line ' + i }));
   assert.equal(cleanDoc({ sections }).sections.length, DOC_SECTIONS_MAX);
   const notes = cleanNotes([{ id: 'n', text: 'a'.repeat(NOTE_TEXT_MAX + 500) }]);
   assert.equal(notes[0].text.length, NOTE_TEXT_MAX);
@@ -234,7 +234,7 @@ test('a closed branch is saved, and the lines under it keep their depth', () => 
 });
 
 test('a long document stops at the line cap', () => {
-  const text = Array.from({ length: 60 }, (_, i) => 'line ' + i).join('\n');
+  const text = Array.from({ length: DOC_SECTIONS_MAX + 20 }, (_, i) => 'line ' + i).join('\n');
   assert.equal(sectionsFromText(text).length, DOC_SECTIONS_MAX);
 });
 

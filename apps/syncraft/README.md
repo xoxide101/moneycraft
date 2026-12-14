@@ -634,7 +634,7 @@ bubble in the object bar, or use **Edit → Combine selected boxes**. One large
 note holds the text of every box: each box gives a heading and its text, and a
 list gives its title and its items. The note grows so all the text shows.
 
-A list holds up to 60 rows, a document up to 40 lines and a note up to 20,000
+A list holds up to 60 rows, a document up to 600 lines and a note up to 20,000
 characters. When a box is full, the app says so and keeps your work. It never
 cuts a row away on save.
 

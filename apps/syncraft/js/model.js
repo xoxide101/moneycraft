@@ -37,7 +37,7 @@ export const TITLE_MAX = 128;
 // limits and says so, so a save never cuts work away.
 export const LIST_ITEMS_MAX = 60;
 
-export const DOC_SECTIONS_MAX = 40;
+export const DOC_SECTIONS_MAX = 600;
 
 export const NOTE_TEXT_MAX = 20000;
 

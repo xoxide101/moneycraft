@@ -4,7 +4,7 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=24';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=25';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=32';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
@@ -14119,6 +14119,25 @@ function trilliumKey(name) {
 // The mark of a picture line in the words of a note: [[picture:file name]].
 const TRILLIUM_PIC = '[[picture:';
 const TRILLIUM_PIC_RE = /^\[\[picture:(.+)\]\]$/;
+// A long Trillium note comes in as a document, so it may hold more words than
+// a card. A line of a document holds 400 letters; a longer line is cut in two.
+const TRILLIUM_WORDS_MAX = 200000;
+const DOC_LINE_MAX = 390;
+
+function splitLongLine(line) {
+  const out = [];
+  let rest = String(line || '');
+  while (rest.length > DOC_LINE_MAX) {
+    let cut = rest.lastIndexOf('. ', DOC_LINE_MAX);
+    if (cut < DOC_LINE_MAX / 2) cut = rest.lastIndexOf(' ', DOC_LINE_MAX);
+    if (cut < DOC_LINE_MAX / 2) cut = DOC_LINE_MAX - 1;
+    out.push(rest.slice(0, cut + 1).trim());
+    rest = rest.slice(cut + 1).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
 // The biggest picture a card keeps. A doc line holds 700 000 letters.
 const TRILLIUM_PIC_BYTES = 500 * 1024;
 const PIC_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp', avif: 'image/avif' };
@@ -14158,17 +14177,17 @@ function trilliumWords(html) {
     let line = text;
     if (/^H[2-6]$/.test(el.tagName)) line = '#'.repeat(Number(el.tagName[1])) + ' ' + text;
     else if (el.tagName === 'LI') line = '- ' + text;
-    parts.push(line);
+    parts.push(...splitLongLine(line));
     size += line.length + 2;
-    if (size >= NOTE_TEXT_MAX) break;
+    if (size >= TRILLIUM_WORDS_MAX) break;
   }
   // Some notes hold their words in plain boxes, with no heading and no
   // paragraph. Take the words of the whole note then, and the pictures after.
   if (!parts.some((line) => !line.startsWith(TRILLIUM_PIC))) {
-    const words = String(box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, NOTE_TEXT_MAX);
-    return [words, ...parts].filter(Boolean).join('\n\n');
+    const words = String(box.textContent || '').replace(/\s+/g, ' ').trim().slice(0, TRILLIUM_WORDS_MAX);
+    return [...splitLongLine(words), ...parts].filter(Boolean).join('\n\n');
   }
-  return parts.join('\n\n').slice(0, NOTE_TEXT_MAX);
+  return parts.join('\n\n');
 }
 
 function picFile(pic, i) {
@@ -14250,13 +14269,14 @@ async function importTrillium(file) {
     if (!hit) hit = list.find((item) => trilliumKey(item.base.replace(/\.(html?|txt)$/i, '')).startsWith(want));
     if (!hit) return '';
     if (/\.html?$/i.test(hit.base)) return trilliumWords(hit.text);
-    return String(hit.text || '').replace(/\r\n?/g, '\n').trim().slice(0, NOTE_TEXT_MAX);
+    return String(hit.text || '').replace(/\r\n?/g, '\n').trim().split('\n').flatMap(splitLongLine).join('\n').slice(0, TRILLIUM_WORDS_MAX);
   };
 
   // A picture sits next to the file of its note. A link in the note can go up
   // a folder, so walk the path. A picture that is too big stays behind.
   let picsIn = 0;
   let picsLeft = 0;
+  const cutNotes = [];
   const picAt = (dir, src) => {
     let name = String(src || '');
     try {
@@ -14364,6 +14384,7 @@ async function importTrillium(file) {
       note = makeNote('', x, y, 300, 220, color, { parentId: parentId || null, title });
       note.kind = 'doc';
       note.doc = { sections: picSections(sectionsFromText(rich), notePics) };
+      if (note.doc.sections.length >= DOC_SECTIONS_MAX || rich.length >= TRILLIUM_WORDS_MAX) cutNotes.push(title);
       note.h = Math.max(220, Math.min(700, (note.doc.sections.length || 1) * 26 + 60));
     } else {
       note = makeNote(words, x, y, 280, words ? 190 : 120, color, { parentId: parentId || null, title });
@@ -14423,7 +14444,10 @@ async function importTrillium(file) {
   fitSoon();
   const picWords = picsIn ? `, ${picsIn} pictures` : '';
   const leftWords = picsLeft ? ` ${picsLeft} pictures were too big to bring.` : '';
-  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards${picWords}.${leftWords}`);
+  const cutWords = cutNotes.length
+    ? ` ${cutNotes.length === 1 ? 'One note was' : cutNotes.length + ' notes were'} too long for a card and came in cut: ${cutNotes.slice(0, 3).join(', ')}.`
+    : '';
+  toast(`${name}: ${groups} groups, ${nodes.length - groups} cards${picWords}.${leftWords}${cutWords}`);
 }
 
 /* --------------------------------------------- trillium (make a zip back) */
