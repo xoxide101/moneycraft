@@ -14871,11 +14871,11 @@ function openStoreDialog() {
   const hint = $('store-hint');
   const fromSql = storeReady();
   const pages = fromSql ? biggestPages(12) : pageSizes().slice(0, 12);
-  const total = pages.reduce((sum, page) => sum + page.size, 0);
+  const biggest = pages.reduce((most, page) => Math.max(most, page.size), 0);
   if (hint) {
     hint.textContent = `This browser gives this address ${bytesWords(storeQuota)}, and ${bytesWords(storeUsed)} of it is used.`
       + ` The work sits in a small SQL database in this browser${fromSql ? ` (${bytesWords(storeSize())})` : ''}.`
-      + (pages.length ? ` The biggest page takes ${bytesWords(total)}.` : ' No page is here yet.');
+      + (pages.length ? ` The biggest page takes ${bytesWords(biggest)}.` : ' No page is here yet.');
   }
   const list = $('store-list');
   if (list) {

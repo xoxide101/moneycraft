@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A test library found a wrong number in the room box (build 101). The hint said `The biggest page takes X` but X was the sum of every page. It now reads the biggest page on its own. Checked with the test library: the box lists Computers at 66 KB, Computer Security at 65 KB and Web Development at 64 KB, and the hint reads 66 KB, not 236 KB.
+
+
+
 The work sits in a small SQL database in this browser now (build 100). SQLite
 runs in the page (`js/vendor/sql-wasm.js`, sql.js, MIT) and the database file is
 kept in IndexedDB. So the 5 million letter limit of `localStorage` is gone: this
