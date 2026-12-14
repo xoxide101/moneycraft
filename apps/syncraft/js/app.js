@@ -6941,6 +6941,7 @@ function openEditor(id, opts = {}) {
   document.querySelectorAll('.cre-pop').forEach((pop) => pop.remove());
   editorMount.replaceChildren();
   renderEditorDoc(note);
+  renderEditorCards(note);
   editorNoteId = note.id;
   editorWasNew = !String(note.text || '').trim() && !note.html && !String(note.title || '').trim() && !String(note.info || '').trim() && !cleanTodos(note.todos).length;
   editorTitle.value = String(note.title || '').trim() || (String(note.text || '').trim() || note.html ? contentTitle(note) : '');
@@ -7107,6 +7108,95 @@ function openPartFromProps(noteId, part) {
   });
 }
 
+// The cards that use this card: a card pinned to one of its document lines, and
+// a card tied to it by a string. The words of those cards change on the board,
+// so each row has a button that closes this window and opens that card there.
+function renderEditorCards(note) {
+  const box = $('editor-cards');
+  if (!box) return;
+  if (!note) {
+    box.replaceChildren();
+    return;
+  }
+  const notes = activeNotes();
+  const links = activeLinks();
+  const byId = new Map(notes.map((item) => [item.id, item]));
+  const rows = [];
+  const seen = new Set([note.id]);
+  const lines = note.doc ? note.doc.sections || [] : [];
+  for (const other of notes) {
+    const ex = other.excerpt;
+    if (!ex || (ex.docId || ex.cardId) !== note.id) continue;
+    if (seen.has(other.id)) continue;
+    seen.add(other.id);
+    const at = lines.findIndex((line) => line.id === ex.sectionId);
+    const words = at >= 0 ? String(lines[at].text || lines[at].title || '').trim().slice(0, 46) : '';
+    rows.push({ note: other, why: at >= 0 ? 'pinned to line ' + (at + 1) + (words ? ' · ' + words : '') : 'pinned to this card' });
+  }
+  for (const link of links) {
+    const otherId = link.from === note.id ? link.to : link.to === note.id ? link.from : '';
+    if (!otherId || seen.has(otherId) || !byId.has(otherId)) continue;
+    seen.add(otherId);
+    rows.push({ note: byId.get(otherId), why: 'string #' + (link.no || '?') + (link.two ? ' · two-way' : '') });
+  }
+  if (!rows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = note.doc
+      ? 'No card uses this document yet. Right-click a line and choose Pin, or drag a string from a card.'
+      : 'No card ties to this card yet. Drag a string from this card to another card.';
+    box.replaceChildren(empty);
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'edoc-head';
+  head.textContent = rows.length + (rows.length === 1 ? ' card uses this card' : ' cards use this card');
+  box.replaceChildren(head);
+  for (const row of rows) {
+    const line = document.createElement('div');
+    line.className = 'card-go-row';
+    const num = document.createElement('span');
+    num.className = 'edoc-kind';
+    num.textContent = shortCode(row.note.id);
+    const name = document.createElement('span');
+    name.className = 'card-go-name';
+    const title = document.createElement('b');
+    title.textContent = row.note.title || displayTitle(row.note);
+    const why = document.createElement('span');
+    why.className = 'card-go-why';
+    why.textContent = row.why;
+    name.append(title, why);
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'btn small';
+    go.dataset.goCard = row.note.id;
+    go.textContent = 'Go to';
+    go.title = 'Close this window and pick that card on the board.';
+    line.append(num, name, go);
+    box.append(line);
+  }
+}
+
+function goToCardFromWindow(id) {
+  editorDialog.close();
+  requestAnimationFrame(() => {
+    const note = findActiveNote(id);
+    if (!note) {
+      toast('That card is not on this board now.');
+      return;
+    }
+    selectNote(note.id);
+    centerViewOnNote(note);
+    renderBoard();
+    toast('That card is picked on the board. Double-click it to change it.');
+  });
+}
+
+$('editor-cards')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-go-card]');
+  if (btn) goToCardFromWindow(btn.dataset.goCard);
+});
+
 // The card's words at a glance in Properties, for a plain card and for a
 // document card.
 function noteTextPreview(note) {
@@ -7262,7 +7352,7 @@ function redoEditor() {
 
 // One window, one tab for each kind of thing a card can hold.
 function showEditorTab(name) {
-  const wanted = ['text', 'details', 'picture', 'files', 'chart', 'ink'].includes(name) ? name : 'text';
+  const wanted = ['text', 'details', 'picture', 'files', 'chart', 'ink', 'cards'].includes(name) ? name : 'text';
   for (const btn of editorDialog.querySelectorAll('[data-editor-tab]')) {
     const on = btn.dataset.editorTab === wanted;
     btn.classList.toggle('on', on);
@@ -7272,6 +7362,7 @@ function showEditorTab(name) {
     pane.hidden = pane.dataset.editorPane !== wanted;
   }
   if (wanted === 'files') setAttachOpen(true);
+  if (wanted === 'cards') renderEditorCards(findActiveNote(editorNoteId));
   editorDialog.scrollTop = 0;
   refreshEditorPreview();
 }

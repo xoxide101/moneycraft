@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=190" />
+    <link rel="stylesheet" href="./app.css?v=191" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -376,6 +376,7 @@
           <button class="editor-tab" type="button" role="tab" id="editor-tab-files" data-editor-tab="files" aria-selected="false" aria-controls="editor-pane-files">Files</button>
           <button class="editor-tab" type="button" role="tab" id="editor-tab-chart" data-editor-tab="chart" aria-selected="false" aria-controls="editor-pane-chart">Chart</button>
           <button class="editor-tab" type="button" role="tab" id="editor-tab-ink" data-editor-tab="ink" aria-selected="false" aria-controls="editor-pane-ink">Ink</button>
+          <button class="editor-tab" type="button" role="tab" id="editor-tab-cards" data-editor-tab="cards" aria-selected="false" aria-controls="editor-pane-cards">Cards</button>
         </div>
 
         <section class="editor-pane" id="editor-pane-text" data-editor-pane="text" role="tabpanel" aria-labelledby="editor-tab-text">
@@ -517,6 +518,15 @@
             <button type="button" class="btn small" id="editor-ink-clear">Clear the ink</button>
           </div>
           <p class="muted editor-hint">To draw, right-click the card and choose Draw on this card. Clear takes effect when you save.</p>
+        </section>
+
+        <section class="editor-pane" id="editor-pane-cards" data-editor-pane="cards" role="tabpanel" aria-labelledby="editor-tab-cards" hidden>
+          <div class="editor-pane-head">
+            <h3>Cards that use this card</h3>
+            <p class="muted">A card pinned to a line of this document, or tied to this card by a string. "Go to" closes this window and opens that card on the board, so you change it there.</p>
+          </div>
+          <div id="editor-cards" class="editor-cards"></div>
+          <p class="muted editor-hint">This window closes when you press "Go to". A change you did not save is dropped.</p>
         </section>
 
         <menu>
@@ -792,6 +802,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=232"></script>
+    <script type="module" src="./js/app.js?v=234"></script>
   </body>
 </html>

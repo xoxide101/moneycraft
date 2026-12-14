@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A Cards tab in the card window (build 87). Double-click a card, then pick `Cards`.
+The tab lists the cards that use this card: a card pinned to one of its document
+lines, with the number of that line and its first words, and a card that shares a
+string, with the number of the string. A `Go to` button closes the window and picks
+that card on the board, so you change its words there. A card with no such card says
+so, and says how to make one. The window closes on `Go to`, so a change you did not
+save is dropped.
+
 Properties sends you to the part you want to change (build 86). Right-click a card,
 then `Properties…`. A block at the top lists what the card holds: its title, its
 words, its document lines, its list rows, its to-dos, its picture, its files, its
