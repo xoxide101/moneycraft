@@ -10472,6 +10472,9 @@ function linkMenuItems(target) {
             ? { key: 'list', label: 'Add list to this card' }
             : null,
       note && note.class !== 'index' && note.doc ? { key: 'mind', label: 'Make a mind map from this document' } : null,
+      note && note.class !== 'index' && activeLinks().some((link) => link.from === note.id || link.to === note.id)
+        ? { key: 'draft', label: 'Make a draft from this chain' }
+        : null,
       note && note.class !== 'index' && !note.list && !note.doc
         ? { key: 'doc', label: 'Make it a document' }
         : null,
@@ -10876,6 +10879,77 @@ function makeBoardMapDoc() {
   toast('Map added as a document card: ' + map.order.length + ' cards in ' + (map.numbers.size ? 'the chains' : 'no chains') + '.');
 }
 
+// The chain of a card, in number order, as a draft: a heading for each card,
+// then a line to write under it. This is the step from a chain to words.
+function makeDraftFromChain(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note) return;
+  const notes = activeNotes().filter((item) => item.class !== 'index');
+  const links = activeLinks();
+  const ids = threadIds(noteId, links);
+  const list = notes.filter((item) => ids.has(item.id));
+  const inside = links.filter((link) => ids.has(link.from) && ids.has(link.to));
+  if (list.length < 2) {
+    toast('This card has no string yet. Drag a pin to another card first.');
+    return;
+  }
+  const map = flowMap(list, inside);
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const label = (item) => truncateTitle(item.title) || displayTitle(item) || 'Card';
+  // Two-way strings have no top, so fall back to a walk out from this card.
+  let steps = map.order;
+  if (!steps.length) {
+    const seenIds = new Set();
+    const queue = [note.id];
+    const out = [];
+    while (queue.length) {
+      const id = queue.shift();
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      out.push({ id, number: '', depth: 1 });
+      for (const link of inside) {
+        if (link.from === id && !seenIds.has(link.to)) queue.push(link.to);
+        else if (link.to === id && !seenIds.has(link.from)) queue.push(link.from);
+      }
+    }
+    steps = out;
+  }
+  const top = steps.find((step) => step.depth === 1);
+  const head = top ? byId.get(top.id) || note : note;
+  const sections = [];
+  const add = (kind, text) => {
+    if (sections.length >= DOC_SECTIONS_MAX - 1) return;
+    sections.push({ id: uid(), kind, text: String(text).slice(0, 400), checked: false });
+  };
+  add('h1', 'Draft: ' + label(head));
+  add('p', 'From ' + list.length + ' cards and ' + inside.length + ' strings. Write your words under each heading, then move the sections into order.');
+  for (const step of steps) {
+    const item = byId.get(step.id);
+    if (!item) continue;
+    add('h2', (step.number ? step.number + ' · ' : '') + label(item));
+    add('p', String(item.text || '').trim() || '[Write this part]');
+  }
+  mark();
+  const box = viewBox();
+  const at = boardCenter();
+  const p = freeSpot(box ? (box.left + box.right) / 2 : at.x, box ? box.top + 250 : at.y, 400, 480);
+  const card = makeNote('', p.x - 200, p.y - 240, 400, 480, 'green', { parentId: viewParent || null });
+  card.title = truncateTitle('Draft: ' + label(head));
+  card.kind = 'doc';
+  card.list = null;
+  card.doc = { sections };
+  activeNotes().push(card);
+  sel = card.id;
+  selected = new Set([card.id]);
+  persist();
+  renderAll();
+  if (nudgeIntoPlace(card)) {
+    persist();
+    renderAll();
+  }
+  toast('Draft added: ' + steps.length + ' parts in order. Write under each heading.');
+}
+
 // The changes another tool can send. Keep this list next to the code that
 // reads it in agentDispatch(), so a new action is easy to add in both places.
 const API_ACTIONS = [
@@ -11228,6 +11302,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'mind' && target.kind === 'note') {
     mindMapFromDoc(target.noteId);
+    return;
+  }
+  if (key === 'draft' && target.kind === 'note') {
+    makeDraftFromChain(target.noteId);
     return;
   }
   if (target.kind === 'note' && key === 'frame-unsnap') {

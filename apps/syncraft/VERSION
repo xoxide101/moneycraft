@@ -2,6 +2,12 @@ Syncraft v1
 
 Built 2026-12-14.
 
+A draft from a chain (build 79). Right-click a card that has a string and choose
+`Make a draft from this chain`. The app makes a document card with a heading for
+each card of that chain, in order, and a line under it with the card's words, or
+`[Write this part]` when the card is empty. The top of the card holds the number
+of cards and strings, so the source stays clear.
+
 Strings can say what they do (build 78). Pick a string and write one to three
 words in `Relationship`, for example `needs`, `blocks` or `depends on`. The words
 sit on the line, and the 3D map shows them too. An arrow now shows the way a
