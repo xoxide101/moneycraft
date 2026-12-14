@@ -4,9 +4,9 @@
 import { saveToIDB, loadFromIDB } from './core/storage.js?v=1';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=20';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=21';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=29';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
 import { openSpace } from './space.js?v=12';
 import { aiConfig, saveAiConfig, aiReady, askBoard } from './ai.js?v=1';
@@ -10475,6 +10475,9 @@ function linkMenuItems(target) {
       note && note.class !== 'index' && activeLinks().some((link) => link.from === note.id || link.to === note.id)
         ? { key: 'draft', label: 'Make a draft from this chain' }
         : null,
+      note && note.class !== 'index' ? { key: 'kind-fleeting', label: (note.noteKind === 'fleeting' ? '✓ ' : '') + 'Note type: fleeting' } : null,
+      note && note.class !== 'index' ? { key: 'kind-literature', label: (note.noteKind === 'literature' ? '✓ ' : '') + 'Note type: literature' } : null,
+      note && note.class !== 'index' ? { key: 'kind-permanent', label: (note.noteKind === 'permanent' ? '✓ ' : '') + 'Note type: permanent' } : null,
       note && note.class !== 'index' && !note.list && !note.doc
         ? { key: 'doc', label: 'Make it a document' }
         : null,
@@ -10877,6 +10880,34 @@ function makeBoardMapDoc() {
     renderAll();
   }
   toast('Map added as a document card: ' + map.order.length + ' cards in ' + (map.numbers.size ? 'the chains' : 'no chains') + '.');
+}
+
+// The slip-box keeps three kinds of notes apart. This sets the kind of a card.
+function setNoteKind(noteId, kind) {
+  const note = findActiveNote(noteId);
+  if (!note || note.class === 'index') return;
+  if (kind !== 'fleeting' && kind !== 'literature' && kind !== 'permanent') return;
+  mark();
+  if (note.noteKind === kind) delete note.noteKind;
+  else note.noteKind = kind;
+  persist();
+  renderAll();
+  if (!note.noteKind) toast('The note type is off for this card.');
+  else if (kind === 'fleeting') toast('Fleeting note. Review it within a day or two.');
+  else if (kind === 'literature') toast('Literature note. Write it in your own words, and keep the source in the info line.');
+  else toast('Permanent note. One idea, in your own words, joined by a string.');
+}
+
+// The fleeting notes are quick reminders. This opens the first one, so it can
+// be turned into a permanent note before it goes stale.
+function processFleeting() {
+  const list = activeNotes().filter((note) => note.class !== 'index' && note.noteKind === 'fleeting');
+  if (!list.length) {
+    toast('No fleeting notes here. Right-click a card, then Note type: fleeting.');
+    return;
+  }
+  openEditor(list[0].id);
+  toast(list.length + (list.length === 1 ? ' fleeting note' : ' fleeting notes') + ' to review. Make the words yours, then set Note type: permanent.');
 }
 
 // The chain of a card, in number order, as a draft: a heading for each card,
@@ -11306,6 +11337,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'draft' && target.kind === 'note') {
     makeDraftFromChain(target.noteId);
+    return;
+  }
+  if (target.kind === 'note' && key.startsWith('kind-')) {
+    setNoteKind(target.noteId, key.slice(5));
     return;
   }
   if (target.kind === 'note' && key === 'frame-unsnap') {
@@ -12324,6 +12359,7 @@ const APP_MENUS = {
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { label: 'Mind map from a web address…', action: mindMapFromWeb },
     { label: 'AI insights…', action: openAiPanel },
+    { label: 'Process the fleeting notes', action: processFleeting },
     { sep: true },
     { label: 'Export a copy', action: exportCopy },
     { label: 'Open a copy…', action: () => fileInput.click() },
@@ -12369,6 +12405,7 @@ const APP_MENUS = {
     { label: 'Map the API and the AI links', action: makeApiMapDoc },
     { label: 'Mind map from a web address…', action: mindMapFromWeb },
     { label: 'AI insights…', action: openAiPanel },
+    { label: 'Process the fleeting notes', action: processFleeting },
     { sep: true },
     { label: 'Wrap selected ideas', hint: 'W', action: wrapSelected },
     { label: 'Combine selected boxes', action: combineSelected },
@@ -12487,6 +12524,7 @@ menuEl.addEventListener('click', (event) => {
   else if (action === 'space') openSpaceView();
   else if (action === 'map-web') mindMapFromWeb();
   else if (action === 'ai') openAiPanel();
+  else if (action === 'fleeting') processFleeting();
   else if (action === 'clear') clearBoard();
   else if (action === 'simple') setSimple(!simpleView, true);
   else if (action === 'agent') copyAgentSnapshot();

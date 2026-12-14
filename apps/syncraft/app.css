@@ -5965,3 +5965,32 @@ body.space3d-on {
   border: 1px solid #3a3f48;
   border-radius: 6px;
 }
+
+/* The note type on a card: fleeting, literature or permanent. */
+.note-kind {
+  display: inline-block;
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font: 600 9.5px var(--ui, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(31, 34, 40, 0.78);
+  background: rgba(31, 34, 40, 0.1);
+}
+
+.note-kind-literature {
+  background: rgba(37, 99, 235, 0.16);
+  color: #1e3a8a;
+}
+
+.note-kind-permanent {
+  background: rgba(21, 128, 61, 0.16);
+  color: #14532d;
+}
+
+.note-kind-fleeting {
+  background: rgba(180, 83, 9, 0.16);
+  color: #7c2d12;
+}

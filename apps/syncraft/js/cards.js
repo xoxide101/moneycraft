@@ -86,6 +86,24 @@ export function noteTodos(note) {
   return wrap;
 }
 
+// The note type: fleeting, literature or permanent. The slip-box method keeps
+// these three apart, so the card says which one it is.
+const NOTE_KINDS = { fleeting: 'Fleeting', literature: 'Literature', permanent: 'Permanent' };
+
+export function noteKindBadge(note) {
+  const name = NOTE_KINDS[note.noteKind];
+  if (!name) return null;
+  const badge = document.createElement('span');
+  badge.className = 'note-kind note-kind-' + note.noteKind;
+  badge.textContent = name;
+  badge.title = note.noteKind === 'fleeting'
+    ? 'A quick reminder. Turn it into a permanent note within a day or two.'
+    : note.noteKind === 'literature'
+      ? 'A note about a source, in your words.'
+      : 'A note that stays: one idea, in your own words.';
+  return badge;
+}
+
 export function noteInfoLine(note) {
   if (!String(note.info || '').trim()) return null;
   const info = document.createElement('div');
@@ -912,6 +930,8 @@ export function renderNote(note, ctx) {
     el.append(tape, badge);
     if (note.restedAt) el.append(restMark());
     el.append(title, noteSubLine(note));
+    const groupKind = noteKindBadge(note);
+    if (groupKind) el.append(groupKind);
     const groupInfo = noteInfoLine(note);
     if (groupInfo) el.append(groupInfo);
     // The stack and the count share one row, so the card keeps its size.
@@ -957,6 +977,8 @@ export function renderNote(note, ctx) {
   title.className = 'note-title';
   title.textContent = ctx.displayTitle(note);
   el.append(title, noteSubLine(note));
+  const kindBadge = noteKindBadge(note);
+  if (kindBadge) el.append(kindBadge);
   const info = noteInfoLine(note);
   if (info) el.append(info);
   const tags = noteTags(note);

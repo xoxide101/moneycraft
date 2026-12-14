@@ -2,6 +2,14 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Three kinds of notes (build 80). Right-click a card and pick `Note type: fleeting`,
+`literature` or `permanent`. The card then shows a small badge with that word.
+`⋯` › `Process the fleeting notes` opens the first fleeting note of this board in
+the card window, so you can make the words your own. A fleeting note is a quick
+reminder: review it within a day or two. A literature note holds what a source
+says, in your words, with the source in the information line. A permanent note
+holds one idea, in your own words, joined to the others by a string.
+
 A draft from a chain (build 79). Right-click a card that has a string and choose
 `Make a draft from this chain`. The app makes a document card with a heading for
 each card of that chain, in order, and a line under it with the card's words, or

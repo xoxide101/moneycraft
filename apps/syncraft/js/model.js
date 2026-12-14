@@ -784,6 +784,7 @@ export function cleanNotes(list) {
       title: truncateTitle(n.title),
       subcategory: truncateTitle(n.subcategory) || 'General',
       info: String(n.info == null ? '' : n.info).slice(0, 2000),
+      noteKind: n.noteKind === 'fleeting' || n.noteKind === 'literature' || n.noteKind === 'permanent' ? n.noteKind : '',
       tags: cleanTags(n.tags),
       todos: cleanTodos(n.todos),
       stage: cleanStage(n.stage, n.class === 'index' ? 'index' : 'note'),
