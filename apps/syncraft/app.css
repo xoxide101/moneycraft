@@ -6228,6 +6228,118 @@ body.space3d-on {
   font-size: 11px;
 }
 
+/* The cards a group can take, as a list you tick. */
+.put-dialog {
+  width: min(520px, 94vw);
+}
+
+.put-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  font: 12px var(--ui, system-ui, sans-serif);
+}
+
+.put-group-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid #3a3f48;
+  background: #12141a;
+  color: var(--ink);
+  font: 12px var(--ui, system-ui, sans-serif);
+}
+
+.put-list {
+  display: grid;
+  gap: 3px;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 4px;
+  border-radius: 8px;
+  background: #12141a;
+  border: 1px solid #3a3f48;
+}
+
+.put-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #1b1e25;
+  border: 1px solid #2c3038;
+  cursor: pointer;
+}
+
+.put-row:hover,
+.put-row:focus-within {
+  border-color: #6ea8ff;
+}
+
+.put-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px var(--ui, system-ui, sans-serif);
+  color: var(--ink);
+}
+
+.put-where {
+  font: 10px var(--ui, system-ui, sans-serif);
+  color: var(--dim);
+}
+
+.put-note {
+  font-size: 11px;
+}
+
+/* The order of a group, listed in Properties. */
+.prop-order {
+  display: grid;
+  gap: 2px;
+  margin: -2px 0 6px;
+  padding-left: 4px;
+}
+
+.prop-order-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.prop-order-num {
+  min-width: 16px;
+  text-align: right;
+  font: 600 11px var(--ui, system-ui, sans-serif);
+  color: var(--dim);
+}
+
+.prop-order-row .prop-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 11.5px;
+}
+
+.prop-order-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.prop-order-acts .prop-jump {
+  margin-left: 0;
+}
+
 /* The lines of a document card, listed in the card window. */
 .editor-doc {
   display: grid;

@@ -1855,6 +1855,12 @@ function renderChrome() {
   const wrap = $('wrap');
   wrap.hidden = count < 2;
   wrap.textContent = count > 1 ? `Wrap ${count}` : 'Wrap';
+  const putIn = $('putin');
+  if (putIn) {
+    const groups = activeNotes().filter((note) => note.class === 'index').length;
+    putIn.hidden = count < 1 || !groups;
+    putIn.textContent = count > 1 ? `Put ${count} in…` : 'Put in…';
+  }
   $('back').hidden = indexStack.length === 0;
   // One switch in the top bar. On a list it reads Whiteboard. On the board it
   // reads Tiles and brings the last list back.
@@ -10465,6 +10471,7 @@ function openGroupOrder(id) {
       <div id="go-list" class="go-list" role="list"></div>
       <p id="go-note" class="muted go-note"></p>
       <menu>
+        <button type="button" class="btn" id="go-putin">Put cards in…</button>
         <button type="button" class="btn" id="go-clear">Back to the numbers</button>
         <button type="button" class="btn primary" id="go-done">Done</button>
       </menu>`;
@@ -10472,6 +10479,7 @@ function openGroupOrder(id) {
     bindOrderDialog(orderDialog);
     orderDialog.querySelector('#go-done').addEventListener('click', saveGroupOrder);
     orderDialog.querySelector('#go-clear').addEventListener('click', clearGroupOrder);
+    orderDialog.querySelector('#go-putin').addEventListener('click', () => openPutInGroup(orderForId));
   }
   const head = orderDialog.querySelector('h2');
   if (head) head.textContent = 'Order the cards in “' + displayTitle(group) + '”';
@@ -10507,6 +10515,165 @@ function clearGroupOrder() {
   orderRows = groupOrderRows(group);
   paintGroupOrder();
   toast('The cards follow their place again. Undo puts the list back.');
+}
+
+// Put cards in a group. A card only joins a group when the user ticks it and
+// presses the button. A picked card starts ticked, so one press is enough.
+// The card keeps its place on the board.
+let putDialog = null;
+let putForId = '';
+let putPicked = new Set();
+
+function putCandidates(group) {
+  const notes = activeNotes().filter((note) => note.class !== 'index' && note.parentId !== group.id);
+  return notes.sort((a, b) => (selected.has(a.id) ? 0 : 1) - (selected.has(b.id) ? 0 : 1)
+    || displayTitle(a).localeCompare(displayTitle(b)));
+}
+
+function putWhere(note) {
+  const holder = note.parentId ? findActiveNote(note.parentId) : null;
+  return holder ? 'in “' + displayTitle(holder) + '”' : 'top of the board';
+}
+
+function paintPutFoot() {
+  const group = findActiveNote(putForId);
+  const go = putDialog && putDialog.querySelector('#put-go');
+  if (!group || !go) return;
+  const count = [...putPicked].filter((id) => {
+    const note = findActiveNote(id);
+    return note && note.parentId !== group.id;
+  }).length;
+  go.disabled = !count;
+  go.textContent = count
+    ? (count === 1 ? 'Put 1 card in this group' : 'Put ' + count + ' cards in this group')
+    : 'Put cards in this group';
+}
+
+function paintPutDialog() {
+  const group = findActiveNote(putForId);
+  const list = putDialog && putDialog.querySelector('#put-list');
+  if (!group || !list) return;
+  list.replaceChildren();
+  const notes = putCandidates(group);
+  for (const note of notes) {
+    const row = document.createElement('label');
+    row.className = 'put-row';
+    row.dataset.putId = note.id;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.dataset.putPick = '1';
+    box.checked = putPicked.has(note.id);
+    const name = document.createElement('span');
+    name.className = 'put-title';
+    name.textContent = displayTitle(note);
+    const where = document.createElement('span');
+    where.className = 'put-where';
+    where.textContent = (selected.has(note.id) ? 'picked · ' : '') + putWhere(note);
+    row.append(box, name, where);
+    list.append(row);
+  }
+  const note = putDialog.querySelector('#put-note');
+  if (note) {
+    note.textContent = notes.length
+      ? 'A card keeps its place on the board. Only the group changes.'
+      : 'Every card on this board is already in this group.';
+  }
+  paintPutFoot();
+}
+
+function paintPutGroups() {
+  const box = putDialog && putDialog.querySelector('#put-group');
+  if (!box) return;
+  const groups = activeNotes().filter((note) => note.class === 'index');
+  box.replaceChildren();
+  for (const group of groups) {
+    const opt = document.createElement('option');
+    opt.value = group.id;
+    opt.textContent = displayTitle(group) + ' · '
+      + activeNotes().filter((note) => note.parentId === group.id && note.class !== 'index').length + ' inside';
+    box.append(opt);
+  }
+  box.value = putForId;
+}
+
+function openPutInGroup(id) {
+  const groups = activeNotes().filter((note) => note.class === 'index');
+  if (!groups.length) {
+    toast('Make a group first. Pick 2 cards and press Wrap.');
+    return;
+  }
+  const asked = id && findActiveNote(id);
+  const here = !id && sel && findActiveNote(sel);
+  putForId = (asked && asked.class === 'index' ? asked.id : '')
+    || (here && here.class === 'index' ? here.id : '')
+    || groups[0].id;
+  putPicked = new Set();
+  for (const note of activeNotes()) {
+    if (note.class === 'index' || note.parentId === putForId) continue;
+    if (selected.has(note.id)) putPicked.add(note.id);
+  }
+  if (!putDialog) {
+    putDialog = document.createElement('dialog');
+    putDialog.className = 'dialog put-dialog';
+    putDialog.innerHTML = `
+      <h2>Put cards in a group</h2>
+      <p class="muted">Pick the group, tick the cards, then put them in. A card you picked on the board starts ticked.</p>
+      <label class="put-group-row"><span>Group</span><select id="put-group"></select></label>
+      <div id="put-list" class="put-list" role="group"></div>
+      <p id="put-note" class="muted put-note"></p>
+      <menu>
+        <button type="button" class="btn" id="put-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="put-go" disabled>Put cards in this group</button>
+      </menu>`;
+    document.body.append(putDialog);
+    putDialog.querySelector('#put-list').addEventListener('change', (event) => {
+      const box = event.target.closest('[data-put-pick]');
+      const row = box && box.closest('.put-row');
+      if (!row) return;
+      if (box.checked) putPicked.add(row.dataset.putId);
+      else putPicked.delete(row.dataset.putId);
+      paintPutFoot();
+    });
+    putDialog.querySelector('#put-group').addEventListener('change', (event) => {
+      putForId = event.target.value;
+      for (const picked of [...putPicked]) {
+        const note = findActiveNote(picked);
+        if (!note || note.parentId === putForId) putPicked.delete(picked);
+      }
+      paintPutDialog();
+    });
+    putDialog.querySelector('#put-cancel').addEventListener('click', () => putDialog.close());
+    putDialog.querySelector('#put-go').addEventListener('click', putCardsInGroup);
+    putDialog.addEventListener('close', () => { putPicked = new Set(); });
+  }
+  paintPutGroups();
+  paintPutDialog();
+  putDialog.showModal();
+}
+
+function putCardsInGroup() {
+  const group = findActiveNote(putForId);
+  if (!group) return;
+  const ids = [...putPicked].filter((id) => {
+    const note = findActiveNote(id);
+    return note && note.parentId !== group.id;
+  });
+  putDialog.close();
+  if (!ids.length) return;
+  mark();
+  for (const id of ids) findActiveNote(id).parentId = group.id;
+  if (Array.isArray(group.order)) {
+    const kept = group.order.slice();
+    for (const id of ids) if (!kept.includes(id)) kept.push(id);
+    group.order = kept;
+  }
+  persist();
+  renderAll();
+  if (orderDialog && orderDialog.open) {
+    orderRows = groupOrderRows(group);
+    paintGroupOrder();
+  }
+  toast((ids.length === 1 ? '1 card is' : ids.length + ' cards are') + ' in the group. Undo takes them out.');
 }
 
 function editTreeItem(id) {
@@ -13953,6 +14120,39 @@ function propCardParts(note) {
   return '<div class="prop-list-head">What this card holds · and where to change it</div>' + parts.join('');
 }
 
+// The order of a group, as Properties shows it: the list in its place, and the
+// two buttons that change it. Only a press changes the list.
+function propOrderBlock(group) {
+  const kids = groupOrderRows(group);
+  const kept = Array.isArray(group.order);
+  const head = '<div class="prop-list-head">Order inside this group · '
+    + (kept ? 'from your list' : 'from the place of the cards') + '</div>';
+  const rows = kids.map((id, index) => {
+    const note = findActiveNote(id);
+    if (!note) return '';
+    return `<div class="prop-order-row"><span class="prop-order-num">${index + 1}</span>`
+      + `<button type="button" class="prop-link" data-prop-note="${esc(id)}">${esc(displayTitle(note))}</button></div>`;
+  }).join('');
+  const body = kids.length
+    ? `<div class="prop-order">${rows}</div>`
+    : '<p class="prop-quiet">This group holds no cards yet.</p>';
+  return head + body + '<div class="prop-order-acts">'
+    + `<button type="button" class="prop-jump" data-prop-order="${esc(group.id)}">Change the order</button>`
+    + `<button type="button" class="prop-jump" data-prop-put="${esc(group.id)}">Put cards in</button>`
+    + '</div>';
+}
+
+// A card in a group that keeps a list can see its place in that list.
+function propPlaceRow(note, holder) {
+  if (!holder || !Array.isArray(holder.order)) return '';
+  const list = groupOrderRows(holder);
+  const at = list.indexOf(note.id);
+  if (at < 0) return '';
+  return `<div class="prop-row"><span class="prop-label">Place in group</span>`
+    + `<span class="prop-value">Number ${at + 1} of ${list.length} · ${propNoteLink(holder)}</span>`
+    + `<button type="button" class="prop-jump" data-prop-order="${esc(holder.id)}">Order</button></div>`;
+}
+
 function propsShell(title, sub, body) {
   const dialog = $('props-dialog');
   if (!dialog) return;
@@ -14006,7 +14206,8 @@ function propsNote(id) {
     propRow('Board', `${esc(activeInfo().title)} · <code>${shortCode(active.id === 'inbox' ? 'inbox' : active.pageId)}</code>`),
     propRow('Id', `<code>${shortCode(note.id)}</code> · ${esc(note.id)}`),
   ].filter(Boolean).join('');
-  propsShell(displayTitle(note), 'This card, what it holds, and where to change each part.', back + propCardParts(note) + rows);
+  const orderPart = note.class === 'index' ? propOrderBlock(note) : propPlaceRow(note, holder);
+  propsShell(displayTitle(note), 'This card, what it holds, and where to change each part.', back + propCardParts(note) + orderPart + rows);
 }
 
 function propsLink(id) {
@@ -14083,6 +14284,18 @@ propsDialogEl?.addEventListener('click', (event) => {
   const jumpBtn = event.target.closest('[data-prop-edit]');
   if (jumpBtn) {
     openPartFromProps(jumpBtn.dataset.propCard, jumpBtn.dataset.propEdit);
+    return;
+  }
+  const orderBtn = event.target.closest('[data-prop-order]');
+  if (orderBtn) {
+    const groupId = orderBtn.dataset.propOrder;
+    $('props-dialog')?.close();
+    requestAnimationFrame(() => openGroupOrder(groupId));
+    return;
+  }
+  const putBtn = event.target.closest('[data-prop-put]');
+  if (putBtn) {
+    openPutInGroup(putBtn.dataset.propPut);
     return;
   }
   const linkBtn = event.target.closest('[data-prop-link]');
@@ -15108,6 +15321,7 @@ document.addEventListener('pointerdown', (event) => {
   closeZoomMenu();
 }, true);
 $('wrap').addEventListener('click', wrapSelected);
+$('putin')?.addEventListener('click', () => openPutInGroup(null));
 $('back').addEventListener('click', back);
 $('zoom-in').addEventListener('click', () => {
   const rect = stage.getBoundingClientRect();
@@ -15235,6 +15449,7 @@ groupMenuEl.addEventListener('click', (event) => {
   else if (item.dataset.groupAct === 'edit') openGroupEditor(id);
   else if (item.dataset.groupAct === 'open') openIndex(id);
   else if (item.dataset.groupAct === 'order') openGroupOrder(id);
+  else if (item.dataset.groupAct === 'putin') openPutInGroup(id);
 });
 
 treeMenuEl.addEventListener('click', (event) => {

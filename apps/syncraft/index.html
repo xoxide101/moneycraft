@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=193" />
+    <link rel="stylesheet" href="./app.css?v=194" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -27,6 +27,7 @@
       <div class="actions">
         <button id="back" class="btn" hidden title="Back to the page (Esc)">← Back</button>
         <button id="wrap" class="btn" hidden title="Wrap the selected ideas into a group (W)">Wrap</button>
+        <button id="putin" class="btn" hidden title="Put the picked cards in a group">Put in…</button>
         <button id="undo-btn" class="btn icon" aria-label="Undo" title="Undo (Ctrl+Z)" disabled>↶</button>
         <button id="redo-btn" class="btn icon" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
         <div id="colors" class="colors" role="group" aria-label="Note colour"></div>
@@ -61,6 +62,7 @@
       <button data-group-act="info" role="menuitem">Properties…</button>
       <button data-group-act="edit" role="menuitem">Edit group</button>
       <button data-group-act="order" role="menuitem">Order the cards…</button>
+      <button data-group-act="putin" role="menuitem">Put cards in…</button>
       <button data-group-act="open" role="menuitem">Go to group</button>
     </div>
     <div id="link-menu" class="context-menu" role="menu" hidden></div>
@@ -803,6 +805,6 @@
     <script src="./js/vendor/craft-color-tool.js?v=4" data-store-prefix="syncraft."></script>
     <script src="./js/vendor/clipart-picker.js?v=5"></script>
     <script src="./js/vendor/craft-editor.js?v=7" data-store-prefix="syncraft."></script>
-    <script type="module" src="./js/app.js?v=236"></script>
+    <script type="module" src="./js/app.js?v=237"></script>
   </body>
 </html>
