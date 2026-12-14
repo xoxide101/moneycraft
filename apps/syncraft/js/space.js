@@ -83,8 +83,9 @@ export function openSpace(data) {
   // The first branches ride on a ring around the middle, half of them above
   // the plane and half below. Each branch then grows its own small system:
   // its cards sit in a ball around the card that holds them.
-  const RING = 340;
-  const STEP = 210;
+  // A small board keeps a small ring, so the middle does not float alone.
+  const RING = clamp(150 + cards.length * 6, 190, 340);
+  const STEP = clamp(110 + cards.length * 3, 130, 210);
   const place = new Map();
   place.set(core.id, { x: 0, y: 0, z: 0, angle: 0, elevation: 0 });
   const lay = (pid, sector, level) => {

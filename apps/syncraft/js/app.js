@@ -8,7 +8,7 @@ import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, conte
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=28';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=2';
-import { openSpace } from './space.js?v=10';
+import { openSpace } from './space.js?v=11';
 import { aiConfig, saveAiConfig, aiReady, askBoard } from './ai.js?v=1';
 import { drawInk, pathOf, strokeEl, addStroke, popStroke, clearStrokes } from './ink.js?v=2';
 import { showcasePage } from './showcase.js?v=4';

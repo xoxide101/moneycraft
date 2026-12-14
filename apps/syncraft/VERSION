@@ -8,7 +8,8 @@ and half below, and each branch carries its own small system of cards. A card
 with no string to the middle is a satellite on the outer shell. Click a card to
 read its number, its title, its strings, and whether it is the centre or a
 satellite. Turn with a drag, zoom with the wheel, and `Reset` puts the map back.
-The whole map always fits the screen, at any angle.
+The whole map always fits the screen, at any angle, and the ring stays close on
+a small board.
 
 AI insights (build 75). `⋯` › `AI insights…` reads the board as short text: the
 chains with their numbers, then the cards with no string. Choose `Threads`,
