@@ -2,6 +2,12 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Lay the cards out in their order (build 91). Open `Order the cards…` on a group and
+press `Lay them out`. The cards go into one column beside the group card, first row
+at the top, in the order of the list. Each card keeps its size and its words. The
+group opens, so you see the new order at once. One undo step puts every card back
+where it was.
+
 Order and the cards of a group in Properties, and a hand that puts cards in a group
 (build 90). Open the Properties of a group to see the order of the cards inside it,
 with the buttons `Change the order` and `Put cards in`. A card in a group that keeps

@@ -10471,6 +10471,7 @@ function openGroupOrder(id) {
       <div id="go-list" class="go-list" role="list"></div>
       <p id="go-note" class="muted go-note"></p>
       <menu>
+        <button type="button" class="btn" id="go-lay">Lay them out</button>
         <button type="button" class="btn" id="go-putin">Put cards in…</button>
         <button type="button" class="btn" id="go-clear">Back to the numbers</button>
         <button type="button" class="btn primary" id="go-done">Done</button>
@@ -10480,6 +10481,7 @@ function openGroupOrder(id) {
     orderDialog.querySelector('#go-done').addEventListener('click', saveGroupOrder);
     orderDialog.querySelector('#go-clear').addEventListener('click', clearGroupOrder);
     orderDialog.querySelector('#go-putin').addEventListener('click', () => openPutInGroup(orderForId));
+    orderDialog.querySelector('#go-lay').addEventListener('click', layOutGroupOrder);
   }
   const head = orderDialog.querySelector('h2');
   if (head) head.textContent = 'Order the cards in “' + displayTitle(group) + '”';
@@ -10674,6 +10676,48 @@ function putCardsInGroup() {
     paintGroupOrder();
   }
   toast((ids.length === 1 ? '1 card is' : ids.length + ' cards are') + ' in the group. Undo takes them out.');
+}
+
+// Lay the cards out in the order of the list: one column to the right of the
+// group card, first row at the top. The cards keep their size. A press starts
+// it, and one undo step puts every card back where it was.
+function layOutGroupOrder() {
+  const group = findActiveNote(orderForId);
+  if (!group) return;
+  const ids = orderRows.filter((id) => findActiveNote(id));
+  if (!ids.length) {
+    toast('This group holds no cards to lay out.');
+    return;
+  }
+  const x = Math.round(group.x + group.w + 60);
+  let y = Math.round(group.y);
+  const plan = [];
+  for (const id of ids) {
+    const note = findActiveNote(id);
+    plan.push({ note, x, y });
+    y += note.h + 24;
+  }
+  const before = Array.isArray(group.order) ? group.order : [];
+  const sameOrder = before.length === ids.length && before.every((id, at) => id === ids[at]);
+  const samePlace = plan.every(({ note, x: px, y: py }) => Math.round(note.x) === px && Math.round(note.y) === py);
+  const show = () => {
+    orderDialog.close();
+    openIndex(group.id);
+  };
+  if (sameOrder && samePlace) {
+    show();
+    toast('The cards already sit in this order.');
+    return;
+  }
+  mark();
+  for (const { note, x: px, y: py } of plan) {
+    note.x = px;
+    note.y = py;
+  }
+  if (Array.isArray(group.order)) group.order = ids;
+  persist();
+  show();
+  toast('Cards laid out in this order. Undo puts them back.');
 }
 
 function editTreeItem(id) {
