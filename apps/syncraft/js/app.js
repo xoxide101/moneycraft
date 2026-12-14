@@ -14328,6 +14328,14 @@ async function importTrillium(file) {
   };
   // The pictures of one note, in the order of its words. A picture the words
   // do not show (a cover picture) comes after them. The small site icon stays out.
+  // Trillium puts the note name (and a number) in front of a picture name.
+  // Take it off; the export puts it back, so the name stays the same.
+  const noteFront = (node) => trilliumSafe(String(node.dataFileName || '').replace(/\.[^.]*$/, '') || node.title) + '_';
+  const shortName = (node, name) => {
+    const plain = String(name).replace(/^\d+_/, '');
+    const front = noteFront(node);
+    return plain.startsWith(front) && plain.length > front.length ? plain.slice(front.length) : name;
+  };
   const picsOf = (node, dir, words) => {
     const out = [];
     const seen = new Set();
@@ -14336,7 +14344,7 @@ async function importTrillium(file) {
       const pic = hit && picAt(dir, hit[1]);
       if (pic && !seen.has(pic.path)) {
         seen.add(pic.path);
-        out.push({ ...pic, src: hit[1] });
+        out.push({ ...pic, name: shortName(node, pic.name), src: hit[1] });
       }
     }
     for (const item of node.attachments || []) {
@@ -14344,7 +14352,7 @@ async function importTrillium(file) {
       const pic = picAt(dir, item.dataFileName);
       if (pic && !seen.has(pic.path)) {
         seen.add(pic.path);
-        out.push({ ...pic, src: '' });
+        out.push({ ...pic, name: shortName(node, pic.name), src: '' });
       }
     }
     return out;
