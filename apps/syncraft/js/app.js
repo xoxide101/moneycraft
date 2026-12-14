@@ -2019,12 +2019,35 @@ function applySize() {
   note.w = w;
   note.h = h;
   note.sized = true;
+  // A box that grows over a card moves that card down, so no card is covered.
+  const moved = pushCardsUnder(note);
   persist();
   renderBoard();
   selectNote(note.id);
   const box = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"] .note-text`);
   const scrolls = Boolean(box && box.scrollHeight > box.clientHeight + 2);
-  toast(scrolls ? 'Box size set. The words scroll inside it.' : 'Box size set.');
+  const down = moved ? (moved === 1 ? ' 1 card moved down.' : ` ${moved} cards moved down.`) : '';
+  toast((scrolls ? 'Box size set. The words scroll inside it.' : 'Box size set.') + down);
+}
+
+// `Fit` drops the size the person set and grows the box until its words fit,
+// and the cards under it move down.
+function fitSize() {
+  const note = selected.size === 1 ? findActiveNote(sel) : null;
+  if (!note) return;
+  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+  mark();
+  delete note.sized;
+  // Fit may make a box smaller too: it grows from the smallest box, not from
+  // the size the person set.
+  const fitted = el ? fitElementSize(el, note.w, minBox(el).h) : { w: note.w, h: note.h };
+  note.w = fitted.w;
+  note.h = fitted.h;
+  const moved = pushCardsUnder(note);
+  persist();
+  renderBoard();
+  selectNote(note.id);
+  toast(moved ? 'Box fitted to its words. ' + (moved === 1 ? '1 card moved' : moved + ' cards moved') + ' down.' : 'Box fitted to its words.');
 }
 
 const LAYERS = FORM_NAMES;
@@ -7090,6 +7113,52 @@ function freeSpot(x, y, w, h, ignoreId) {
 
 // A card can grow when its text lands. Move it once more if it now covers
 // another card. The card keeps its place when the spot is still free.
+// A card grows over the cards under it: each one moves down to keep its gap,
+// and a card under that one moves down too. Returns the count that moved.
+function pushCardsUnder(note) {
+  const notes = shownNotes().filter((n) => n.id !== note.id).sort((a, b) => a.y - b.y);
+  const low = new Map([[note.id, note]]);
+  let moved = 0;
+  for (let pass = 0; pass < 40; pass += 1) {
+    let hit = false;
+    for (const other of notes) {
+      if (low.has(other.id)) continue;
+      for (const above of low.values()) {
+        // A card that starts above this one is not in the way.
+        if (other.y <= above.y + 2) continue;
+        const across = other.x < above.x + above.w + 8 && above.x < other.x + other.w + 8;
+        if (!across) continue;
+        const gap = other.y - (above.y + above.h);
+        if (gap >= 8) continue;
+        other.y = Math.round(above.y + above.h + 8);
+        low.set(other.id, other);
+        moved += 1;
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) break;
+  }
+  return moved;
+}
+
+// The full height the words of a card need, with no card under it in the way.
+// The card grows from its own height, so a short box does not jump to the roof.
+function wantedHeight(note) {
+  const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
+  if (!el) return note.h;
+  return fitElementSize(el, note.w, note.h).h;
+}
+
+// The card takes the room its words need, and the cards under it move down.
+function growOverCards(note) {
+  const want = wantedHeight(note);
+  if (want <= note.h + 1) return false;
+  note.h = want;
+  pushCardsUnder(note);
+  return true;
+}
+
 function nudgeIntoPlace(note) {
   if (!note) return false;
   const spot = freeSpot(note.x + note.w / 2, note.y + note.h / 2, note.w, note.h, note.id);
@@ -8939,11 +9008,17 @@ function saveEditor(closeAfter = true) {
   }
   editorWasNew = false;
   renderAll();
-  // The new text can make the card taller. Move it off a neighbour if needed.
-  // A save that does not make the card taller keeps the card where it is.
-  if (note.h > before.h + 1 && nudgeIntoPlace(note)) {
-    persist();
-    renderAll();
+  // The new text can make the card taller. The card keeps its place and takes
+  // the room it needs: the cards under it move down. One Ctrl+Z takes the words
+  // and the move out together.
+  if (note.h > before.h + 1) {
+    if (growOverCards(note)) {
+      persist();
+      renderAll();
+    } else if (nudgeIntoPlace(note)) {
+      persist();
+      renderAll();
+    }
   }
   if (editorPictureDirty && editorPicture && editorPicture.image && editorPicture.picGrow) growCardForPicture(note);
   editorPictureDirty = false;
@@ -17406,6 +17481,7 @@ $('zoom-out').addEventListener('click', () => {
   zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 0.87);
 });
 $('size-apply').addEventListener('click', applySize);
+$('size-fit').addEventListener('click', fitSize);
 for (const input of [sizeW, sizeH]) {
   input.addEventListener('change', applySize);
   input.addEventListener('keydown', (event) => {

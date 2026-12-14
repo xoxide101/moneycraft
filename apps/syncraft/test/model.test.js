@@ -398,3 +398,17 @@ test('a card with a mark reads the same after a round trip', () => {
   const note = saved.notebooks[0].sections[0].pages[0].notes[0];
   assert.deepEqual(note.marks, [{ id: 'm1', quote: 'winter market', prefix: '', suffix: '' }]);
 });
+
+// The size of a box: a card may be tall enough for a long text (1218), and a box
+// the person sized keeps its mark and its size.
+test('a box keeps its size and its mark, up to the roof', () => {
+  const make = (note) => cleanNotes([note])[0];
+  const tall = make({ id: 'c1', class: 'note', title: 'Tall', text: 'One line', w: 230, h: 1218 });
+  assert.equal(tall.h, 1218);
+  assert.equal(tall.sized, undefined);
+  const byHand = make({ id: 'c2', class: 'note', title: 'Small', text: 'One line', w: 230, h: 400, sized: true });
+  assert.equal(byHand.h, 400);
+  assert.equal(byHand.sized, true);
+  const tooTall = make({ id: 'c3', class: 'note', title: 'Huge', text: 'One line', h: 5000 });
+  assert.equal(tooTall.h, 1400);
+});
