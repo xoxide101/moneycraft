@@ -2,6 +2,10 @@ Syncraft v1
 
 Built 2026-12-14.
 
+Two changes (build 103). A card menu has `Point at another book (See also)…`: it asks for a book and a group, then writes `See also: Book > Group` at the end of the card, so the button is made in two clicks. Checked: the menu on a Books card wrote `See also: Web Development > Performance`, the button showed, and a click opened the Web Development page and its Performance group with 15 cards. The room of a deleted page now comes back on the quiet timer, not inside the save: `VACUUM` runs just before the file is written, two seconds after the last change. Checked: 311 KB, 377 KB with a 50 KB filler page, 311 KB after the delete.
+
+
+
 Three changes (build 102). A card that ends with `See also: Book > Group` shows a button in its words; a click opens that page and that group, so the three subjects join in one move. The button waits for the page to draw, then opens the group from the outline. Checked: `See also: Computer Security > Backups against Ransomware` opened the Computer Security page and its group, 15 cards. The SQL file gives its room back now: `VACUUM` runs when a save deletes a row, so the meter drops with a page. Checked with a 50 KB filler page: the file went 311 KB, 380 KB with the page, then 307 KB after the delete. A book is in the test library: chapter 1 of The C Programming Language is one group of 15 cards. Checked at 55 percent: 3 columns of 5, no overlap, no cut text.
 
 

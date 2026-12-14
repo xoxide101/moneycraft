@@ -27,6 +27,7 @@ let saveTimer = 0;
 let flushTimer = 0;
 let pending = null; // the newest document that is not written yet
 let lastSize = 0;
+let needsVacuum = false; // a save deleted a row, so the file has room to give back
 let onFail = null;
 
 // ------------------------------------------------------------ the file on disk
@@ -274,14 +275,9 @@ function writeNow() {
     }
     db.run('COMMIT');
     // A deleted page leaves its room in the file. VACUUM gives that room back,
-    // so the meter drops when a big page goes.
-    if (dropped) {
-      try {
-        db.run('VACUUM');
-      } catch (e) {
-        /* the next save gets another chance */
-      }
-    }
+    // so the meter drops when a big page goes. It waits for the file write, so
+    // the save stays quick and the rebuild happens once, on the quiet timer.
+    if (dropped) needsVacuum = true;
     scheduleFlush();
   } catch (e) {
     try {
@@ -316,6 +312,14 @@ export async function flushStore() {
   clearTimeout(flushTimer);
   try {
     if (pending) writeNow();
+    if (needsVacuum) {
+      needsVacuum = false;
+      try {
+        db.run('VACUUM');
+      } catch (e) {
+        needsVacuum = true; // the next quiet write tries again
+      }
+    }
     const bytes = db.export();
     lastSize = bytes.length;
     const ok = await writeFile(bytes);

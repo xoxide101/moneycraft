@@ -2,7 +2,7 @@
 // Notes, pages and boards live in this browser only. Export makes a copy.
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
-import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=2';
+import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
 import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=27';
@@ -3197,6 +3197,108 @@ function openNoteCard(id) {
   renderAll();
   selectNote(note.id);
   centerViewOnNote(note);
+}
+
+let seeDialog = null;
+let seeFor = null;
+
+// The books that hold a group. One of them can be the target of a See also line.
+function seeBooks() {
+  return data.notebooks.filter((book) => book.sections
+    .some((section) => section.pages.some((page) => (page.notes || []).some((n) => n.class === 'index'))));
+}
+
+function fillSeeGroups(bookName) {
+  if (!seeDialog) return;
+  const select = seeDialog.querySelector('#see-group');
+  select.textContent = '';
+  const book = seeBooks().find((item) => item.name === bookName);
+  if (!book) return;
+  for (const section of book.sections) {
+    for (const page of section.pages) {
+      for (const note of page.notes || []) {
+        if (note.class !== 'index') continue;
+        const option = document.createElement('option');
+        option.value = note.title;
+        option.textContent = page.name === book.name ? note.title : page.name + ' › ' + note.title;
+        select.append(option);
+      }
+    }
+  }
+}
+
+// Two choices, one line on the card: book, then group. A click on the line opens
+// that page and that group, so two subjects join without a copy.
+function openSeeDialog(noteId) {
+  const note = findActiveNote(noteId);
+  if (!note) return;
+  const books = seeBooks();
+  if (books.length < 2) {
+    toast('Make a second book with a group first.');
+    return;
+  }
+  if (!seeDialog) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'dialog note-source-dialog';
+    dialog.innerHTML = `
+      <div class="ai-form">
+        <div class="ai-head"><b>Point at another book</b><button type="button" class="btn" id="see-close">Close</button></div>
+        <p class="ai-note">The card ends with a button. A click opens that book and that group.</p>
+        <div class="ai-row"><span>Book</span><select id="see-book"></select></div>
+        <div class="ai-row"><span>Group</span><select id="see-group"></select></div>
+        <div class="ai-actions">
+          <button type="button" class="btn" id="see-take-off">Take it off</button>
+          <button type="button" class="btn primary" id="see-save">Add the button</button>
+        </div>
+      </div>
+    `;
+    document.body.append(dialog);
+    seeDialog = dialog;
+    dialog.querySelector('#see-close').addEventListener('click', () => dialog.close());
+    dialog.querySelector('#see-book').addEventListener('change', (event) => fillSeeGroups(event.target.value));
+    dialog.querySelector('#see-take-off').addEventListener('click', () => {
+      const target = seeFor ? findActiveNote(seeFor) : null;
+      if (target) {
+        mark();
+        target.text = String(target.text || '').replace(/(\n\s*)?See also:[^\n]*$/i, '').trimEnd();
+        persist();
+        renderAll();
+        toast('The button is off this card.');
+      }
+      dialog.close();
+    });
+    dialog.querySelector('#see-save').addEventListener('click', () => {
+      const book = dialog.querySelector('#see-book').value;
+      const group = dialog.querySelector('#see-group').value;
+      applySee(seeFor, book, group);
+      dialog.close();
+    });
+  }
+  seeFor = note.id;
+  const here = active.kind === 'page' ? findPage(active.pageId) : null;
+  const bookSelect = seeDialog.querySelector('#see-book');
+  bookSelect.textContent = '';
+  for (const book of books) {
+    const option = document.createElement('option');
+    option.value = book.name;
+    option.textContent = book.name;
+    bookSelect.append(option);
+  }
+  const away = books.find((book) => !here || !here.notebook || book.id !== here.notebook.id) || books[0];
+  bookSelect.value = away.name;
+  fillSeeGroups(away.name);
+  seeDialog.showModal();
+}
+
+function applySee(noteId, book, group) {
+  const note = findActiveNote(noteId);
+  if (!note || !book || !group) return;
+  mark();
+  const body = String(note.text || '').replace(/(\n\s*)?See also:[^\n]*$/i, '').trimEnd();
+  note.text = body + '\n\nSee also: ' + book + ' > ' + group;
+  persist();
+  renderAll();
+  toast('The card points at ' + book + ' › ' + group + '.');
 }
 
 // A card that ends with `See also: Book > Group` carries a button. It opens the
@@ -11341,6 +11443,7 @@ function linkMenuItems(target) {
       // chart and the ink. The menu keeps only what the window does not do.
       note && note.class !== 'index' ? { key: 'window', label: 'Open the card window…' } : null,
       note && note.class !== 'index' ? { key: 'page', label: 'Open the card on a page' } : null,
+      note && note.class !== 'index' ? { key: 'see', label: 'Point at another book (See also)…' } : null,
       note && note.class !== 'index' ? { key: 'card-ink', label: cardInkId === note.id ? 'Stop drawing on this card' : 'Draw on this card' } : null,
       { key: 'thread', label: 'Show this thread' },
       { key: 'cut', label: mine.length === 1 ? 'Cut its string' : 'Cut its ' + mine.length + ' strings', off: !mine.length },
@@ -12584,6 +12687,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'source' && target.kind === 'note') {
     openSourceDialog(target.noteId);
+    return;
+  }
+  if (key === 'see' && target.kind === 'note') {
+    openSeeDialog(target.noteId);
     return;
   }
   if (target.kind === 'note' && key.startsWith('kind-')) {
