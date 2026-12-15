@@ -2346,6 +2346,7 @@ body.sectioning .board-scroll { display: none; }
 /* Deleted shelves, binders, folders and boards under the tree. */
 .deleted-panel { max-height: 40vh; }
 .deleted-panel[hidden] { display: none; }
+.deleted-clear-row { display: flex; justify-content: flex-end; margin-bottom: 6px; }
 .deleted-rows { display: flex; flex-direction: column; gap: 6px; }
 .deleted-row {
   display: grid;

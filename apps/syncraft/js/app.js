@@ -2037,6 +2037,29 @@ function applyDeletedClosed() {
   toggle.title = deletedClosed ? 'Show deleted items' : 'Hide deleted items';
 }
 
+// What a deleted shelf, binder, folder or board holds, in a few words.
+function orgDeletedHeld(entry) {
+  const item = (entry && entry.item) || {};
+  const cardCount = (pages) => pages.reduce((sum, page) => sum + (page.notes || []).length, 0);
+  if (entry.kind === 'board') {
+    return plural((item.notes || []).length, 'card') + ' · ' + plural((item.links || []).length, 'string');
+  }
+  if (entry.kind === 'folder') {
+    const pages = item.pages || [];
+    return plural(pages.length, 'board') + ' · ' + plural(cardCount(pages), 'card');
+  }
+  if (entry.kind === 'binder') {
+    const sections = item.sections || [];
+    const pages = sections.flatMap((section) => section.pages || []);
+    return plural(sections.length, 'folder') + ' · ' + plural(pages.length, 'board') + ' · ' + plural(cardCount(pages), 'card');
+  }
+  if (entry.kind === 'shelf') {
+    const ids = Array.isArray(entry.binderIds) ? entry.binderIds : [];
+    return ids.length ? plural(ids.length, 'binder') : '';
+  }
+  return '';
+}
+
 // The shelves, binders, folders and boards that left the library. Each one
 // waits here with all it held, so Put back brings the whole branch back.
 function renderDeletedPanel() {
@@ -2055,16 +2078,20 @@ function renderDeletedPanel() {
   const rows = entries.map((entry) => {
     const what = ORG_DELETE_NAME[entry.kind] || 'Item';
     const name = truncateTitle((entry.item && entry.item.name) || '') || 'Untitled';
-    const history = entry.item && Array.isArray(entry.item.history) && entry.item.history.length
-      ? `<button type="button" class="deleted-act" data-org-deleted-view="${esc(entry.id)}">History</button>`
+    const held = orgDeletedHeld(entry);
+    // Every item opens its details, with or without a change log.
+    const hasHistory = entry.item && Array.isArray(entry.item.history) && entry.item.history.length > 0;
+    const history = entry.item
+      ? `<button type="button" class="deleted-act" data-org-deleted-view="${esc(entry.id)}">${hasHistory ? 'History' : 'Details'}</button>`
       : '';
     return `<div class="deleted-row">
       <span class="deleted-name"><b>${esc(what)}</b> · ${esc(name)}</span>
-      <span class="deleted-when">${esc(formatStamp(entry.at))}</span>
+      <span class="deleted-when">${esc(formatStamp(entry.at))}${held ? ' · ' + esc(held) : ''}</span>
       <span class="deleted-acts">${history}<button type="button" class="deleted-act put" data-org-undelete="${esc(entry.id)}">Put back</button></span>
     </div>`;
   }).join('');
-  el.innerHTML = `<div class="deleted-rows">${rows}</div>`;
+  const clear = '<div class="deleted-clear-row"><button type="button" class="deleted-act" data-deleted-clear title="Remove every item in this list">Clear all</button></div>';
+  el.innerHTML = clear + `<div class="deleted-rows">${rows}</div>`;
 }
 
 // The board that most of the open list lives on. A list in a form holds cards
@@ -7573,7 +7600,7 @@ function restoreOrgDeleted(entryId) {
   if (entry.kind === 'shelf') {
     if (data.binders.some((b) => b.id === item.id)) {
       toast('That shelf is already in the library.');
-      return;
+      return false;
     }
     mark('Put back shelf ' + (item.name || ''), 'restored');
     putAt(data.binders, entry.index);
@@ -7590,7 +7617,7 @@ function restoreOrgDeleted(entryId) {
   } else if (entry.kind === 'binder') {
     if (data.notebooks.some((n) => n.id === item.id)) {
       toast('That binder is already in the library.');
-      return;
+      return false;
     }
     mark('Put back binder ' + (item.name || ''), 'restored');
     if (item.binderId && !data.binders.some((b) => b.id === item.binderId)) item.binderId = null;
@@ -7599,12 +7626,12 @@ function restoreOrgDeleted(entryId) {
   } else if (entry.kind === 'folder') {
     if (data.notebooks.some((n) => (n.sections || []).some((s) => s.id === item.id))) {
       toast('That folder is already in the library.');
-      return;
+      return false;
     }
     const book = data.notebooks.find((n) => n.id === entry.notebookId);
     if (!book) {
       toast('Put its binder back first.');
-      return;
+      return false;
     }
     mark('Put back folder ' + (item.name || ''), 'restored');
     if (!Array.isArray(book.sections)) book.sections = [];
@@ -7614,13 +7641,19 @@ function restoreOrgDeleted(entryId) {
   } else if (entry.kind === 'board') {
     if (findPage(item.id)) {
       toast('That board is already in the library.');
-      return;
+      return false;
     }
     const book = data.notebooks.find((n) => n.id === entry.notebookId);
     const section = book && (book.sections || []).find((s) => s.id === entry.sectionId);
     if (!book || !section) {
       toast('Put its folder back first.');
-      return;
+      return false;
+    }
+    // A sub-board waits for its parent, so the link back to the parent stays.
+    if (item.parentId && !findPage(item.parentId)
+      && list.some((other) => other && other.kind === 'board' && other.item && other.item.id === item.parentId)) {
+      toast('Put its parent board back first.');
+      return false;
     }
     mark('Put back board ' + (item.name || ''), 'restored');
     if (!Array.isArray(section.pages)) section.pages = [];
@@ -7630,12 +7663,30 @@ function restoreOrgDeleted(entryId) {
     expanded.add('nb:' + book.id);
     expanded.add('sec:' + section.id);
   } else {
-    return;
+    return false;
   }
   list.splice(at, 1);
   persist();
   renderAll();
   toast((ORG_DELETE_NAME[entry.kind] || 'Item') + ' put back.' + extra);
+  return true;
+}
+
+// Drop every entry in the Deleted list. The step still has Undo, so a click
+// does not lose the list until Undo leaves the stack or the page reloads.
+function clearOrgDeleted() {
+  const list = Array.isArray(data.deleted) ? data.deleted : [];
+  if (!list.length) return;
+  const question = list.length === 1
+    ? 'Clear the deleted item? It leaves the library for good.'
+    : `Clear all ${list.length} deleted items? They leave the library for good.`;
+  if (!confirm(question)) return;
+  mark('Clear Deleted list');
+  const count = list.length;
+  data.deleted = [];
+  persist();
+  renderAll();
+  toast('Deleted list cleared. ' + plural(count, 'item') + ' removed.');
 }
 
 function deleteBinder(id) {
@@ -7743,7 +7794,9 @@ async function deleteBoards(ids) {
       doomed.add(id);
     }
   }
-  for (const id of doomed) {
+  // Sub-boards go into the list first, so the parent board sits on top of the
+  // Deleted list and is easy to put back before its sub-boards.
+  for (const id of [...doomed].reverse()) {
     const hit = findPage(id);
     if (!hit) continue;
     const index = hit.section.pages.findIndex((page) => page.id === id);
@@ -14429,6 +14482,7 @@ $('deleted-panel')?.addEventListener('click', (event) => {
   }
   const historyBtn = event.target.closest('[data-org-deleted-view]');
   if (historyBtn) propsOrgDeletedEntry(historyBtn.dataset.orgDeletedView);
+  if (event.target.closest('[data-deleted-clear]')) clearOrgDeleted();
 });
 
 $('tag-panel')?.addEventListener('click', (event) => {
@@ -17493,6 +17547,15 @@ function propsOrgDeletedEntry(entryId) {
   rows.push(propRow('Modified', esc(formatStamp(item.updatedAt))));
   if (entry.kind === 'board') {
     rows.push(propRow('Holds', esc(plural((item.notes || []).length, 'card') + ' · ' + plural((item.links || []).length, 'string'))));
+  } else if (entry.kind === 'shelf') {
+    const ids = Array.isArray(entry.binderIds) ? entry.binderIds : [];
+    const names = ids.map((id) => {
+      const nb = data.notebooks.find((n) => n.id === id);
+      return nb ? truncateTitle(nb.name) : '';
+    }).filter(Boolean);
+    rows.push(propRow('Holds', ids.length
+      ? esc(plural(ids.length, 'binder')) + (names.length ? ' · ' + esc(names.slice(0, 5).join(', ')) + (names.length > 5 ? ' …' : '') : '')
+      : '<span class="prop-quiet">No binder</span>'));
   } else if (entry.kind === 'folder') {
     const pages = item.pages || [];
     rows.push(propRow('Holds', esc(plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'))));
@@ -17773,8 +17836,9 @@ propsDialogEl?.addEventListener('click', (event) => {
   }
   const orgPut = event.target.closest('[data-org-undelete]');
   if (orgPut) {
-    restoreOrgDeleted(orgPut.dataset.orgUndelete);
-    propsDialogEl.close();
+    // Keep the dialog open when Put back cannot run yet, so the next click
+    // still has its button after the missing binder, folder or parent is back.
+    if (restoreOrgDeleted(orgPut.dataset.orgUndelete)) propsDialogEl.close();
     return;
   }
   const revertBtn = event.target.closest('[data-prop-revert]');
