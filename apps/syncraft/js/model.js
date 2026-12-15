@@ -672,6 +672,7 @@ export function cleanCapture(raw) {
     picZoom: clampPlace(raw.picZoom, 1, 1, 4),
     picGrow: Boolean(raw.picGrow),
     picOnly: Boolean(raw.picOnly),
+    picFit: Boolean(raw.picFit),
     alt: raw.alt ? String(raw.alt).replace(/\s+/g, ' ').trim().slice(0, 200) : '',
   };
 }

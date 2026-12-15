@@ -7,9 +7,9 @@ import { mapBook } from './core/book-map.js?v=16';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=29';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=30';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=42';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=43';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -385,6 +385,15 @@ let linkRuleConfig = loadLinkRuleConfig();
 let linkRulesDraft = null;
 let inputPluginConfig = loadInputPlugins();
 let inputPluginsDraft = null;
+
+// Tidy uses one gap at a time, picked beside the Tidy button. A stretch mark
+// shows on a string for a moment after a push moves a card far.
+const TIDY_GAPS = [8, 16, 24];
+let tidyGap = 8;
+const STRETCH_MIN = 80;
+const STRETCH_SHOW_MS = 8000;
+const stretchMarks = new Map();
+let stretchTimer = 0;
 
 // The rules for strings live in model.js. The card rectangle is the one thing
 // that must come from the screen, so the wrapper hands it in.
@@ -1147,6 +1156,7 @@ function applySaved(saved) {
     tagsClosed = saved.ui.tagsClosed === true;
     if (typeof saved.ui.lastSection === 'string') lastSection = saved.ui.lastSection;
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
+    if (TIDY_GAPS.includes(saved.ui.tidyGap)) tidyGap = saved.ui.tidyGap;
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
   ensureActive();
@@ -1257,6 +1267,8 @@ if (boot) {
 ensureActive();
 applyLayerClasses();
 applySimple();
+const tidyGapSelect = $('tidy-gap');
+if (tidyGapSelect) tidyGapSelect.value = String(tidyGap);
 openViewSaved = openViewKey();
 
 function ensureActive() {
@@ -1290,6 +1302,7 @@ function persist() {
       tagsClosed,
       lastSection,
       zoom: Math.round(view.z * 1000) / 1000,
+      tidyGap,
     },
     savedAt: Date.now(),
   };
@@ -1388,7 +1401,15 @@ function saveOpenView() {
   }, 400);
 }
 
+function clearStretchMarks() {
+  if (!stretchMarks.size && !stretchTimer) return;
+  stretchMarks.clear();
+  clearTimeout(stretchTimer);
+  stretchTimer = 0;
+}
+
 function mark(label) {
+  clearStretchMarks();
   undoStack.push(JSON.stringify({ data, active }));
   undoNames.push(label || '');
   if (undoStack.length > 60) {
@@ -2045,13 +2066,20 @@ function applySize() {
   const h = Math.min(NOTE_MAX_H, Math.max(NOTE_MIN_H, Math.round(Number(sizeH.value) || note.h)));
   if (w === note.w && h === note.h && note.sized) return;
   const was = note.h;
+  const wasW = note.w;
+  const before = boardSnapshot();
   mark();
   note.w = w;
   note.h = h;
   delete note.sized;
   // A box that grows over a card moves that card down. A box that shrinks lets
-  // the cards under it come back up, so the gap does not stay.
-  const moved = h > was + 2 ? pushCardsUnder(note) : h < was - 2 ? pullCardsUp(note, was - h) : 0;
+  // the cards under it come back up, so the gap does not stay. A box that gets
+  // wider moves the cards on its right sideways, so no card is covered.
+  if (h > was + 2) pushCardsUnder(note);
+  else if (h < was - 2) pullCardsUp(note, was - h);
+  if (w > wasW + 2) pushCardsRight(note);
+  const moved = cardsMovedSince(before, note.id);
+  if (moved) rememberStretch(before);
   nameStep('Set the box size' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
   renderBoard();
   // The size is the person's choice only when the box is too short for its words.
@@ -2062,7 +2090,8 @@ function applySize() {
   persist();
   if (tooShort) renderBoard();
   selectNote(note.id);
-  const down = moved ? (moved === 1 ? ' 1 card ' : ` ${moved} cards `) + (h > was ? 'moved down.' : 'moved up.') : '';
+  const where = h > was + 2 && w > wasW + 2 ? 'moved.' : h > was + 2 ? 'moved down.' : h < was - 2 ? 'moved up.' : w > wasW + 2 ? 'moved sideways.' : 'moved.';
+  const down = moved ? (moved === 1 ? ' 1 card ' : ` ${moved} cards `) + where : '';
   toast((tooShort ? 'Box size set. The words scroll inside it.' : 'Box size set.') + down);
 }
 
@@ -2073,6 +2102,8 @@ function fitSize() {
   if (!note) return;
   const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
   const was = note.h;
+  const wasW = note.w;
+  const before = boardSnapshot();
   // The width in the panel is the width to fit at: a wider box may need less
   // height. With the width left as it is, the box keeps its width.
   const wantW = Math.min(NOTE_MAX_W, Math.max(NOTE_MIN_W, Math.round(Number(sizeW.value) || note.w)));
@@ -2083,12 +2114,16 @@ function fitSize() {
   const fitted = el ? fitElementSize(el, wantW, minBox(el).h) : { w: wantW, h: note.h };
   note.w = fitted.w;
   note.h = fitted.h;
-  const moved = fitted.h > was + 2 ? pushCardsUnder(note) : fitted.h < was - 2 ? pullCardsUp(note, was - fitted.h) : 0;
+  if (fitted.h > was + 2) pushCardsUnder(note);
+  else if (fitted.h < was - 2) pullCardsUp(note, was - fitted.h);
+  if (fitted.w > wasW + 2) pushCardsRight(note);
+  const moved = cardsMovedSince(before, note.id);
+  if (moved) rememberStretch(before);
   nameStep('Fit the box' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
   persist();
   renderBoard();
   selectNote(note.id);
-  const way = fitted.h > was ? 'down' : 'up';
+  const way = fitted.h > was + 2 && fitted.w > wasW + 2 ? 'sideways' : fitted.h > was + 2 ? 'down' : fitted.h < was - 2 ? 'up' : fitted.w > wasW + 2 ? 'sideways' : 'in place';
   toast('Box fitted to its words.' + (moved ? (moved === 1 ? ' 1 card moved ' : ` ${moved} cards moved `) + way + '.' : ''));
 }
 
@@ -2100,8 +2135,8 @@ function fitEveryCard() {
     toast('This board has no cards to fit.');
     return;
   }
+  const before = boardSnapshot(notes);
   mark();
-  const places = new Map(notes.map((note) => [note.id, note.y]));
   let fittedCount = 0;
   for (const note of notes) {
     const el = canvas.querySelector(`.note[data-id="${CSS.escape(note.id)}"]`);
@@ -2109,15 +2144,19 @@ function fitEveryCard() {
     const fitted = fitElementSize(el, note.w, minBox(el).h);
     if (fitted.w !== note.w || fitted.h !== note.h) fittedCount += 1;
     const was = note.h;
+    const wasW = note.w;
     note.w = fitted.w;
     note.h = fitted.h;
     delete note.sized;
-    // A card that shrinks lets the cards under it come back up.
+    // A card that shrinks lets the cards under it come back up. A card that
+    // gets wider moves the cards on its right sideways.
     if (fitted.h > was + 2) pushCardsUnder(note);
     else if (fitted.h < was - 2) pullCardsUp(note, was - fitted.h);
+    if (fitted.w > wasW + 2) pushCardsRight(note);
   }
   // Count each card that moved once, not each time a fit moved it.
-  const moved = notes.filter((note) => places.get(note.id) !== note.y).length;
+  const moved = cardsMovedSince(before);
+  if (moved) rememberStretch(before);
   nameStep('Fit every card' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
   persist();
   renderBoard();
@@ -2125,22 +2164,11 @@ function fitEveryCard() {
   toast(fitText + '.' + (moved ? (moved === 1 ? ' 1 card moved.' : ` ${moved} cards moved.`) : ''));
 }
 
-// Tidy this board: cards in one column stack in one line, 8px apart, in the
-// order they had. Cards in other columns keep their place. One step, so one
-// Ctrl+Z puts the board back.
-function tidyBoard() {
-  const notes = shownNotes();
-  if (notes.length < 2) {
-    toast('This board has nothing to tidy.');
-    return;
-  }
-  mark();
-  const place = new Map(notes.map((note) => [note.id, note.y]));
-  const sorted = notes.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+// Split the cards into columns. Two cards share a column when they lie over
+// one another by most of the narrower card.
+function boardColumns(notes) {
   const cols = [];
-  for (const note of sorted) {
-    // Two cards share a column when they lie over one another by most of the
-    // narrower card.
+  for (const note of notes.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
     const col = cols.find((list) => list.some((o) => {
       const over = Math.min(o.x + o.w, note.x + note.w) - Math.max(o.x, note.x);
       return over >= Math.min(o.w, note.w) * 0.6;
@@ -2148,18 +2176,78 @@ function tidyBoard() {
     if (col) col.push(note);
     else cols.push([note]);
   }
-  for (const col of cols) {
-    let bottom = null;
-    for (const note of col) {
-      if (bottom !== null && note.y !== bottom + 8) note.y = Math.round(bottom + 8);
-      bottom = note.y + note.h;
-    }
+  return cols;
+}
+
+function stackColumn(col, gap) {
+  let bottom = null;
+  for (const note of col) {
+    if (bottom !== null && note.y !== bottom + gap) note.y = Math.round(bottom + gap);
+    bottom = note.y + note.h;
   }
-  const moved = notes.filter((note) => place.get(note.id) !== note.y).length;
-  nameStep('Tidy the board' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
+}
+
+function tidyGapOf(gap) {
+  const value = Number(gap);
+  return TIDY_GAPS.includes(value) ? value : tidyGap;
+}
+
+// Tidy this board: cards in one column stack in one line with the chosen gap,
+// in the order they had. Cards in other columns keep their place. One step, so
+// one Ctrl+Z puts the board back.
+function tidyBoard(gap = tidyGap) {
+  if (sectionView) {
+    toast('Open a board to tidy it.');
+    return;
+  }
+  const notes = shownNotes();
+  if (notes.length < 2) {
+    toast('This board has nothing to tidy.');
+    return;
+  }
+  const step = tidyGapOf(gap);
+  mark();
+  const before = boardSnapshot(notes);
+  for (const col of boardColumns(notes)) stackColumn(col, step);
+  const moved = cardsMovedSince(before);
+  if (moved) rememberStretch(before);
+  nameStep('Tidy the board' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : '') + `, ${step}px gaps`);
   persist();
   renderBoard();
-  toast(moved ? (moved === 1 ? 'Tidy. 1 card moved. 8px gaps.' : `Tidy. ${moved} cards moved. 8px gaps.`) : 'The board is tidy now: 8px gaps.');
+  toast(moved
+    ? (moved === 1 ? `Tidy. 1 card moved. ${step}px gaps.` : `Tidy. ${moved} cards moved. ${step}px gaps.`)
+    : `The board is tidy now: ${step}px gaps.`);
+}
+
+// Tidy this column: only the column that holds this card, with the same gap.
+function tidyColumn(onlyId = sel, gap = tidyGap) {
+  if (sectionView) {
+    toast('Open a board to tidy it.');
+    return;
+  }
+  const note = findActiveNote(onlyId);
+  if (!note) {
+    toast('Pick a card in the column to tidy.');
+    return;
+  }
+  const notes = shownNotes();
+  const col = boardColumns(notes).find((list) => list.some((item) => item.id === note.id));
+  if (!col || col.length < 2) {
+    toast('That column needs two cards to tidy.');
+    return;
+  }
+  const step = tidyGapOf(gap);
+  mark();
+  const before = boardSnapshot(notes);
+  stackColumn(col, step);
+  const moved = cardsMovedSince(before);
+  if (moved) rememberStretch(before);
+  nameStep('Tidy this column' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : '') + `, ${step}px gaps`);
+  persist();
+  renderBoard();
+  toast(moved
+    ? (moved === 1 ? `Tidy. 1 card moved in this column. ${step}px gaps.` : `Tidy. ${moved} cards moved in this column. ${step}px gaps.`)
+    : `This column is tidy now: ${step}px gaps.`);
 }
 
 const LAYERS = FORM_NAMES;
@@ -2588,7 +2676,9 @@ function sheetHtml(cards) {
         <span class="sheet-depth">${row.depth}</span>
         <span class="sheet-parent">${esc(row.parentName || '\u2014')}</span>
         <span class="sheet-strings">${row.strings}</span>
-        <span class="sheet-size">${esc(row.size || '—')}</span>
+        ${row.size
+          ? `<button type="button" class="sheet-size sheet-size-btn" data-open-size="${esc(row.id)}" title="Open the size panel for this card">${esc(row.size)}</button>`
+          : '<span class="sheet-size">—</span>'}
         <span class="sheet-act">${row.kind === 'board' ? boardMenuButton(row.id) : ''}</span>
       </div>`).join('')}
   </div>`;
@@ -3368,6 +3458,41 @@ function openNoteCard(id) {
   renderAll();
   selectNote(note.id);
   centerViewOnNote(note);
+}
+
+// Click a size in the Sheet: come back to the board with that card picked and
+// its size panel open, ready for a new width or height.
+function openSizeForCard(id) {
+  const note = findActiveNote(id);
+  if (!note) {
+    toast('That card is not on this board now.');
+    return;
+  }
+  const chain = [];
+  const seen = new Set([id]);
+  let parent = note.parentId || null;
+  while (parent && !seen.has(parent)) {
+    chain.unshift(parent);
+    seen.add(parent);
+    const holder = findActiveNote(parent);
+    parent = holder ? holder.parentId || null : null;
+  }
+  sectionView = null;
+  indexStack = chain;
+  viewParent = note.parentId || null;
+  sel = note.id;
+  selected = new Set([note.id]);
+  renderAll();
+  selectNote(note.id);
+  centerViewOnNote(note);
+  renderSizePanel();
+  requestAnimationFrame(() => {
+    if (sizeW && !sizePanel.hidden) {
+      sizeW.focus({ preventScroll: true });
+      sizeW.select();
+    }
+  });
+  toast('Size panel open for #' + cardNumber(note) + '.');
 }
 
 let seeDialog = null;
@@ -5113,6 +5238,8 @@ function drawFlowLines() {
   }
   const notes = shownNotes();
   const byId = new Map(notes.map((note) => [note.id, note]));
+  const clock = Date.now();
+  for (const [id, item] of [...stretchMarks]) if (item.until <= clock) stretchMarks.delete(id);
   const parts = [];
   const pins = [];
   // A string that holds a list item runs over the card for a short way, so it
@@ -5137,7 +5264,8 @@ function drawFlowLines() {
     line.style.stroke = link.color;
     line.style.strokeWidth = (weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0)) + 'px';
     line.style.strokeDasharray = weight.dash || '';
-    line.setAttribute('class', 'flow-line' + (link.id === selLink ? ' sel' : ''));
+    const stretch = stretchMarks.get(link.id);
+    line.setAttribute('class', 'flow-line' + (link.id === selLink ? ' sel' : '') + (stretch ? ' stretched' : ''));
     // A push pin sits on the card edge. The needle points away from the
     // card, so the pin reads as a real pin.
     const head = pin.size + (link.id === selLink ? 1.5 : 0);
@@ -5228,6 +5356,30 @@ function drawFlowLines() {
       verb.setAttribute('class', 'flow-verb' + (link.id === selLink ? ' sel' : ''));
       verb.textContent = link.label;
       parts.push(verb);
+    }
+    // A long string that a push stretched says so, right on the line.
+    if (stretch && Math.hypot(x2 - x1, y2 - y1) >= 140) {
+      const text = 'stretched +' + stretch.px + 'px';
+      const w = Math.max(98, 18 + text.length * 6.2);
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      const group = document.createElementNS(SVG_NS, 'g');
+      group.setAttribute('class', 'flow-stretch' + (link.id === selLink ? ' sel' : ''));
+      group.setAttribute('data-link-id', link.id);
+      const bg = document.createElementNS(SVG_NS, 'rect');
+      bg.setAttribute('x', String(mx - w / 2));
+      bg.setAttribute('y', String(my - 10));
+      bg.setAttribute('width', String(w));
+      bg.setAttribute('height', '20');
+      bg.setAttribute('rx', '10');
+      bg.setAttribute('class', 'flow-stretch-bg');
+      const label = document.createElementNS(SVG_NS, 'text');
+      label.setAttribute('x', String(mx));
+      label.setAttribute('y', String(my + 4));
+      label.setAttribute('class', 'flow-stretch-text');
+      label.textContent = text;
+      group.append(bg, label);
+      parts.push(group);
     }
     const width = weight.width + (link.two ? 1.8 : 0) + (link.id === selLink ? 1.5 : 0) + 'px';
     for (const [note, anchor] of [[from, link.fromAnchor], [to, link.toAnchor]]) {
@@ -7258,6 +7410,62 @@ function freeSpot(x, y, w, h, ignoreId) {
   return fallback || { x, y };
 }
 
+// A snapshot of where every card sits, so a push can count moved cards and
+// show how far a string stretched.
+function boardSnapshot(notes = shownNotes()) {
+  return new Map(notes.map((note) => [note.id, { x: note.x, y: note.y, w: note.w, h: note.h }]));
+}
+
+function cardsMovedSince(before, ignoreId = '') {
+  let moved = 0;
+  for (const [id, old] of before) {
+    if (id === ignoreId) continue;
+    const now = findActiveNote(id);
+    if (now && (Math.abs(now.x - old.x) > 0.5 || Math.abs(now.y - old.y) > 0.5)) moved += 1;
+  }
+  return moved;
+}
+
+// Where a string end sits on a card rectangle, for the stretch measure.
+function stretchEnd(link, side, rect) {
+  const anchor = side === 'from' ? link.fromAnchor : link.toAnchor;
+  const spot = side === 'from' ? link.fromSpot : link.toSpot;
+  if (anchor === 'group') return [rect.x + rect.w / 2, rect.y];
+  return spotPoint(rect, spot);
+}
+
+// A push moved a card far: put a stretch note on each string that got longer.
+// The note is a screen mark only. It fades by itself and is never saved.
+function rememberStretch(before) {
+  stretchMarks.clear();
+  const notes = shownNotes();
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  for (const link of activeLinks()) {
+    const a = byId.get(link.from);
+    const b = byId.get(link.to);
+    const oa = before.get(link.from);
+    const ob = before.get(link.to);
+    if (!a || !b || !oa || !ob) continue;
+    const startA = stretchEnd(link, 'from', oa);
+    const startB = stretchEnd(link, 'to', ob);
+    const endA = stretchEnd(link, 'from', a);
+    const endB = stretchEnd(link, 'to', b);
+    const was = Math.hypot(startB[0] - startA[0], startB[1] - startA[1]);
+    const isNow = Math.hypot(endB[0] - endA[0], endB[1] - endA[1]);
+    const px = Math.round(isNow - was);
+    if (px >= STRETCH_MIN) stretchMarks.set(link.id, { px, until: Date.now() + STRETCH_SHOW_MS });
+  }
+  clearTimeout(stretchTimer);
+  stretchTimer = 0;
+  if (stretchMarks.size) {
+    stretchTimer = setTimeout(() => {
+      stretchTimer = 0;
+      stretchMarks.clear();
+      drawFlowLines();
+    }, STRETCH_SHOW_MS + 60);
+  }
+}
+
 // A card can grow when its text lands. Move it once more if it now covers
 // another card. The card keeps its place when the spot is still free.
 // A card grows over the cards under it: each one moves down to keep its gap,
@@ -7286,6 +7494,39 @@ function pushCardsUnder(note) {
       if (need > other.y) {
         other.y = Math.round(need);
         low.set(other.id, other);
+        moved += 1;
+        hit = true;
+      }
+    }
+    if (!hit) break;
+  }
+  return moved;
+}
+
+// A card that gets wider moves the cards on its right sideways, with a gap,
+// and a card pushed sideways moves the next one too. Returns the count moved.
+function pushCardsRight(note) {
+  const notes = shownNotes().filter((n) => n.id !== note.id).sort((a, b) => a.x - b.x);
+  const pushed = new Map([[note.id, note]]);
+  let moved = 0;
+  for (let pass = 0; pass < 60; pass += 1) {
+    let hit = false;
+    for (const other of notes) {
+      if (pushed.has(other.id)) continue;
+      let need = other.x;
+      let beside = false;
+      for (const left of pushed.values()) {
+        // Only a card on the right moves sideways. Cards on the left keep their place.
+        if (other.x <= left.x + 10) continue;
+        const across = other.y < left.y + left.h && left.y < other.y + other.h;
+        if (!across) continue;
+        beside = true;
+        need = Math.max(need, left.x + left.w + 8);
+      }
+      if (!beside) continue;
+      if (need > other.x) {
+        other.x = Math.round(need);
+        pushed.set(other.id, other);
         moved += 1;
         hit = true;
       }
@@ -7350,8 +7591,10 @@ function wantedHeight(note) {
 function growOverCards(note) {
   const want = wantedHeight(note);
   if (want <= note.h + 1) return false;
+  const before = boardSnapshot();
   note.h = want;
   pushCardsUnder(note);
+  rememberStretch(before);
   return true;
 }
 
@@ -7604,6 +7847,7 @@ function openEditor(id, opts = {}) {
     picZoom: Number.isFinite(capture.picZoom) && capture.picZoom > 0 ? capture.picZoom : 1,
     picGrow: Boolean(capture.picGrow),
     picOnly: Boolean(capture.picOnly),
+    picFit: Boolean(capture.picFit),
     alt: String(capture.alt || ''),
   };
   editorPictureDirty = false;
@@ -8074,6 +8318,7 @@ function editorPreviewNote() {
       draft.capture.picZoom = picturePlace(editorPicture).z;
       draft.capture.picGrow = Boolean(editorPicture.picGrow);
       draft.capture.picOnly = Boolean(editorPicture.picOnly);
+      draft.capture.picFit = Boolean(editorPicture.picFit);
       draft.capture.alt = String(editorPicture.alt || '');
     } else if (draft.capture) {
       draft.capture.image = '';
@@ -8142,6 +8387,7 @@ function renderCardPreview(stage, draft) {
     media.title = 'Drag the picture to move it inside the card';
     dragPictureIn(media, () => editorPicture, () => {
       editorPictureDirty = true;
+      if (picturePlace(editorPicture).z > 1) editorPicture.picFit = false;
       paintPicture(media, picturePlace(editorPicture));
       commitEditorState('picture-drag');
     });
@@ -8403,6 +8649,7 @@ function applyEditorPicture(note) {
     note.capture.picZoom = picturePlace(draft).z;
     note.capture.picGrow = Boolean(draft.picGrow);
     note.capture.picOnly = Boolean(draft.picOnly);
+    note.capture.picFit = Boolean(draft.picFit);
     note.capture.alt = String(draft.alt || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   } else if (note.capture) {
     note.capture.image = '';
@@ -8413,6 +8660,7 @@ function applyEditorPicture(note) {
     note.capture.picZoom = 1;
     note.capture.picGrow = false;
     note.capture.picOnly = false;
+    note.capture.picFit = false;
     note.capture.alt = '';
   }
 }
@@ -9351,6 +9599,7 @@ $('editor-picture-input')?.addEventListener('change', async (event) => {
   editorPicture.picZoom = 1;
   editorPicture.picGrow = false;
   editorPicture.picOnly = false;
+  editorPicture.picFit = true;
   editorPictureDirty = true;
   commitEditorState('picture');
   renderEditorPicture();
@@ -9372,6 +9621,7 @@ $('editor-picture-web')?.addEventListener('click', async () => {
   editorPicture.picZoom = 1;
   editorPicture.picGrow = false;
   editorPicture.picOnly = false;
+  editorPicture.picFit = true;
   editorPictureDirty = true;
   commitEditorState('picture');
   renderEditorPicture();
@@ -9386,12 +9636,14 @@ $('editor-picture-off')?.addEventListener('click', () => {
   editorPicture.picZoom = 1;
   editorPicture.picGrow = false;
   editorPicture.picOnly = false;
+  editorPicture.picFit = false;
   editorPictureDirty = true;
   renderEditorPicture();
 });
 $('editor-picture-zoom')?.addEventListener('input', (event) => {
   if (!editorPicture || !editorPicture.image) return;
   editorPicture.picZoom = Math.max(1, Math.min(4, (Number(event.target.value) || 100) / 100));
+  if (editorPicture.picZoom > 1) editorPicture.picFit = false;
   editorPictureDirty = true;
   commitEditorState('picture-size');
   scheduleEditorPreview();
@@ -9405,9 +9657,22 @@ $('editor-picture-centre')?.addEventListener('click', () => {
   commitEditorState('picture');
   renderEditorPicture();
 });
+$('editor-picture-fit')?.addEventListener('click', () => {
+  if (!editorPicture || !editorPicture.image) return;
+  editorPicture.picX = 50;
+  editorPicture.picY = 50;
+  editorPicture.picZoom = 1;
+  editorPicture.picGrow = false;
+  editorPicture.picFit = true;
+  editorPictureDirty = true;
+  commitEditorState('picture');
+  renderEditorPicture();
+  toast('The picture fits the card. The whole picture shows.');
+});
 $('editor-picture-grow')?.addEventListener('click', () => {
   if (!editorPicture || !editorPicture.image) return;
   editorPicture.picGrow = true;
+  editorPicture.picFit = false;
   editorPictureDirty = true;
   renderEditorPicture();
   toast('The card grows when you save.');
@@ -11923,6 +12188,7 @@ function linkMenuItems(target) {
       { key: 'props', label: 'Board properties…' },
       { key: 'whole', label: 'Show the whole board', off: !(sectionView || viewParent || tagFilter || wordFilter) },
       { key: 'fit', label: 'Fit the board' },
+      { key: 'tidy', label: 'Tidy this board' },
       { key: 'simple', label: simpleView ? 'Full view' : 'Simple view' },
     ];
   }
@@ -11960,6 +12226,7 @@ function linkMenuItems(target) {
       // chart and the ink. The menu keeps only what the window does not do.
       note && note.class !== 'index' ? { key: 'window', label: 'Open the card window…' } : null,
       note && note.class !== 'index' ? { key: 'page', label: 'Open the card on a page' } : null,
+      { key: 'tidy-column', label: 'Tidy this column' },
       note && note.class !== 'index' ? { key: 'see', label: 'Point at another book (See also)…' } : null,
       note && note.class !== 'index' ? { key: 'card-ink', label: cardInkId === note.id ? 'Stop drawing on this card' : 'Draw on this card' } : null,
       { key: 'thread', label: 'Show this thread' },
@@ -13171,6 +13438,7 @@ function runLinkMenu(key, target) {
       fit();
       toast('Board fitted to the screen.');
     } else if (key === 'simple') setSimple(!simpleView, true);
+    else if (key === 'tidy') tidyBoard();
     return;
   }
   const links = activeLinks();
@@ -13208,6 +13476,10 @@ function runLinkMenu(key, target) {
   }
   if (key === 'see' && target.kind === 'note') {
     openSeeDialog(target.noteId);
+    return;
+  }
+  if (key === 'tidy-column' && target.kind === 'note') {
+    tidyColumn(target.noteId);
     return;
   }
   if (target.kind === 'note' && key.startsWith('kind-')) {
@@ -13997,6 +14269,7 @@ window.addEventListener('pointerup', (event) => {
     return;
   }
 
+  const before = boardSnapshot();
   finished.note.x = Math.round(parseFloat(finished.el.style.left));
   finished.note.y = Math.round(parseFloat(finished.el.style.top));
   finished.note.w = Math.round(parseFloat(finished.el.style.width));
@@ -14010,8 +14283,18 @@ window.addEventListener('pointerup', (event) => {
     mate.w = finished.note.w;
     mate.h = finished.note.h;
   }
+  // A box dragged wider moves the cards on its right sideways.
+  let pushed = 0;
+  if (finished.note.w > finished.ow + 2) {
+    pushed = pushCardsRight(finished.note);
+    if (pushed) {
+      rememberStretch(before);
+      nameStep('Resize the box, ' + (pushed === 1 ? '1 card moved' : pushed + ' cards moved'));
+    }
+  }
   persist();
   renderSizePanel();
+  if (pushed) renderBoard();
 });
 
 function dropRowAt(clientX, clientY) {
@@ -14260,7 +14543,8 @@ const APP_MENUS = {
     { label: 'Open a Trillium export…', hint: 'zip', action: () => $('trillium-input').click() },
     { label: 'Map a file into groups…', hint: 'PDF, EPUB, Word, text', action: () => $('book-input').click() },
     { label: 'Fit every card to its words', hint: 'one step', action: fitEveryCard },
-    { label: 'Tidy this board', hint: '8px gaps, one step', action: tidyBoard },
+    { label: 'Tidy this board', hint: 'uses the gap by Tidy', action: tidyBoard },
+    { label: 'Tidy this column', hint: 'around the picked card', action: tidyColumn },
     { label: 'Send this page to Trillium…', hint: 'zip', action: exportTrillium },
     { label: 'Load example work…', action: loadExampleWork },
     { sep: true },
@@ -14752,10 +15036,13 @@ function growCardForPicture(note) {
       toast('The card is as tall as the picture now.');
       return;
     }
+    const before = boardSnapshot();
     mark();
     note.capture.picGrow = true;
+    note.capture.picFit = false;
     note.h = target;
     const moved = pushCardsUnder(note);
+    if (moved) rememberStretch(before);
     nameStep('Grow the card for the picture' + (moved ? (moved === 1 ? ', 1 card moved' : `, ${moved} cards moved`) : ''));
     if (!persist()) return;
     renderBoard();
@@ -14808,10 +15095,68 @@ function stopCardInk() {
   toast('The pen is off the card.');
 }
 
+function clipboardImageFile(event) {
+  const data = event.clipboardData;
+  if (!data) return null;
+  for (const file of data.files || []) {
+    if (String(file.type).startsWith('image/')) return file;
+  }
+  for (const item of data.items || []) {
+    if (item.kind !== 'file' || !String(item.type).startsWith('image/')) continue;
+    const file = item.getAsFile();
+    if (file) return file;
+  }
+  return null;
+}
+
+// Ctrl+V with a picture and one card picked puts the picture on that card,
+// centred and fitted with no crop. It is one undo step.
+async function pastePictureOnCard(note, file) {
+  const image = await pictureFromFile(file);
+  if (!image) return;
+  const label = numberLabel(note.id);
+  mark();
+  if (!note.capture || typeof note.capture !== 'object') {
+    note.capture = {
+      type: 'Image',
+      form: CAPTURE_FORM.Image || 'Sketch',
+      linkId: null,
+      linkLabel: '',
+      linkKind: '',
+      fileName: '',
+      mime: '',
+      image: '',
+    };
+  }
+  note.capture.image = image;
+  note.capture.fileName = truncateTitle(file.name || 'Clipboard image') || 'Clipboard image';
+  note.capture.mime = file.type || '';
+  note.capture.picX = 50;
+  note.capture.picY = 50;
+  note.capture.picZoom = 1;
+  note.capture.picGrow = false;
+  note.capture.picOnly = false;
+  note.capture.picFit = true;
+  if (note.capture.alt == null) note.capture.alt = '';
+  nameStep('Paste a picture on card ' + label);
+  persist();
+  renderAll();
+  selectNote(note.id);
+  toast('Picture pasted on card ' + label + ', fitted to the box.');
+}
+
 document.addEventListener('paste', (event) => {
   if (captureDialog.open) return;
   const target = event.target;
   if (target && target.closest && target.closest('input, textarea, [contenteditable="true"], .dialog')) return;
+  const imageFile = clipboardImageFile(event);
+  if (imageFile) {
+    event.preventDefault();
+    const onCard = !sectionView && selected.size === 1 ? findActiveNote(sel) : null;
+    if (onCard && onCard.class !== 'index' && !onCard.loose) pastePictureOnCard(onCard, imageFile);
+    else handleCaptureFile(imageFile);
+    return;
+  }
   const files = event.clipboardData && event.clipboardData.files;
   if (files && files.length) {
     event.preventDefault();
@@ -17421,6 +17766,7 @@ function undo() {
     toast('Nothing to undo.');
     return;
   }
+  clearStretchMarks();
   const undoneName = undoNames.pop() || '';
   redoStack.push(JSON.stringify({ data, active }));
   redoNames.push(undoneName);
@@ -17441,6 +17787,7 @@ function redo() {
     toast('Nothing to redo.');
     return;
   }
+  clearStretchMarks();
   const redoneName = redoNames.pop() || '';
   undoStack.push(JSON.stringify({ data, active }));
   undoNames.push(redoneName);
@@ -17700,6 +18047,13 @@ $('zoom-out').addEventListener('click', () => {
 });
 $('size-apply').addEventListener('click', applySize);
 $('size-fit').addEventListener('click', fitSize);
+$('tidy-btn')?.addEventListener('click', () => tidyBoard());
+tidyGapSelect?.addEventListener('change', () => {
+  const next = Number(tidyGapSelect.value);
+  tidyGap = TIDY_GAPS.includes(next) ? next : 8;
+  tidyGapSelect.value = String(tidyGap);
+  persist();
+});
 for (const input of [sizeW, sizeH]) {
   input.addEventListener('change', applySize);
   input.addEventListener('keydown', (event) => {
@@ -17927,6 +18281,13 @@ window.addEventListener('resize', closeTreeMenu);
 window.addEventListener('resize', closeBoardMenu);
 
 sectionViewEl.addEventListener('click', (event) => {
+  const sizeBtn = event.target.closest('[data-open-size]');
+  if (sizeBtn) {
+    event.preventDefault();
+    event.stopPropagation();
+    openSizeForCard(sizeBtn.dataset.openSize);
+    return;
+  }
   // A group row in the List view turns its cards, like the group card does.
   const flipBtn = event.target.closest('[data-row-flip]');
   if (flipBtn) {

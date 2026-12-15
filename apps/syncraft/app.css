@@ -674,6 +674,28 @@ button, input, select { font-family: var(--ui); }
 
 .zoom-num:hover { color: #fff; }
 
+/* Tidy sits next to Fit so one click lines up the columns. The small menu
+   beside it picks the gap. */
+.tidy-top { display: flex; align-items: center; flex: 0 0 auto; }
+.tidy-top .btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: 0;
+}
+.tidy-top select {
+  height: 32px;
+  padding: 0 3px;
+  color: var(--ink);
+  background: var(--chrome-3);
+  border: 1px solid var(--line);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  font: 11px var(--ui);
+  cursor: pointer;
+}
+
 /* The board you are on, at the far right of the bottom bar. */
 .cat-active {
   flex: 0 0 auto;
@@ -4177,6 +4199,9 @@ body.sectioning .stage .object-bar { display: none; }
 /* The card grew for the picture: the picture fills the room the card has. */
 .note.pic-grow .capture-media { min-height: 0; }
 .note.pic-grow .capture-media img { object-fit: cover; }
+/* Fit in the picture panel: the whole picture shows as large as the box allows. */
+.note.pic-grow.pic-fit .capture-media img,
+.note.pic-fit .capture-media img { object-fit: contain; }
 .note.has-media .note-text { padding-top: 6px; }
 
 /* A picture card can show only its picture. The card stays easy to pick, move
@@ -4503,6 +4528,20 @@ body.flow .list-anchor {
 }
 
 .sheet-size { font: 11px var(--ui); color: #8a8578; white-space: nowrap; }
+.sheet-size-btn {
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.sheet-size-btn:hover,
+.sheet-size-btn:focus-visible {
+  color: #2a2418;
+  border-color: #d9cfb8;
+  background: #f6f0e1;
+  text-decoration: underline;
+}
 .sheet-kind { font-size: 11px; color: #8a8578; text-transform: capitalize; }
 
 .sheet-stage {
@@ -6274,6 +6313,22 @@ body.space3d-on {
 .flow-arrow {
   pointer-events: none;
 }
+
+/* A push moved a card far, so the string says how much it stretched. */
+.flow-line.stretched { opacity: 0.95; }
+.flow-stretch { pointer-events: none; }
+.flow-stretch-bg {
+  fill: #fff5d6;
+  stroke: #c2410c;
+  stroke-width: 1.2;
+  opacity: 0.97;
+}
+.flow-stretch-text {
+  font: 600 10px var(--ui, system-ui, sans-serif);
+  fill: #7c2d12;
+  text-anchor: middle;
+}
+.flow-stretch.sel .flow-stretch-bg { stroke-width: 2; }
 
 .link-style input {
   width: 132px;

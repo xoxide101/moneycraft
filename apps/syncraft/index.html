@@ -7,7 +7,7 @@
     <meta name="description" content="Syncraft keeps a library of shelves, binders, folders and pages, and gives every page a freeform board for ideas." />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#1a1c21" />
-    <link rel="stylesheet" href="./app.css?v=210" />
+    <link rel="stylesheet" href="./app.css?v=211" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1c21'/%3E%3Crect x='7' y='7' width='8' height='8' fill='%23ffd166'/%3E%3Crect x='17' y='7' width='8' height='8' fill='%23ef6f6c'/%3E%3Crect x='7' y='17' width='8' height='8' fill='%236fb3ff'/%3E%3Crect x='17' y='17' width='8' height='8' fill='%238ad07a'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -38,6 +38,14 @@
           <button id="zoom-label" class="zoom-num" type="button" title="Zoom: click for more sizes">100%</button>
           <button id="zoom-in" class="btn icon" title="Zoom in">+</button>
           <button id="zoom-fit" class="btn" title="Fit or centre the board" aria-haspopup="menu" aria-expanded="false">Fit</button>
+        </div>
+        <div class="tidy-top" role="group" aria-label="Tidy">
+          <button id="tidy-btn" class="btn" type="button" title="Line up the cards in each column. Right-click a card for Tidy this column.">Tidy</button>
+          <select id="tidy-gap" title="Gap between cards when Tidy lines them up" aria-label="Tidy gap">
+            <option value="8">8px</option>
+            <option value="16">16px</option>
+            <option value="24">24px</option>
+          </select>
         </div>
         <a id="build-link" class="btn build-link" href="../../downloads/" title="Download this version as a zip"
           ><span id="build-name">v1</span><span id="build-rev" class="build-rev"></span>
@@ -474,6 +482,7 @@
               <input id="editor-picture-zoom" type="range" min="100" max="400" step="5" value="100" />
             </label>
             <button type="button" class="btn outline" id="editor-picture-centre">Centre it</button>
+            <button type="button" class="btn outline" id="editor-picture-fit" title="Make the picture as large as it can be inside the card, with no crop">Fit</button>
           </div>
           <label class="field" id="editor-picture-alt-row" hidden>
             <span>Describe the picture (for a screen reader)</span>
@@ -843,6 +852,6 @@
     <script src="./js/vendor/craftworks-import.js?v=1"></script>
     <!-- SQLite in the page: the work sits in a small SQL database (sql.js, MIT). -->
     <script src="./js/vendor/sql-wasm.js?v=1"></script>
-    <script type="module" src="./js/app.js?v=322"></script>
+    <script type="module" src="./js/app.js?v=323"></script>
   </body>
 </html>

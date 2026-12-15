@@ -2,7 +2,7 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=26';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=30';
 import { SVG_NS, strokeEl } from './ink.js?v=2';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -792,7 +792,7 @@ export function chartSvg(note, width, height) {
 export function chartEl(note, ctx) {
   const el = document.createElement('article');
   const shot = Boolean(note.capture && note.capture.image);
-  el.className = 'note chart' + (shot ? ' has-media' : '') + (shot && note.capture.picGrow ? ' pic-grow' : '') + (shot && note.capture.picOnly ? ' pic-only' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
+  el.className = 'note chart' + (shot ? ' has-media' : '') + (shot && note.capture.picGrow ? ' pic-grow' : '') + (shot && note.capture.picFit ? ' pic-fit' : '') + (shot && note.capture.picOnly ? ' pic-only' : '') + (ctx.selected.has(note.id) ? ' sel' : '');
   el.dataset.id = note.id;
   el.dataset.class = note.class;
   el.style.left = note.x + 'px';
@@ -892,7 +892,7 @@ export function renderNote(note, ctx) {
   const isLoose = Boolean(note.loose);
   const capture = note.capture || null;
   const el = document.createElement('article');
-  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (capture && capture.image && capture.picGrow ? ' pic-grow' : '') + (capture && capture.image && capture.picOnly ? ' pic-only' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '') + (ctx.inkTarget === note.id ? ' ink-target' : '');
+  el.className = 'note' + (isIndex ? ' index' : '') + (capture ? ' has-capture' : '') + (capture && capture.image ? ' has-media' : '') + (capture && capture.image && capture.picGrow ? ' pic-grow' : '') + (capture && capture.image && capture.picFit ? ' pic-fit' : '') + (capture && capture.image && capture.picOnly ? ' pic-only' : '') + (note.restedAt ? ' rested' : '') + (ctx.selected.has(note.id) ? ' sel' : '') + (ctx.inkTarget === note.id ? ' ink-target' : '');
   el.dataset.id = note.id;
   el.dataset.class = note.class;
   el.dataset.color = note.color;

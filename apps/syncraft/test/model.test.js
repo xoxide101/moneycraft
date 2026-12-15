@@ -399,6 +399,30 @@ test('a card with a mark reads the same after a round trip', () => {
   assert.deepEqual(note.marks, [{ id: 'm1', quote: 'winter market', prefix: '', suffix: '' }]);
 });
 
+test('a picture keeps its fit mode and place after a round trip', () => {
+  const notes = cleanNotes([{
+    id: 'c1',
+    class: 'note',
+    title: 'Picture card',
+    text: '',
+    w: 230,
+    h: 150,
+    capture: {
+      type: 'Image',
+      form: 'Sketch',
+      image: 'data:image/png;base64,AAAA',
+      picX: 50,
+      picY: 50,
+      picZoom: 1,
+      picFit: true,
+    },
+  }]);
+  assert.equal(notes[0].capture.picFit, true);
+  assert.equal(notes[0].capture.picZoom, 1);
+  const plain = cleanNotes([{ id: 'c2', class: 'note', text: 'No picture' }])[0];
+  assert.equal(plain.capture, null);
+});
+
 // The size of a box: a card may be tall enough for a long text (1218), and a box
 // the person sized keeps its mark and its size.
 test('a box keeps its size and its mark, up to the roof', () => {
