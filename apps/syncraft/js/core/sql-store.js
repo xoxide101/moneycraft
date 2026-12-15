@@ -159,7 +159,7 @@ export function loadStore() {
   try {
     const meta = new Map(rows('SELECT key, value FROM meta').map((row) => [row.key, row.value]));
     if (meta.get('format') !== APP_FORMAT) return null;
-    const data = { binders: [], notebooks: [], deleted: [], inbox: { notes: [], ink: [], frames: [], links: [], deleted: [], createdAt: '', updatedAt: '', history: [] } };
+    const data = { binders: [], notebooks: [], deleted: [], activity: [], inbox: { notes: [], ink: [], frames: [], links: [], deleted: [], createdAt: '', updatedAt: '', history: [] } };
     for (const row of rows('SELECT json FROM binders ORDER BY sort')) data.binders.push(JSON.parse(row.json));
     for (const book of rows('SELECT id, json FROM notebooks ORDER BY sort')) {
       const notebook = JSON.parse(book.json);
@@ -181,6 +181,14 @@ export function loadStore() {
         if (Array.isArray(deleted)) data.deleted = deleted;
       } catch (e) {
         data.deleted = [];
+      }
+    }
+    if (meta.has('activity')) {
+      try {
+        const activity = JSON.parse(meta.get('activity'));
+        if (Array.isArray(activity)) data.activity = activity;
+      } catch (e) {
+        data.activity = [];
       }
     }
     return {
@@ -238,6 +246,11 @@ function writeNow() {
     if (written.get('meta:deleted') !== deletedValue) {
       run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['deleted', deletedValue]);
       written.set('meta:deleted', deletedValue);
+    }
+    const activityValue = JSON.stringify(Array.isArray(doc.data && doc.data.activity) ? doc.data.activity : []);
+    if (written.get('meta:activity') !== activityValue) {
+      run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['activity', activityValue]);
+      written.set('meta:activity', activityValue);
     }
 
     const binderRows = new Map();

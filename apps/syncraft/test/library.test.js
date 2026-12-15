@@ -2,7 +2,7 @@
 // so each test builds a plain document and reads it back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LADDER, RUNGS, rungText, levelSize, moveFolder, moveBinder, shiftShelf } from '../js/library.js';
+import { LADDER, RUNGS, rungText, levelSize, moveFolder, moveBinder, shiftShelf, setBinderColor, boardRestoreBranch, deletedBytes, formatBytes } from '../js/library.js';
 
 function doc() {
   return {
@@ -97,4 +97,51 @@ test('a shelf moves up and down, and stops at the ends', () => {
   assert.equal(shiftShelf(data, 's2', 1), false);
   assert.equal(shiftShelf(data, 'gone', 1), false);
   assert.equal(data.binders.length, 2);
+});
+
+test('a binder colour takes only a plain hex value', () => {
+  const data = doc();
+  assert.equal(setBinderColor(data, 'b1', '#ff922b'), true);
+  assert.equal(data.notebooks.find((nb) => nb.id === 'b1').color, '#ff922b');
+  assert.equal(setBinderColor(data, 'b1', '#ff922b'), false);
+  assert.equal(setBinderColor(data, 'b1', 'orange'), false);
+  assert.equal(setBinderColor(data, 'gone', '#ff922b'), false);
+  assert.equal(data.notebooks.find((nb) => nb.id === 'b1').color, '#ff922b');
+});
+
+test('one Put back on a board brings its deleted sub-boards in order', () => {
+  const entries = [
+    { id: 'e-grand', kind: 'board', item: { id: 'grand', parentId: 'child' } },
+    { id: 'e-child', kind: 'board', item: { id: 'child', parentId: 'root' } },
+    { id: 'e-other', kind: 'board', item: { id: 'other', parentId: null } },
+    { id: 'e-shelf', kind: 'shelf', item: { id: 'shelf' } },
+    { id: 'e-root', kind: 'board', item: { id: 'root', parentId: null } },
+  ];
+  assert.deepEqual(boardRestoreBranch(entries, 'e-root').map((entry) => entry.id), ['e-root', 'e-child', 'e-grand']);
+  assert.deepEqual(boardRestoreBranch(entries, 'e-child').map((entry) => entry.id), ['e-child', 'e-grand']);
+  assert.deepEqual(boardRestoreBranch(entries, 'e-other').map((entry) => entry.id), ['e-other']);
+  assert.deepEqual(boardRestoreBranch(entries, 'e-shelf'), []);
+  assert.deepEqual(boardRestoreBranch(entries, 'missing'), []);
+  const loop = [
+    { id: 'a', kind: 'board', item: { id: 'a', parentId: 'b' } },
+    { id: 'b', kind: 'board', item: { id: 'b', parentId: 'a' } },
+  ];
+  assert.deepEqual(boardRestoreBranch(loop, 'a').map((entry) => entry.id), ['a', 'b']);
+});
+
+test('the Deleted list size reads in bytes and short units', () => {
+  assert.equal(deletedBytes({ deleted: [] }), 0);
+  const data = {
+    deleted: [
+      { id: 'd1', kind: 'board', item: { id: 'p1', name: 'Big board', notes: [{ id: 'c1', text: 'x'.repeat(3000) }] } },
+    ],
+  };
+  const bytes = deletedBytes(data);
+  assert.equal(bytes, new TextEncoder().encode(JSON.stringify(data.deleted)).length);
+  assert.ok(bytes > 3000);
+  assert.equal(formatBytes(0), '0 B');
+  assert.equal(formatBytes(512), '512 B');
+  assert.equal(formatBytes(1536), '1.5 KB');
+  assert.equal(formatBytes(10240), '10 KB');
+  assert.equal(formatBytes(Math.round(2.5 * 1024 * 1024)), '2.5 MB');
 });

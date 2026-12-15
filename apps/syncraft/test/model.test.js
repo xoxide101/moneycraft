@@ -2,7 +2,7 @@
 // list reads the same after a save and a load.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanList, cleanDoc, cleanNotes, cleanLinks, cleanAnchor, cleanMarks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, cleanHistory, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, HISTORY_MAX } from '../js/model.js';
+import { cleanList, cleanDoc, cleanNotes, cleanLinks, cleanAnchor, cleanMarks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, cleanHistory, cleanOrgActivity, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, HISTORY_MAX, ACTIVITY_MAX } from '../js/model.js';
 import { flowMap } from '../js/strings.js';
 
 test('a list keeps the heading flag of every row', () => {
@@ -527,4 +527,32 @@ test('a box keeps its size and its mark, up to the roof', () => {
   assert.equal(byHand.sized, true);
   const tooTall = make({ id: 'c3', class: 'note', title: 'Huge', text: 'One line', h: 5000 });
   assert.equal(tooTall.h, 1400);
+});
+
+test('library deletes and restores keep a short activity log', () => {
+  const at = '2026-12-15T09:00:00.000Z';
+  const raw = [
+    { id: 'a1', at, action: 'deleted', kind: 'shelf', name: 'Old shelf', itemId: 's1', entryId: 'd1' },
+    { id: 'a2', at, action: 'restored', kind: 'board', name: 'Big board', itemId: 'p1', entryId: 'd2' },
+    { id: 'a3', at, action: 'updated', kind: 'board', name: 'Bad action', itemId: 'p2' },
+    { id: 'a4', at, action: 'deleted', kind: 'card', name: 'Bad kind', itemId: 'c1' },
+    { id: 'a5', at: 'not a date', action: 'deleted', kind: 'folder', name: 'No date', itemId: 'f1' },
+  ];
+  const log = cleanOrgActivity(raw);
+  assert.equal(log.length, 2);
+  assert.equal(log[0].action, 'deleted');
+  assert.equal(log[0].kind, 'shelf');
+  assert.equal(log[0].name, 'Old shelf');
+  assert.equal(log[0].itemId, 's1');
+  assert.equal(log[1].action, 'restored');
+  const many = Array.from({ length: ACTIVITY_MAX + 4 }, (_, i) => ({
+    at, action: 'deleted', kind: 'board', name: 'Board ' + i, itemId: 'p' + i,
+  }));
+  const kept = cleanOrgActivity(many);
+  assert.equal(kept.length, ACTIVITY_MAX);
+  assert.equal(kept[0].name, 'Board 4');
+  const saved = normalize({ binders: [], notebooks: [], inbox: { notes: [] }, activity: raw }, { sample: () => null, cleanLinks: (links) => links || [] });
+  assert.equal(saved.activity.length, 2);
+  const old = normalize({ binders: [], notebooks: [], inbox: { notes: [] } }, { sample: () => null, cleanLinks: (links) => links || [] });
+  assert.deepEqual(old.activity, []);
 });

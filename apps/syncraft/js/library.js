@@ -99,3 +99,60 @@ export function shelfRows(doc) {
   rows.push({ shelf: null, binders: doc.notebooks.filter((nb) => !nb.binderId) });
   return rows;
 }
+
+// A binder colour is a plain hex value. Any other value keeps the old colour.
+export function setBinderColor(doc, notebookId, color) {
+  const notebook = doc.notebooks.find((nb) => nb.id === notebookId);
+  if (!notebook) return false;
+  if (!/^#[0-9a-f]{6}$/i.test(String(color))) return false;
+  if (notebook.color === color) return false;
+  notebook.color = color;
+  return true;
+}
+
+// The entries one Put back on a board brings back: the board first, then each
+// deleted sub-board under it, parents before their own sub-boards.
+export function boardRestoreBranch(entries, rootEntryId) {
+  const list = Array.isArray(entries) ? entries : [];
+  const root = list.find((entry) => entry && entry.id === rootEntryId && entry.kind === 'board' && entry.item && entry.item.id);
+  if (!root) return [];
+  const out = [root];
+  const seen = new Set([root.item.id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const entry of list) {
+      if (!entry || entry.kind !== 'board' || !entry.item || !entry.item.id || seen.has(entry.item.id)) continue;
+      if (entry.item.parentId && seen.has(entry.item.parentId)) {
+        out.push(entry);
+        seen.add(entry.item.id);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+// The room the Deleted list takes: the bytes of its saved JSON.
+export function deletedBytes(data) {
+  const list = Array.isArray(data && data.deleted) ? data.deleted : [];
+  if (!list.length) return 0;
+  try {
+    const text = JSON.stringify(list);
+    return typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length;
+  } catch {
+    return 0;
+  }
+}
+
+// A short size for the Deleted list line: B, KB or MB.
+export function formatBytes(value) {
+  const n = Math.max(0, Number(value) || 0);
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) {
+    const kb = n / 1024;
+    return (kb >= 10 ? Math.round(kb) : Math.round(kb * 10) / 10) + ' KB';
+  }
+  const mb = n / (1024 * 1024);
+  return (mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10) + ' MB';
+}

@@ -38,6 +38,7 @@ export const TITLE_MAX = 128;
 export const HISTORY_MAX = 40;
 export const HISTORY_SNAPSHOT_MAX = 120000;
 export const DELETED_MAX = 80;
+export const ACTIVITY_MAX = 200;
 
 export function isoTime(value, fallback = '') {
   if (value == null || value === '') return fallback;
@@ -325,11 +326,37 @@ export function cleanOrgDeleted(raw, now = new Date().toISOString(), cleanLinks 
   return out;
 }
 
+// The library's recent deletes and restores. The Calendar reads this log, so a
+// delete stays on the calendar after the item leaves the Deleted list.
+export function cleanOrgActivity(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(-ACTIVITY_MAX)) {
+    if (!item || typeof item !== 'object') continue;
+    const at = isoTime(item.at, '');
+    if (!at) continue;
+    const kind = String(item.kind || '');
+    if (!['shelf', 'binder', 'folder', 'board'].includes(kind)) continue;
+    const action = item.action === 'deleted' || item.action === 'restored' ? item.action : '';
+    if (!action) continue;
+    out.push({
+      id: item.id ? String(item.id).slice(0, 64) : uid(),
+      at,
+      action,
+      kind,
+      name: truncateTitle(item.name) || 'Untitled',
+      itemId: String(item.itemId || '').slice(0, 64),
+      entryId: String(item.entryId || '').slice(0, 64),
+    });
+  }
+  return out;
+}
+
 export function normalize(raw, deps) {
   const makeSample = (deps && deps.sample) || null;
   const cleanLinks = (deps && deps.cleanLinks) || null;
-  const out = { binders: [], notebooks: [], inbox: { notes: [] }, deleted: [] };
-  if (!raw || typeof raw !== 'object') return makeSample ? makeSample() : { binders: [], notebooks: [], inbox: { notes: [] }, deleted: [] };
+  const out = { binders: [], notebooks: [], inbox: { notes: [] }, deleted: [], activity: [] };
+  if (!raw || typeof raw !== 'object') return makeSample ? makeSample() : { binders: [], notebooks: [], inbox: { notes: [] }, deleted: [], activity: [] };
   const now = new Date().toISOString();
   out.binders = (Array.isArray(raw.binders) ? raw.binders : [])
     .filter((b) => b && b.id && b.name)
@@ -350,6 +377,7 @@ export function normalize(raw, deps) {
     deleted: cleanDeleted(raw.inbox && raw.inbox.deleted),
   });
   out.deleted = cleanOrgDeleted(raw.deleted, now, cleanLinks);
+  out.activity = cleanOrgActivity(raw.activity);
       if (!out.notebooks.length) {
     out.binders = [];
   }

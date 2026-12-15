@@ -2,13 +2,13 @@
 // Notes, pages and boards live in this browser only. Export makes a copy.
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
-import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=4';
+import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=5';
 import { mapBook } from './core/book-map.js?v=16';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments, isoTime, cleanHistory, HISTORY_MAX, HISTORY_SNAPSHOT_MAX, DELETED_MAX } from './model.js?v=32';
-import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments, isoTime, cleanHistory, HISTORY_MAX, HISTORY_SNAPSHOT_MAX, DELETED_MAX, ACTIVITY_MAX } from './model.js?v=33';
+import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setBinderColor, setShelfNote, shelfRows, boardRestoreBranch, deletedBytes, formatBytes } from './library.js?v=2';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=44';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
@@ -2042,7 +2042,9 @@ function orgDeletedHeld(entry) {
   const item = (entry && entry.item) || {};
   const cardCount = (pages) => pages.reduce((sum, page) => sum + (page.notes || []).length, 0);
   if (entry.kind === 'board') {
-    return plural((item.notes || []).length, 'card') + ' · ' + plural((item.links || []).length, 'string');
+    const subs = boardRestoreBranch(data.deleted, entry.id).length - 1;
+    return plural((item.notes || []).length, 'card') + ' · ' + plural((item.links || []).length, 'string')
+      + (subs ? ' · +' + plural(subs, 'sub-board') : '');
   }
   if (entry.kind === 'folder') {
     const pages = item.pages || [];
@@ -2090,7 +2092,8 @@ function renderDeletedPanel() {
       <span class="deleted-acts">${history}<button type="button" class="deleted-act put" data-org-undelete="${esc(entry.id)}">Put back</button></span>
     </div>`;
   }).join('');
-  const clear = '<div class="deleted-clear-row"><button type="button" class="deleted-act" data-deleted-clear title="Remove every item in this list">Clear all</button></div>';
+  const bytes = deletedBytes(data);
+  const clear = `<div class="deleted-clear-row"><span class="deleted-size" title="${esc(plural(entries.length, 'item') + ' · ' + bytes + ' bytes')}">Takes about ${esc(formatBytes(bytes))}</span><button type="button" class="deleted-act" data-deleted-clear title="Remove every item in this list">Clear all</button></div>`;
   el.innerHTML = clear + `<div class="deleted-rows">${rows}</div>`;
 }
 
@@ -3131,7 +3134,43 @@ function calendarEvents(cards) {
     const what = entry.kind === 'string' ? 'String deleted' : 'Deleted';
     out.push({ at: entry.at, type: 'deleted', label: what, title: entry.label || 'Deleted item', color: '#94a3b8', deleted: true });
   }
+  for (const ev of Array.isArray(data.activity) ? data.activity : []) {
+    const what = ORG_DELETE_NAME[ev.kind] || 'Item';
+    out.push({
+      at: ev.at,
+      type: ev.action === 'restored' ? 'restored' : 'deleted',
+      label: what + (ev.action === 'restored' ? ' restored' : ' deleted'),
+      title: ev.name || what,
+      libId: ev.id,
+      libKind: ev.kind,
+      libAction: ev.action,
+      libItemId: ev.itemId || '',
+      libEntryId: ev.entryId || '',
+      color: ev.action === 'restored' ? '#2f9e44' : '#94a3b8',
+    });
+  }
   return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
+function openCalendarLibraryHit(logId) {
+  const ev = (Array.isArray(data.activity) ? data.activity : []).find((item) => item.id === logId);
+  if (!ev) {
+    toast('That library entry is no longer recorded.');
+    return;
+  }
+  const what = ORG_DELETE_NAME[ev.kind] || 'Item';
+  const name = '“' + (ev.name || 'Untitled') + '”';
+  if (ev.action === 'deleted') {
+    const list = Array.isArray(data.deleted) ? data.deleted : [];
+    const entry = list.find((item) => item.id === ev.entryId)
+      || list.find((item) => item.kind === ev.kind && item.item && item.item.id === ev.itemId);
+    if (entry) propsOrgDeletedEntry(entry.id);
+    else toast(what + ' ' + name + ' is not in the Deleted list now.');
+    return;
+  }
+  const live = ev.kind === 'board' ? Boolean(findPage(ev.itemId)) : Boolean(orgEntity(ev.kind, ev.itemId));
+  if (live) openProperties({ kind: ev.kind, id: ev.itemId });
+  else toast(what + ' ' + name + ' is not in the library now.');
 }
 
 function calendarHtml(cards) {
@@ -3157,14 +3196,20 @@ function calendarHtml(cards) {
     const cls = 'cal-day' + (hits.length ? ' has' : '') + (day === today.getDate() ? ' today' : '');
     const title = hits.map((item) => item.label + ' · ' + truncateTitle(item.title)).join(', ');
     const firstHit = hits[0];
-    const attr = firstHit && !firstHit.deleted && firstHit.noteId ? ` data-cal-open="${esc(firstHit.noteId)}"` : hits.length ? ' data-cal-props="1"' : '';
+    const attr = firstHit
+      ? firstHit.libId
+        ? ` data-cal-lib="${esc(firstHit.libId)}"`
+        : !firstHit.deleted && firstHit.noteId
+          ? ` data-cal-open="${esc(firstHit.noteId)}"`
+          : ' data-cal-props="1"'
+      : '';
     cells.push(`<button type="button" class="${cls}"${attr} title="${esc(title)}"><b>${day}</b>${hits.length ? '<span class="cal-dot"></span>' : ''}</button>`);
   }
   while (cells.length % 7) cells.push('<button type="button" class="cal-day blank" disabled></button>');
   const monthName = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<span>${day}</span>`).join('');
   const list = dates.map((item) => {
-    const attr = item.deleted ? ' data-cal-props="1"' : ` data-cal-open="${esc(item.noteId)}"`;
+    const attr = item.libId ? ` data-cal-lib="${esc(item.libId)}"` : item.deleted ? ' data-cal-props="1"' : ` data-cal-open="${esc(item.noteId)}"`;
     const when = item.dateOnly || calendarWhen(item.at);
     const title = truncateTitle(item.title);
     return `
@@ -3173,8 +3218,12 @@ function calendarHtml(cards) {
       <span class="cal-what"><b>${esc(item.label)}</b> · ${esc(title)}</span>
     </button>`;
   }).join('');
+  const libCount = dates.filter((item) => item.libId).length;
+  const headText = dates.length
+    ? `${dates.length} ${dates.length === 1 ? 'entry' : 'entries'}${libCount ? ' · board and library' : ' on this board'}`
+    : 'No activity or date lines yet.';
   return `<div class="cal-wrap">
-    <div class="cal-head"><b>${esc(monthName)}</b><span>${dates.length ? dates.length + (dates.length === 1 ? ' entry' : ' entries') + ' on this board' : 'No activity or date lines yet.'}</span></div>
+    <div class="cal-head"><b>${esc(monthName)}</b><span>${esc(headText)}</span></div>
     <div class="cal-grid cal-week">${week}</div>
     <div class="cal-grid">${cells.join('')}</div>
     ${list ? `<div class="cal-list">${list}</div>` : ''}
@@ -4457,15 +4506,19 @@ function renderSearchResults(query) {
   }).join('');
 }
 
+function openSearchWith(query) {
+  if (!searchDialog.open) searchDialog.showModal();
+  searchAllEl.value = query || '';
+  renderSearchResults(searchAllEl.value);
+  setTimeout(() => searchAllEl.focus(), 0);
+}
+
 function openSearch() {
   if (searchDialog.open) {
     searchAllEl.focus();
     return;
   }
-  searchDialog.showModal();
-  searchAllEl.value = '';
-  renderSearchResults('');
-  setTimeout(() => searchAllEl.focus(), 0);
+  openSearchWith('');
 }
 
 function openSearchHit(kind, id) {
@@ -4487,8 +4540,108 @@ function openSearchHit(kind, id) {
   else if (kind === 'note') openNoteCard(id);
 }
 
+// The sidebar search reads the whole library: every board and every card,
+// with one click to open a hit.
+function searchSnippet(note, q) {
+  const raw = [note.title, note.text, note.info, ...(Array.isArray(note.tags) ? note.tags : [])]
+    .filter(Boolean).join(' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const at = raw.toLowerCase().indexOf(q);
+  if (at < 0) return '';
+  const from = Math.max(0, at - 28);
+  const to = Math.min(raw.length, at + q.length + 48);
+  return (from > 0 ? '…' : '') + raw.slice(from, to) + (to < raw.length ? '…' : '');
+}
+
+function librarySearchResults(q) {
+  const boards = [];
+  for (const entry of allPages()) {
+    if (!searchMatch(entry.page.name, q)) continue;
+    boards.push({
+      id: entry.page.id,
+      name: entry.page.name,
+      sub: Boolean(entry.page.parentId),
+      path: placeOf(entry.page.id),
+    });
+  }
+  const cards = [];
+  const addNotes = (notes, where) => {
+    for (const note of notes || []) {
+      if (!searchMatch(searchNoteText(note), q)) continue;
+      const title = displayTitle(note);
+      cards.push({
+        id: note.id,
+        kind: note.class === 'index' ? 'group' : 'note',
+        kindLabel: noteKindLabel(note),
+        title,
+        meta: where,
+        snippet: searchMatch(title, q) ? '' : searchSnippet(note, q),
+      });
+    }
+  };
+  for (const entry of allPages()) addNotes(entry.page.notes, placeOf(entry.page.id));
+  addNotes(data.inbox.notes, 'Inbox');
+  return { boards, cards };
+}
+
+function librarySearchHtml(q) {
+  const { boards, cards } = librarySearchResults(q);
+  const total = boards.length + cards.length;
+  if (!total) return `<p class="empty-hint">No cards or boards match “${esc(searchEl.value.trim())}”.</p>`;
+  const head = (label, count) => `<div class="tree-search-head"><span>${label}</span><span>${count}</span></div>`;
+  let html = '<div class="tree-search">';
+  html += `<p class="tree-search-sum">${total} result${total === 1 ? '' : 's'} · ${plural(boards.length, 'board')} · ${plural(cards.length, 'card')}</p>`;
+  if (boards.length) {
+    html += head('Boards', boards.length);
+    html += boards.slice(0, 12).map((hit) => `<button type="button" class="tree-hit" data-lib-hit="board" data-lib-id="${esc(hit.id)}">
+      <span class="tree-hit-kind">${hit.sub ? 'Sub-board' : 'Board'}</span>
+      <b>${searchMark(hit.name, q)}</b>
+      <span class="tree-hit-meta">${esc(hit.path)}</span>
+    </button>`).join('');
+    if (boards.length > 12) html += `<p class="empty-hint">and ${boards.length - 12} more boards. Use Search all work.</p>`;
+  }
+  if (cards.length) {
+    html += head('Cards', cards.length);
+    html += cards.slice(0, 14).map((hit) => `<button type="button" class="tree-hit" data-lib-hit="${hit.kind}" data-lib-id="${esc(hit.id)}">
+      <span class="tree-hit-kind">${esc(hit.kindLabel)}</span>
+      <b>${searchMark(hit.title, q)}</b>
+      <span class="tree-hit-meta">${esc(hit.meta)}</span>
+      ${hit.snippet ? `<span class="tree-hit-meta">${searchMark(hit.snippet, q)}</span>` : ''}
+    </button>`).join('');
+    if (cards.length > 14) html += `<p class="empty-hint">and ${cards.length - 14} more cards. Use Search all work.</p>`;
+  }
+  html += `<button type="button" class="tree-search-more" data-lib-search-all="1">Search all work for “${esc(searchEl.value.trim())}”</button>`;
+  return html + '</div>';
+}
+
+function openLibraryHit(kind, id) {
+  if (kind === 'board') {
+    selectPage(id);
+  } else {
+    const hit = findNoteEverywhere(id);
+    if (!hit) {
+      toast('That card is not in the library now.');
+      return;
+    }
+    if (hit.page) selectPage(hit.page.id);
+    else selectInbox();
+    if (kind === 'group') openIndex(id);
+    else openNoteCard(id);
+  }
+  searchEl.value = '';
+  renderTree();
+  if (sidebarIsFolded()) closeSidebar();
+}
+
 function renderTree() {
   const q = searchEl.value.trim().toLowerCase();
+  if (q) {
+    treeEl.innerHTML = librarySearchHtml(q);
+    updateTreeTools();
+    return;
+  }
   const match = (s) => !q || String(s).toLowerCase().includes(q);
   const notebookVisible = (nb) =>
     !q || match(nb.name) || nb.sections.some((s) => match(s.name) || s.pages.some((p) => match(p.name)));
@@ -4512,6 +4665,7 @@ function renderTree() {
       <span class="form-tag">Shelf</span>
       <span class="acts">
         <button data-act="add-notebook" data-id="${esc(binder.id)}" title="New binder in this shelf" aria-label="New binder">+</button>
+        <button data-act="props-binder" data-id="${esc(binder.id)}" title="Shelf properties" aria-label="Shelf properties">ⓘ</button>
         <button data-act="rename-binder" data-id="${esc(binder.id)}" title="Rename shelf" aria-label="Rename shelf">✎</button>
         <button class="danger" data-act="del-binder" data-id="${esc(binder.id)}" title="Delete shelf" aria-label="Delete shelf">×</button>
       </span>
@@ -4779,6 +4933,7 @@ function notebookRow(nb, q, depth) {
     <span class="form-tag">Binder</span>
     <span class="acts">
       <button data-act="add-section" data-id="${esc(nb.id)}" title="New folder" aria-label="New folder">+</button>
+      <button data-act="props-notebook" data-id="${esc(nb.id)}" title="Binder properties" aria-label="Binder properties">ⓘ</button>
       <button data-act="rename-notebook" data-id="${esc(nb.id)}" title="Rename binder" aria-label="Rename binder">✎</button>
       <button class="danger" data-act="del-notebook" data-id="${esc(nb.id)}" title="Delete binder" aria-label="Delete binder">×</button>
     </span>
@@ -4802,6 +4957,7 @@ function sectionRow(nb, section, q, depth) {
     <span class="form-tag">Folder</span>
     <span class="acts">
       <button data-act="add-page" data-id="${esc(section.id)}" title="New page" aria-label="New page">+</button>
+      <button data-act="props-section" data-id="${esc(section.id)}" title="Folder properties" aria-label="Folder properties">ⓘ</button>
       <button data-act="rename-section" data-id="${esc(section.id)}" title="Rename folder" aria-label="Rename folder">✎</button>
       <button class="danger" data-act="del-section" data-id="${esc(section.id)}" title="Delete folder" aria-label="Delete folder">×</button>
     </span>
@@ -7337,6 +7493,15 @@ function selectPage(id) {
 }
 
 treeEl.addEventListener('click', (event) => {
+  const libHit = event.target.closest('[data-lib-hit]');
+  if (libHit) {
+    openLibraryHit(libHit.dataset.libHit, libHit.dataset.libId);
+    return;
+  }
+  if (event.target.closest('[data-lib-search-all]')) {
+    openSearchWith(searchEl.value);
+    return;
+  }
   const act = event.target.closest('[data-act]');
   if (act) {
     event.stopPropagation();
@@ -7437,6 +7602,9 @@ function handleAct(act, id) {
   else if (act === 'add-notebook') addNotebook(id || null);
   else if (act === 'add-section') addSection(id);
   else if (act === 'add-page') addPage(id);
+  else if (act === 'props-shelf' || act === 'props-binder') openProperties({ kind: 'shelf', id });
+  else if (act === 'props-notebook') openProperties({ kind: 'binder', id });
+  else if (act === 'props-section') openProperties({ kind: 'folder', id });
   else if (act === 'rename-binder') renameThing('shelf', data.binders.find((b) => b.id === id));
   else if (act === 'rename-notebook') renameThing('binder', data.notebooks.find((n) => n.id === id));
   else if (act === 'rename-section') renameThing('folder', findSection(id));
@@ -7564,22 +7732,45 @@ async function renameThing(kind, thing) {
 
 const ORG_DELETE_NAME = { shelf: 'Shelf', binder: 'Binder', folder: 'Folder', board: 'Board' };
 
+// A short log of library deletes and restores. The Calendar reads it, so an
+// entry stays on the calendar after the item leaves the Deleted list.
+function logOrgActivity(action, entry, at) {
+  if (!entry || !entry.item) return;
+  if (!Array.isArray(data.activity)) data.activity = [];
+  data.activity.push({
+    id: uid(),
+    at: at || nowIso(),
+    action,
+    kind: entry.kind,
+    name: truncateTitle(entry.item.name) || ORG_DELETE_NAME[entry.kind] || 'Item',
+    itemId: entry.item.id || '',
+    entryId: entry.id || '',
+  });
+  if (data.activity.length > ACTIVITY_MAX) data.activity.splice(0, data.activity.length - ACTIVITY_MAX);
+}
+
 // Keep a deleted shelf, binder, folder or board with all it holds, so the
 // library can put the whole branch back.
 function archiveOrgItem(kind, item, extra = {}) {
   if (!item || !item.id) return;
   if (!Array.isArray(data.deleted)) data.deleted = [];
   const copy = copyObject(item);
+  const at = nowIso();
   const name = truncateTitle(copy.name) || ORG_DELETE_NAME[kind] || 'Item';
-  data.deleted.push({
+  if (!Array.isArray(copy.history)) copy.history = [];
+  copy.history.push({ id: uid(), at, action: 'deleted', label: 'Left the library', fields: [] });
+  if (copy.history.length > HISTORY_MAX) copy.history.splice(0, copy.history.length - HISTORY_MAX);
+  const entry = {
     id: uid(),
-    at: nowIso(),
+    at,
     kind,
     label: 'Deleted ' + kind + ' · ' + name,
     item: copy,
     ...extra,
-  });
+  };
+  data.deleted.push(entry);
   if (data.deleted.length > DELETED_MAX) data.deleted.splice(0, data.deleted.length - DELETED_MAX);
+  logOrgActivity('deleted', entry, at);
 }
 
 // Put one deleted shelf, binder, folder or board back where it sat. A folder
@@ -7588,14 +7779,16 @@ function archiveOrgItem(kind, item, extra = {}) {
 function restoreOrgDeleted(entryId) {
   const list = Array.isArray(data.deleted) ? data.deleted : [];
   const at = list.findIndex((item) => item.id === entryId);
-  if (at < 0) return;
+  if (at < 0) return false;
   const entry = list[at];
   const item = entry.item;
-  if (!item || !item.id) return;
-  const putAt = (arr, index) => {
+  if (!item || !item.id) return false;
+  const restoreNow = nowIso();
+  const putAt = (arr, index, thing) => {
     const pos = Math.max(0, Math.min(Number.isInteger(index) ? index : arr.length, arr.length));
-    arr.splice(pos, 0, item);
+    arr.splice(pos, 0, thing);
   };
+  let restored = [];
   let extra = '';
   if (entry.kind === 'shelf') {
     if (data.binders.some((b) => b.id === item.id)) {
@@ -7603,7 +7796,7 @@ function restoreOrgDeleted(entryId) {
       return false;
     }
     mark('Put back shelf ' + (item.name || ''), 'restored');
-    putAt(data.binders, entry.index);
+    putAt(data.binders, entry.index, item);
     let attached = 0;
     for (const nbId of entry.binderIds || []) {
       const nb = data.notebooks.find((n) => n.id === nbId);
@@ -7614,6 +7807,7 @@ function restoreOrgDeleted(entryId) {
     }
     if (attached) extra = ' ' + attached + ' binder' + (attached === 1 ? '' : 's') + ' moved back on it.';
     expanded.add('binder:' + item.id);
+    restored = [entry];
   } else if (entry.kind === 'binder') {
     if (data.notebooks.some((n) => n.id === item.id)) {
       toast('That binder is already in the library.');
@@ -7621,8 +7815,9 @@ function restoreOrgDeleted(entryId) {
     }
     mark('Put back binder ' + (item.name || ''), 'restored');
     if (item.binderId && !data.binders.some((b) => b.id === item.binderId)) item.binderId = null;
-    putAt(data.notebooks, entry.index);
+    putAt(data.notebooks, entry.index, item);
     expanded.add('nb:' + item.id);
+    restored = [entry];
   } else if (entry.kind === 'folder') {
     if (data.notebooks.some((n) => (n.sections || []).some((s) => s.id === item.id))) {
       toast('That folder is already in the library.');
@@ -7635,17 +7830,18 @@ function restoreOrgDeleted(entryId) {
     }
     mark('Put back folder ' + (item.name || ''), 'restored');
     if (!Array.isArray(book.sections)) book.sections = [];
-    putAt(book.sections, entry.index);
+    putAt(book.sections, entry.index, item);
     expanded.add('nb:' + book.id);
     expanded.add('sec:' + item.id);
+    restored = [entry];
   } else if (entry.kind === 'board') {
     if (findPage(item.id)) {
       toast('That board is already in the library.');
       return false;
     }
-    const book = data.notebooks.find((n) => n.id === entry.notebookId);
-    const section = book && (book.sections || []).find((s) => s.id === entry.sectionId);
-    if (!book || !section) {
+    const rootBook = data.notebooks.find((n) => n.id === entry.notebookId);
+    const rootSection = rootBook && (rootBook.sections || []).find((s) => s.id === entry.sectionId);
+    if (!rootBook || !rootSection) {
       toast('Put its folder back first.');
       return false;
     }
@@ -7655,17 +7851,45 @@ function restoreOrgDeleted(entryId) {
       toast('Put its parent board back first.');
       return false;
     }
-    mark('Put back board ' + (item.name || ''), 'restored');
-    if (!Array.isArray(section.pages)) section.pages = [];
-    if (item.parentId && !findPage(item.parentId)) item.parentId = null;
-    putAt(section.pages, entry.index);
+    // One Put back brings the board and its deleted sub-boards back together.
+    const branch = boardRestoreBranch(list, entry.id);
+    mark(branch.length > 1
+      ? 'Put back ' + plural(branch.length, 'board')
+      : 'Put back board ' + (item.name || ''), 'restored');
+    const done = [];
+    let stayed = 0;
+    for (const part of branch) {
+      const thing = part.item;
+      let book = data.notebooks.find((n) => n.id === part.notebookId);
+      let section = book && (book.sections || []).find((s) => s.id === part.sectionId);
+      if (part === entry) {
+        book = rootBook;
+        section = rootSection;
+      }
+      if (!book || !section || !thing || !thing.id || findPage(thing.id)) {
+        if (part !== entry) stayed += 1;
+        continue;
+      }
+      if (!Array.isArray(section.pages)) section.pages = [];
+      putAt(section.pages, part.index, thing);
+      if (thing.parentId && !findPage(thing.parentId)) thing.parentId = null;
+      expanded.add('nb:' + book.id);
+      expanded.add('sec:' + section.id);
+      done.push(part);
+    }
     fixBoardParents(data);
-    expanded.add('nb:' + book.id);
-    expanded.add('sec:' + section.id);
+    const subs = done.length - 1;
+    if (subs) extra = ' ' + plural(subs, 'sub-board') + ' put back with it.';
+    if (stayed) extra += ' ' + plural(stayed, 'sub-board') + ' stayed in Deleted: put ' + (stayed === 1 ? 'its' : 'their') + ' folder back first.';
+    restored = done;
   } else {
     return false;
   }
-  list.splice(at, 1);
+  for (const done of restored) {
+    const idx = list.indexOf(done);
+    if (idx >= 0) list.splice(idx, 1);
+    logOrgActivity('restored', done, restoreNow);
+  }
   persist();
   renderAll();
   toast((ORG_DELETE_NAME[entry.kind] || 'Item') + ' put back.' + extra);
@@ -12519,6 +12743,7 @@ function openBoardMenu(x, y, id) {
     ? `<button type="button" role="menuitem" data-board-move="${esc(id)}" data-board-target="">Make top board</button>`
     : '';
   boardMenuEl.innerHTML = `<p class="menu-head">${esc(truncateTitle(hit.page.name))}</p>
+    <button type="button" role="menuitem" data-board-props="${esc(id)}">Properties…</button>
     <button type="button" role="menuitem" data-board-new-sub="${esc(id)}">New sub-board</button>
     <button type="button" role="menuitem" data-board-rename="${esc(id)}">Rename…</button>
     <hr>
@@ -12575,6 +12800,7 @@ function openOrgMenu(x, y, kind, id) {
   if (!treeMenuEl.hidden) closeTreeMenu();
   boardMenuId = null;
   const rows = [`<p class="menu-head">${esc(truncateTitle(item.name))}</p>`];
+  rows.push(`<button type="button" role="menuitem" data-org-props="${esc(id)}" data-org-kind="${kind}">Properties…</button>`);
   rows.push(`<button type="button" role="menuitem" data-org-rename="${esc(id)}" data-org-kind="${kind}">Rename…</button>`);
   if (kind === 'folder') {
     const owner = data.notebooks.find((nb) => (nb.sections || []).some((s) => s.id === id));
@@ -12671,18 +12897,27 @@ function moveBinderTo(notebookId, shelfId) {
   toast(shelf ? 'Binder moved to ' + shelf.name + '.' : 'Binder lifted off its shelf.');
 }
 
-function setShelfColour(shelfId, color) {
-  const shelf = orgEntity('shelf', shelfId);
-  if (!shelf || shelf.color === color) return;
+function setOrgColour(kind, id, color) {
+  const item = orgEntity(kind, id);
+  if (!item) return;
+  if (kind !== 'shelf' && kind !== 'binder') return;
+  const now = item.color || (kind === 'shelf' ? '#ffd166' : '#6fb3ff');
+  if (now === color) return;
   const drop = startOrgChange();
-  if (!setShelfColor(data, shelfId, color)) {
+  const ok = kind === 'shelf' ? setShelfColor(data, id, color) : setBinderColor(data, id, color);
+  if (!ok) {
     drop();
     return;
   }
   persist();
   renderAll();
   renderSection();
-  toast('Shelf colour set.');
+  if ($('props-dialog')?.open) propsOrg(kind, id);
+  toast((ORG_DELETE_NAME[kind] || 'Item') + ' colour set.');
+}
+
+function setShelfColour(shelfId, color) {
+  setOrgColour('shelf', shelfId, color);
 }
 
 async function noteShelf(shelfId) {
@@ -12698,6 +12933,7 @@ async function noteShelf(shelfId) {
   persist();
   renderAll();
   renderSection();
+  if ($('props-dialog')?.open) propsOrg('shelf', shelfId);
   toast(next.trim() ? 'Shelf note saved.' : 'Shelf note cleared.');
 }
 
@@ -17564,8 +17800,138 @@ function propsOrgDeletedEntry(entryId) {
     const pages = sections.flatMap((section) => section.pages || []);
     rows.push(propRow('Holds', esc(plural(sections.length, 'folder') + ' · ' + plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'))));
   }
-  const history = propHistoryBlock(item, 'deleted');
+  const history = propHistoryBlock(orgHistoryObj(item, what), 'deleted');
   propsShell('Deleted ' + what.toLowerCase(), 'Deleted ' + formatStamp(entry.at) + '. ' + (entry.label || ''), close + put + rows.filter(Boolean).join('') + history);
+}
+
+// Old objects may have a born time but no log yet. Show that first row so
+// every shelf, binder and folder has a history at a glance.
+function orgHistoryObj(item, what) {
+  if (Array.isArray(item.history) && item.history.length) return item;
+  if (!item.createdAt) return item;
+  return { ...item, history: [{ id: 'born-' + item.id, at: item.createdAt, action: 'created', label: what }] };
+}
+
+function orgPlaceText(kind, item) {
+  if (kind === 'shelf') {
+    const at = data.binders.findIndex((b) => b.id === item.id);
+    return at >= 0 ? `Top of the library · shelf ${at + 1} of ${data.binders.length}` : 'Top of the library';
+  }
+  if (kind === 'binder') {
+    const owner = item.binderId ? data.binders.find((b) => b.id === item.binderId) : null;
+    return owner ? `On shelf “${owner.name}”` : 'Loose binder · no shelf';
+  }
+  if (kind === 'folder') {
+    const nb = data.notebooks.find((n) => (n.sections || []).some((s) => s.id === item.id));
+    if (!nb) return '';
+    const shelf = nb.binderId ? data.binders.find((b) => b.id === nb.binderId) : null;
+    return [shelf ? 'shelf “' + shelf.name + '”' : '', 'binder “' + nb.name + '”'].filter(Boolean).join(' › ');
+  }
+  return '';
+}
+
+function orgHolds(kind, item) {
+  const countCards = (pages) => pages.reduce((sum, page) => sum + (page.notes || []).length, 0);
+  if (kind === 'shelf') {
+    const binders = data.notebooks.filter((nb) => nb.binderId === item.id);
+    const folders = binders.reduce((sum, nb) => sum + (nb.sections || []).length, 0);
+    const pages = binders.flatMap((nb) => (nb.sections || []).flatMap((sec) => sec.pages || []));
+    return {
+      summary: plural(binders.length, 'binder') + ' · ' + plural(folders, 'folder') + ' · ' + plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'),
+      empty: 'No binder on this shelf yet.',
+      items: binders.map((nb) => {
+        const list = (nb.sections || []).flatMap((sec) => sec.pages || []);
+        return {
+          open: 'binder', id: nb.id, name: nb.name,
+          meta: plural((nb.sections || []).length, 'folder') + ' · ' + plural(list.length, 'board'),
+        };
+      }),
+    };
+  }
+  if (kind === 'binder') {
+    const folders = item.sections || [];
+    const pages = folders.flatMap((sec) => sec.pages || []);
+    return {
+      summary: plural(folders.length, 'folder') + ' · ' + plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'),
+      empty: 'No folder in this binder yet.',
+      items: folders.map((sec) => ({
+        open: 'folder', id: sec.id, name: sec.name,
+        meta: plural((sec.pages || []).length, 'board'),
+      })),
+    };
+  }
+  if (kind === 'folder') {
+    const pages = item.pages || [];
+    const depthOf = (page) => {
+      let depth = 0;
+      let parent = page.parentId || null;
+      const seen = new Set([page.id]);
+      while (parent && !seen.has(parent) && depth < 6) {
+        seen.add(parent);
+        const holder = pages.find((p) => p.id === parent);
+        if (!holder) break;
+        depth += 1;
+        parent = holder.parentId || null;
+      }
+      return depth;
+    };
+    return {
+      summary: plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'),
+      empty: 'No board in this folder yet.',
+      items: pages.map((page) => {
+        const depth = depthOf(page);
+        return {
+          board: true, id: page.id, name: (depth ? '↳ '.repeat(depth) : '') + page.name,
+          meta: plural((page.notes || []).length, 'card') + ' · ' + plural((page.links || []).length, 'string'),
+        };
+      }),
+    };
+  }
+  return { summary: '', empty: '', items: [] };
+}
+
+function propOrgColourRow(kind, item) {
+  if (kind !== 'shelf' && kind !== 'binder') return '';
+  const fallback = kind === 'shelf' ? '#ffd166' : '#6fb3ff';
+  const now = item.color || fallback;
+  const swatches = COLORS.map((name) => {
+    const hex = NOTE_HEX[name] || fallback;
+    return `<button type="button" class="prop-swatch${hex === now ? ' on' : ''}" data-prop-org-color="${hex}" data-prop-org-kind="${kind}" data-prop-org-id="${esc(item.id)}" title="${name}" aria-label="${name}" style="--c:${hex}"></button>`;
+  }).join('');
+  return propRow('Colour', `<span class="prop-dot" style="background:${propsColor(now)}"></span><code>${esc(now)}</code><span class="prop-swatches">${swatches}</span>`);
+}
+
+// Properties of one shelf, binder or folder: its name, colour or note, its
+// dates and history, and a clickable list of what it holds.
+function propsOrg(kind, id) {
+  const item = orgEntity(kind, id);
+  if (!item) return;
+  const what = ORG_DELETE_NAME[kind] || 'Item';
+  const close = '<button type="button" class="prop-back" data-prop-close>← Close</button>';
+  const holds = orgHolds(kind, item);
+  const rows = [
+    propRow('Name', esc(truncateTitle(item.name) || 'Untitled')),
+    propRow('Kind', esc(what)),
+    propOrgColourRow(kind, item),
+    kind === 'shelf'
+      ? propRow('Note', `${item.note ? esc(item.note) : '<span class="prop-quiet">No note</span>'} <button type="button" class="prop-jump" data-prop-org-note="${esc(item.id)}">${item.note ? 'Change' : 'Add note'}</button>`)
+      : '',
+    propRow('Created', esc(formatStamp(item.createdAt))),
+    propRow('Modified', esc(formatStamp(item.updatedAt))),
+    propRow('Place', esc(orgPlaceText(kind, item))),
+    propRow('Holds', esc(holds.summary)),
+    propRow('Id', `<code>${shortCode(item.id)}</code> · ${esc(item.id)}`),
+  ].filter(Boolean).join('');
+  const list = holds.items.map((row, index) => `
+    <button type="button" class="prop-item" ${row.board ? `data-prop-board-open="${esc(row.id)}"` : `data-prop-org-open="${row.open}" data-prop-org-id="${esc(row.id)}"`}>
+      <span class="prop-num">${index + 1}</span>
+      <span class="prop-name">${esc(truncateTitle(row.name))}</span>
+      <span class="prop-meta">${esc(row.meta)}</span>
+    </button>`).join('');
+  const contents = `<div class="prop-list-head"><span>Contents</span><span>${holds.items.length}</span></div>`
+    + (list ? `<div class="prop-list">${list}</div>` : `<p class="prop-quiet">${esc(holds.empty)}</p>`);
+  const history = propHistoryBlock(orgHistoryObj(item, what), 'org');
+  propsShell(truncateTitle(item.name) || what, `${what} · what it holds, and its history.`, close + rows + contents + history);
 }
 
 function propsShell(title, sub, body) {
@@ -17583,7 +17949,12 @@ function openProperties(target) {
   if (kind === 'note') propsNote(target.id);
   else if (kind === 'link') propsLink(target.id);
   else if (kind === 'ink') propsInk(target.index);
-  else propsBoard();
+  else if (kind === 'shelf' || kind === 'binder' || kind === 'folder') propsOrg(kind, target.id);
+  else {
+    if (target && target.id && target.id !== 'inbox' && findPage(target.id)
+      && (active.kind !== 'page' || active.pageId !== target.id)) selectPage(target.id);
+    propsBoard();
+  }
 }
 
 function propsNote(id) {
@@ -17832,6 +18203,28 @@ propsDialogEl?.addEventListener('click', (event) => {
   }
   if (event.target.closest('[data-prop-close]')) {
     propsDialogEl.close();
+    return;
+  }
+  const orgColor = event.target.closest('[data-prop-org-color]');
+  if (orgColor) {
+    setOrgColour(orgColor.dataset.propOrgKind, orgColor.dataset.propOrgId, orgColor.dataset.propOrgColor);
+    return;
+  }
+  const orgNote = event.target.closest('[data-prop-org-note]');
+  if (orgNote) {
+    noteShelf(orgNote.dataset.propOrgNote);
+    return;
+  }
+  const orgOpen = event.target.closest('[data-prop-org-open]');
+  if (orgOpen) {
+    propsOrg(orgOpen.dataset.propOrgOpen, orgOpen.dataset.propOrgId);
+    return;
+  }
+  const boardOpen = event.target.closest('[data-prop-board-open]');
+  if (boardOpen) {
+    const id = boardOpen.dataset.propBoardOpen;
+    propsDialogEl.close();
+    if (findPage(id)) selectPage(id);
     return;
   }
   const orgPut = event.target.closest('[data-org-undelete]');
@@ -19111,6 +19504,21 @@ treeMenuEl.addEventListener('click', (event) => {
 });
 
 boardMenuEl.addEventListener('click', (event) => {
+  const orgProps = event.target.closest('[data-org-props]');
+  if (orgProps) {
+    const kind = orgProps.dataset.orgKind;
+    const id = orgProps.dataset.orgProps;
+    closeBoardMenu();
+    openProperties({ kind, id });
+    return;
+  }
+  const boardProps = event.target.closest('[data-board-props]');
+  if (boardProps) {
+    const id = boardProps.dataset.boardProps;
+    closeBoardMenu();
+    openProperties({ kind: 'board', id });
+    return;
+  }
   const orgRename = event.target.closest('[data-org-rename]');
   if (orgRename) {
     const kind = orgRename.dataset.orgKind;
@@ -19354,6 +19762,11 @@ sectionViewEl.addEventListener('click', (event) => {
     sheetSort = { key, dir: sheetSort.key === key ? -sheetSort.dir : 1 };
     persist();
     renderSection();
+    return;
+  }
+  const calLib = event.target.closest('[data-cal-lib]');
+  if (calLib) {
+    openCalendarLibraryHit(calLib.dataset.calLib);
     return;
   }
   const calProps = event.target.closest('[data-cal-props]');
