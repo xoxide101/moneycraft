@@ -2,7 +2,7 @@
 // The renderer takes the board context it reads, so this module keeps no app
 // state and the board module can draw a card at any time.
 
-import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=30';
+import { esc, truncateTitle, cleanTags, cleanTodos, DOC_KINDS, CHART_COLORS, CHART_TYPES, STAGE_LABEL } from './model.js?v=31';
 import { SVG_NS, strokeEl } from './ink.js?v=2';
 
 const RESIZE_DIRS = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];

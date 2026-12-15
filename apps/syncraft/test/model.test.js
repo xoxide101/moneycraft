@@ -2,7 +2,7 @@
 // list reads the same after a save and a load.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanList, cleanDoc, cleanNotes, cleanLinks, cleanAnchor, cleanMarks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX } from '../js/model.js';
+import { cleanList, cleanDoc, cleanNotes, cleanLinks, cleanAnchor, cleanMarks, sectionsFromText, inlineParts, plainMarks, truncateTitle, wordText, normalize, cleanHistory, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, HISTORY_MAX } from '../js/model.js';
 import { flowMap } from '../js/strings.js';
 
 test('a list keeps the heading flag of every row', () => {
@@ -421,6 +421,65 @@ test('a picture keeps its fit mode and place after a round trip', () => {
   assert.equal(notes[0].capture.picZoom, 1);
   const plain = cleanNotes([{ id: 'c2', class: 'note', text: 'No picture' }])[0];
   assert.equal(plain.capture, null);
+});
+
+test('an object keeps its created, changed and history stamps', () => {
+  const created = '2026-12-15T06:00:00.000Z';
+  const changed = '2026-12-15T07:00:00.000Z';
+  const notes = cleanNotes([{
+    id: 'c1', class: 'note', title: 'Stamp', text: 'One', createdAt: created, updatedAt: changed,
+    history: [
+      { id: 'e1', at: created, action: 'created', label: 'Card' },
+      { id: 'e2', at: changed, action: 'updated', label: 'words', fields: ['text'], snapshot: { title: 'Old', text: 'Old words' } },
+    ],
+  }]);
+  assert.equal(notes[0].createdAt, created);
+  assert.equal(notes[0].updatedAt, changed);
+  assert.equal(notes[0].history.length, 2);
+  assert.equal(notes[0].history[1].snapshot.text, 'Old words');
+  const plain = cleanNotes([{ id: 'c2', class: 'note', text: 'No stamp' }])[0];
+  assert.ok(plain.createdAt);
+  assert.equal(plain.createdAt, plain.updatedAt);
+});
+
+test('deleted cards and strings stay on the board with their history', () => {
+  const at = '2026-12-15T07:00:00.000Z';
+  const raw = {
+    binders: [],
+    notebooks: [{
+      id: 'n1', name: 'Book',
+      sections: [{ id: 's1', name: 'Part', pages: [{
+        id: 'p1', name: 'Board', createdAt: at, updatedAt: at, history: [{ id: 'b1', at, action: 'updated', label: 'Set the board name' }],
+        notes: [],
+        deleted: [
+          { id: 'd1', at, kind: 'card', label: 'Deleted card · Gone', item: { id: 'c1', class: 'note', title: 'Gone', text: 'Old words', createdAt: at, history: [{ id: 'h1', at, action: 'created', label: 'Card' }] }, links: [{ from: 'a', to: 'c1', createdAt: at }] },
+          { id: 'd2', at, kind: 'string', label: 'Deleted string #1', item: { from: 'a', to: 'b', no: 1, createdAt: at }, fromLabel: 'A', toLabel: 'B' },
+        ],
+      }] }],
+    }],
+    inbox: { notes: [] },
+  };
+  const saved = normalize(raw, { sample: () => null, cleanLinks: (links) => links || [] });
+  const page = saved.notebooks[0].sections[0].pages[0];
+  assert.equal(page.createdAt, at);
+  assert.equal(page.history.length, 1);
+  assert.equal(page.deleted.length, 2);
+  assert.equal(page.deleted[0].item.title, 'Gone');
+  assert.equal(page.deleted[0].item.history[0].action, 'created');
+  assert.equal(page.deleted[0].links.length, 1);
+  assert.equal(page.deleted[1].fromLabel, 'A');
+});
+
+test('history keeps the newest rows and drops a copy that is too big', () => {
+  const many = Array.from({ length: HISTORY_MAX + 5 }, (_, i) => ({
+    at: '2026-12-15T06:00:00.000Z', action: 'updated', label: 'Change ' + i,
+  }));
+  const hist = cleanHistory(many);
+  assert.equal(hist.length, HISTORY_MAX);
+  assert.equal(hist[0].label, 'Change 5');
+  const big = cleanHistory([{ at: '2026-12-15T06:00:00.000Z', action: 'updated', snapshot: { text: 'a'.repeat(130000) } }]);
+  assert.equal(big.length, 1);
+  assert.equal(big[0].snapshot, undefined);
 });
 
 // The size of a box: a card may be tall enough for a long text (1218), and a box

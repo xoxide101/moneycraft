@@ -33,6 +33,57 @@ export function normalizePin(key) {
 
 export const TITLE_MAX = 128;
 
+// Every object keeps its birth time, its last change time and a short log of
+// changes. The log is oldest first; the screen shows newest first.
+export const HISTORY_MAX = 40;
+export const HISTORY_SNAPSHOT_MAX = 120000;
+export const DELETED_MAX = 80;
+
+export function isoTime(value, fallback = '') {
+  if (value == null || value === '') return fallback;
+  const at = new Date(typeof value === 'number' ? value : String(value));
+  return Number.isFinite(at.getTime()) ? at.toISOString() : fallback;
+}
+
+export function cleanHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw.slice(-HISTORY_MAX)) {
+    if (!item || typeof item !== 'object') continue;
+    const at = isoTime(item.at, '');
+    if (!at) continue;
+    let snapshot = null;
+    if (item.snapshot && typeof item.snapshot === 'object') {
+      try {
+        const text = JSON.stringify(item.snapshot);
+        if (text && text.length <= HISTORY_SNAPSHOT_MAX) snapshot = JSON.parse(text);
+      } catch {
+        snapshot = null;
+      }
+    }
+    const event = {
+      id: item.id ? String(item.id).slice(0, 64) : uid(),
+      at,
+      action: String(item.action || 'updated').slice(0, 24),
+      label: String(item.label || '').slice(0, 160),
+      fields: Array.isArray(item.fields) ? item.fields.filter((f) => typeof f === 'string').slice(0, 20) : [],
+    };
+    if (snapshot) event.snapshot = snapshot;
+    out.push(event);
+  }
+  return out;
+}
+
+function stampFields(raw, now) {
+  const created = isoTime(raw && raw.createdAt, now);
+  const changed = isoTime(raw && raw.updatedAt, created);
+  return {
+    createdAt: created,
+    updatedAt: changed && changed < created ? created : changed,
+    history: cleanHistory(raw && raw.history),
+  };
+}
+
 // The most a list, a document or a note can hold. The app stops at these
 // limits and says so, so a save never cuts work away.
 export const LIST_ITEMS_MAX = 60;
@@ -183,6 +234,7 @@ export function normalize(raw, deps) {
   const cleanLinks = (deps && deps.cleanLinks) || null;
   const out = { binders: [], notebooks: [], inbox: { notes: [] } };
   if (!raw || typeof raw !== 'object') return makeSample ? makeSample() : { binders: [], notebooks: [], inbox: { notes: [] } };
+  const now = new Date().toISOString();
   out.binders = (Array.isArray(raw.binders) ? raw.binders : [])
     .filter((b) => b && b.id && b.name)
     .map((b) => ({
@@ -190,6 +242,7 @@ export function normalize(raw, deps) {
       name: truncateTitle(b.name),
       color: /^#[0-9a-f]{6}$/i.test(String(b.color)) ? b.color : '#ffd166',
       note: truncateTitle(b.note),
+      ...stampFields(b, now),
     }));
   const binderIds = new Set(out.binders.map((b) => b.id));
   out.notebooks = (Array.isArray(raw.notebooks) ? raw.notebooks : [])
@@ -199,11 +252,13 @@ export function normalize(raw, deps) {
       name: truncateTitle(n.name),
       color: /^#[0-9a-f]{6}$/i.test(String(n.color)) ? n.color : '#6fb3ff',
       binderId: binderIds.has(n.binderId) ? n.binderId : null,
+      ...stampFields(n, now),
       sections: (Array.isArray(n.sections) ? n.sections : [])
         .filter((s) => s && s.id && s.name)
         .map((s) => ({
           id: String(s.id),
           name: truncateTitle(s.name),
+          ...stampFields(s, now),
           pages: (Array.isArray(s.pages) ? s.pages : [])
             .filter((p) => p && p.id && p.name)
             .map((p) => {
@@ -211,12 +266,14 @@ export function normalize(raw, deps) {
               return {
                 id: String(p.id),
                 name: truncateTitle(p.name),
+                ...stampFields(p, now),
                 parentId: p.parentId ? String(p.parentId) : null,
                 notes,
                 ink: cleanInk(p.ink),
                 links: cleanLinks ? cleanLinks(p.links, notes) : [],
                 tree: cleanTree(p.tree),
                 frames: cleanFrames(p.frames, notes),
+                deleted: cleanDeleted(p.deleted),
                 // The book a page came from, so a newer export finds it again.
                 trillium: p.trillium && p.trillium.noteId
                   ? {
@@ -234,6 +291,9 @@ export function normalize(raw, deps) {
   out.inbox.ink = cleanInk(raw.inbox && raw.inbox.ink);
   out.inbox.frames = cleanFrames(raw.inbox && raw.inbox.frames, out.inbox.notes);
   out.inbox.links = cleanLinks ? cleanLinks(raw.inbox && raw.inbox.links, out.inbox.notes) : [];
+  Object.assign(out.inbox, stampFields(raw.inbox || {}, now), {
+    deleted: cleanDeleted(raw.inbox && raw.inbox.deleted),
+  });
       if (!out.notebooks.length) {
     out.binders = [];
   }
@@ -423,6 +483,7 @@ export function cleanLinks(rawLinks, notes, deps) {
       // Drop an end that points at a list item or a line that is gone.
       fromAnchor: cleanAnchor(style && style.fromAnchor, noteById.get(from)),
       toAnchor: cleanAnchor(style && style.toAnchor, noteById.get(to)),
+      ...stampFields(style, new Date().toISOString()),
     });
   };
   for (const link of Array.isArray(rawLinks) ? rawLinks : []) {
@@ -814,10 +875,62 @@ export function cleanFrames(list, notes = []) {
       && held.some((p) => p.x > f.x && p.x < f.x + f.w && p.y > f.y && p.y < f.y + f.h));
 }
 
+// A saved copy of a string inside the deleted list of a board.
+function cleanArchivedLink(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.from || !raw.to) return null;
+  return {
+    id: raw.id ? String(raw.id) : uid(),
+    no: Number(raw.no) || 0,
+    from: String(raw.from),
+    to: String(raw.to),
+    color: LINK_COLORS.includes(raw.color) ? raw.color : LINK_COLORS[0],
+    weight: LINK_WEIGHTS.some((w) => w.key === raw.weight) ? raw.weight : 'string',
+    pin: normalizePin(raw.pin),
+    pinColor: COLOR_HEX_RE.test(String(raw.pinColor || '')) ? raw.pinColor : '',
+    two: !!raw.two,
+    loop: !!raw.loop,
+    fromSpot: raw.fromSpot,
+    toSpot: raw.toSpot,
+    fromAnchor: raw.fromAnchor ? String(raw.fromAnchor).slice(0, 80) : '',
+    toAnchor: raw.toAnchor ? String(raw.toAnchor).slice(0, 80) : '',
+    ...stampFields(raw, new Date().toISOString()),
+  };
+}
+
+// Cards and strings that left a board stay here, newest last, so a person can
+// read what was deleted and put it back.
+export function cleanDeleted(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const entry of raw.slice(-DELETED_MAX)) {
+    if (!entry || typeof entry !== 'object' || !entry.id) continue;
+    const at = isoTime(entry.at, '');
+    if (!at) continue;
+    const label = String(entry.label || 'Deleted item').slice(0, 160);
+    if (entry.kind === 'card') {
+      const item = cleanNotes([entry.item])[0];
+      if (!item) continue;
+      const links = (Array.isArray(entry.links) ? entry.links : [])
+        .map(cleanArchivedLink).filter(Boolean).slice(0, 20);
+      out.push({ id: String(entry.id).slice(0, 64), at, kind: 'card', label, item, links });
+    } else if (entry.kind === 'string' && entry.item) {
+      const item = cleanArchivedLink(entry.item);
+      if (!item) continue;
+      out.push({
+        id: String(entry.id).slice(0, 64), at, kind: 'string', label, item,
+        fromLabel: String(entry.fromLabel || '').slice(0, 160),
+        toLabel: String(entry.toLabel || '').slice(0, 160),
+      });
+    }
+  }
+  return out;
+}
+
 export function cleanNotes(list) {
   const notes = (Array.isArray(list) ? list : []).filter((n) => n && n.id)
     .map((n) => ({
       id: String(n.id),
+      ...stampFields(n, new Date().toISOString()),
       class: n.class === 'index' ? 'index' : 'note',
       text: String(n.text == null ? '' : n.text).slice(0, NOTE_TEXT_MAX),
       title: truncateTitle(n.title),

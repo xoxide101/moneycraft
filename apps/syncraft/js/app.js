@@ -7,9 +7,9 @@ import { mapBook } from './core/book-map.js?v=16';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments } from './model.js?v=30';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments, isoTime, cleanHistory, HISTORY_MAX, HISTORY_SNAPSHOT_MAX, DELETED_MAX } from './model.js?v=31';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
-import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=43';
+import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=44';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
 import { openSpace } from './space.js?v=16';
 import { aiConfig, saveAiConfig, aiReady, askBoard, AI_PROVIDERS, aiProvider } from './ai.js?v=2';
@@ -366,6 +366,19 @@ let selLink = null;
 const PIN_WHITE = '#f7f4ea';
 const PIN_BLACK = '#1f2228';
 let linkStyle = { color: LINK_COLORS[0], weight: 'string', pin: 'little', pinColor: PIN_WHITE };
+// Every object carries createdAt, updatedAt and a short history. The tracker
+// compares the board with the last saved copy at each persist, so every path
+// that changes a card, a string or a board stamps the change and logs it.
+let ledgerBase = null;
+let activeAction = null;
+const STAMP_KEYS = new Set(['createdAt', 'updatedAt', 'history']);
+const FIELD_WORDS = {
+  x: 'place', y: 'place', w: 'size', h: 'size', title: 'title', text: 'words', html: 'words',
+  subcategory: 'sub category', info: 'info', tags: 'tags', todos: 'to-dos', color: 'colour',
+  stage: 'stage', capture: 'picture', doc: 'document', list: 'list', chart: 'chart',
+  attachments: 'files', ink: 'ink', parentId: 'group', __board: 'board',
+  name: 'name', binderId: 'shelf', note: 'note',
+};
 let undoStack = [];
 let redoStack = [];
 // A short name for each step, so the Undo button says what it takes back.
@@ -404,9 +417,17 @@ function cleanLinks(rawLinks, notes) {
 /* ------------------------------------------------------------------ state */
 
 
+function nowIso() {
+  return new Date().toISOString();
+}
+
 function makeNote(text, x, y, w, h, color, extra = {}) {
+  const now = nowIso();
   return {
     id: uid(),
+    createdAt: now,
+    updatedAt: now,
+    history: [],
     class: 'note',
     text: text || '',
     restedAt: null,
@@ -426,8 +447,12 @@ function makeNote(text, x, y, w, h, color, extra = {}) {
 }
 
 function makeIndex(title, x, y, parentId, color) {
+  const now = nowIso();
   return {
     id: uid(),
+    createdAt: now,
+    updatedAt: now,
+    history: [],
     class: 'index',
     title: truncateTitle(title) || 'Untitled group',
     text: '',
@@ -1160,6 +1185,7 @@ function applySaved(saved) {
     if (active.kind === 'page') lastBoardId = active.pageId;
   }
   ensureActive();
+  resetLedger();
   // The open group comes back too. Drop it when the work is gone.
   const open = saved.ui && saved.ui.open;
   if (open) {
@@ -1265,6 +1291,8 @@ if (boot) {
   }
 }
 ensureActive();
+stampMissingObjects();
+resetLedger();
 applyLayerClasses();
 applySimple();
 const tidyGapSelect = $('tidy-gap');
@@ -1277,6 +1305,7 @@ function ensureActive() {
 }
 
 function persist() {
+  trackChanges();
   const saved = {
     format: 'syncraft',
     version: 1,
@@ -1408,8 +1437,9 @@ function clearStretchMarks() {
   stretchTimer = 0;
 }
 
-function mark(label) {
+function mark(label, kind) {
   clearStretchMarks();
+  activeAction = { label: label || '', kind: kind || '', events: new Map() };
   undoStack.push(JSON.stringify({ data, active }));
   undoNames.push(label || '');
   if (undoStack.length > 60) {
@@ -1426,6 +1456,16 @@ function mark(label) {
 function nameStep(label) {
   if (!undoStack.length || !label) return;
   undoNames[undoNames.length - 1] = label;
+  if (activeAction) {
+    activeAction.label = label;
+    for (const [key, event] of activeAction.events) {
+      event.label = label;
+      const base = ledgerBase?.get(key);
+      const hit = base?.history?.find((item) => item.id === event.id);
+      if (hit) hit.label = label;
+    }
+    persist();
+  }
   renderHistoryButtons();
 }
 
@@ -1442,6 +1482,308 @@ function renderHistoryButtons() {
     const name = redoNames[redoNames.length - 1];
     redoBtn.title = name ? 'Redo: ' + name : 'Redo';
   }
+}
+
+/* ------------------------------------------------------ dates and history */
+
+// Every object the app stamps: shelves, binders, folders, boards, cards and
+// strings. Cards keep a global key so a move to another board is a change.
+function trackedObjects(dataArg = data) {
+  const out = [];
+  for (const binder of dataArg.binders || []) {
+    out.push({ key: 'binder:' + binder.id, kind: 'binder', id: binder.id, boardId: null, ref: binder });
+  }
+  for (const notebook of dataArg.notebooks || []) {
+    out.push({ key: 'notebook:' + notebook.id, kind: 'notebook', id: notebook.id, boardId: null, ref: notebook });
+    for (const section of notebook.sections || []) {
+      out.push({ key: 'section:' + section.id, kind: 'section', id: section.id, boardId: null, ref: section });
+      for (const page of section.pages || []) {
+        out.push({ key: 'board:' + page.id, kind: 'board', id: page.id, boardId: page.id, ref: page });
+        for (const note of page.notes || []) {
+          out.push({ key: 'note:' + note.id, kind: 'note', id: note.id, boardId: page.id, ref: note });
+        }
+        for (const link of page.links || []) {
+          out.push({ key: 'link:' + page.id + ':' + link.id, kind: 'link', id: link.id, boardId: page.id, ref: link });
+        }
+      }
+    }
+  }
+  const inbox = dataArg.inbox;
+  if (inbox) {
+    out.push({ key: 'board:inbox', kind: 'board', id: 'inbox', boardId: 'inbox', ref: inbox, isInbox: true });
+    for (const note of inbox.notes || []) {
+      out.push({ key: 'note:' + note.id, kind: 'note', id: note.id, boardId: 'inbox', ref: note });
+    }
+    for (const link of inbox.links || []) {
+      out.push({ key: 'link:inbox:' + link.id, kind: 'link', id: link.id, boardId: 'inbox', ref: link });
+    }
+  }
+  return out;
+}
+
+function boardForId(boardId) {
+  if (!boardId) return null;
+  if (boardId === 'inbox') return data.inbox || null;
+  return findPage(boardId)?.page || null;
+}
+
+function businessSnapshot(desc) {
+  const ref = desc.ref;
+  if (desc.kind === 'board') {
+    if (desc.isInbox) return { id: 'inbox' };
+    return { id: ref.id, name: ref.name, parentId: ref.parentId || null };
+  }
+  if (desc.kind === 'section') return { id: ref.id, name: ref.name };
+  if (desc.kind === 'notebook') return { id: ref.id, name: ref.name, color: ref.color, binderId: ref.binderId || null };
+  if (desc.kind === 'binder') return { id: ref.id, name: ref.name, color: ref.color, note: ref.note || '' };
+  const copy = {};
+  for (const [key, value] of Object.entries(ref)) if (!STAMP_KEYS.has(key)) copy[key] = value;
+  return JSON.parse(JSON.stringify(copy));
+}
+
+function makeLedgerBase(desc) {
+  const dataObj = businessSnapshot(desc);
+  return {
+    key: desc.key,
+    kind: desc.kind,
+    id: desc.id,
+    boardId: desc.boardId,
+    data: dataObj,
+    sig: JSON.stringify(dataObj),
+    createdAt: desc.ref.createdAt || '',
+    updatedAt: desc.ref.updatedAt || '',
+    history: JSON.parse(JSON.stringify(desc.ref.history || [])),
+  };
+}
+
+function resetLedger() {
+  const map = new Map();
+  for (const desc of trackedObjects()) map.set(desc.key, makeLedgerBase(desc));
+  ledgerBase = map;
+  activeAction = null;
+}
+
+// Old work has no stamp yet. Give it the time it first loads, and keep it.
+function stampMissingObjects() {
+  const now = nowIso();
+  for (const desc of trackedObjects()) {
+    const ref = desc.ref;
+    if (!ref.createdAt) ref.createdAt = now;
+    if (!ref.updatedAt || ref.updatedAt < ref.createdAt) ref.updatedAt = ref.createdAt;
+    if (!Array.isArray(ref.history)) ref.history = [];
+    if (desc.kind === 'board' && !Array.isArray(ref.deleted)) ref.deleted = [];
+  }
+}
+
+function changedFields(a, b) {
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  const out = [];
+  for (const key of keys) {
+    if (key === 'id' || key === 'num') continue;
+    if (JSON.stringify(a?.[key]) !== JSON.stringify(b?.[key])) out.push(key);
+  }
+  return out;
+}
+
+function defaultLabelFor(kind, action, fields) {
+  if (action === 'created') {
+    return kind === 'board' ? 'Board' : kind === 'link' ? 'String' :
+      kind === 'binder' ? 'Shelf' : kind === 'notebook' ? 'Binder' :
+        kind === 'section' ? 'Folder' : 'Card';
+  }
+  if (action === 'restored') return '';
+  if (action === 'reverted') return 'An earlier version';
+  if (action === 'moved') return fields.includes('__board') ? 'Another board' : '';
+  if (action === 'resized') return '';
+  const names = [...new Set(fields.map((f) => FIELD_WORDS[f] || f))];
+  return names.slice(0, 3).join(', ');
+}
+
+function actionKindFor(kind, fields, boardMoved) {
+  if (boardMoved) return 'moved';
+  if (kind === 'note' && fields.length) {
+    if (fields.every((f) => f === 'x' || f === 'y')) return 'moved';
+    if (fields.every((f) => f === 'x' || f === 'y' || f === 'w' || f === 'h')) return 'resized';
+  }
+  return 'updated';
+}
+
+function historyEvent(action, label, fields, snapshot, at) {
+  const event = { id: uid(), at: at || nowIso(), action, label, fields: fields || [] };
+  if (snapshot) {
+    try {
+      const text = JSON.stringify(snapshot);
+      if (text.length <= HISTORY_SNAPSHOT_MAX) event.snapshot = JSON.parse(text);
+    } catch {
+      /* a copy that cannot be saved still keeps the event */
+    }
+  }
+  return event;
+}
+
+function pushNoteHistory(ref, event) {
+  if (!Array.isArray(ref.history)) ref.history = [];
+  ref.history.push(event);
+  if (ref.history.length > HISTORY_MAX) ref.history.splice(0, ref.history.length - HISTORY_MAX);
+}
+
+function touchBoard(boardId, at) {
+  const board = boardForId(boardId);
+  if (board) board.updatedAt = at;
+}
+
+function isEmptyCardData(item) {
+  if (!item || item.class === 'index') return false;
+  if (item.title || String(item.text || '').trim() || String(item.info || '').trim()) return false;
+  if (item.doc || item.list || item.chart || item.capture) return false;
+  if ((item.attachments || []).length || (item.ink || []).length || (item.tags || []).length) return false;
+  return true;
+}
+
+function noteLabelFromBaseOrNow(id, currentById) {
+  const base = ledgerBase?.get('note:' + id);
+  if (base?.data) return truncateTitle(contentTitle({ ...base.data, class: base.data.class })) || 'Untitled card';
+  const cur = currentById?.get(id);
+  if (cur) return truncateTitle(displayTitle(cur)) || 'Untitled card';
+  return 'Missing card';
+}
+
+// Compare the board with the last saved copy. New objects get a born time,
+// changes get a new modified time and a log row, and lost cards and strings go
+// to the board's deleted list so Properties can put them back.
+function trackChanges() {
+  if (!ledgerBase) return;
+  const now = nowIso();
+  const act = activeAction;
+  // A string whose card is gone is deleted with that card. Drop the orphan
+  // from the board now, so it goes into the deleted list and can come back.
+  const before = trackedObjects();
+  const noteIdsNow = new Set(before.filter((desc) => desc.kind === 'note').map((desc) => desc.id));
+  for (const desc of before) {
+    if (desc.kind !== 'link') continue;
+    if (noteIdsNow.has(desc.ref.from) && noteIdsNow.has(desc.ref.to)) continue;
+    const board = boardForId(desc.boardId);
+    const at = board && Array.isArray(board.links) ? board.links.indexOf(desc.ref) : -1;
+    if (at >= 0) board.links.splice(at, 1);
+  }
+  const descs = trackedObjects();
+  const next = new Map();
+  const seen = new Set();
+  const currentById = new Map();
+  const boardDescs = new Map();
+  for (const desc of descs) {
+    if (desc.kind === 'note') currentById.set(desc.id, desc.ref);
+    if (desc.kind === 'board') boardDescs.set(desc.boardId, desc);
+  }
+  for (const desc of descs) {
+    seen.add(desc.key);
+    const ref = desc.ref;
+    const prev = ledgerBase.get(desc.key);
+    const curData = businessSnapshot(desc);
+    const sig = JSON.stringify(curData);
+    if (!prev) {
+      if (!ref.createdAt) ref.createdAt = now;
+      if (!ref.updatedAt) ref.updatedAt = now;
+      if (!Array.isArray(ref.history)) ref.history = [];
+      if (desc.kind === 'board' && !Array.isArray(ref.deleted)) ref.deleted = [];
+      const restored = ref.history.length > 0 || (act && act.kind === 'restored');
+      const action = act && act.kind ? act.kind : restored ? 'restored' : 'created';
+      ref.updatedAt = now;
+      const event = historyEvent(action, (act && act.label) || defaultLabelFor(desc.kind, action, []), [], null, now);
+      pushNoteHistory(ref, event);
+      if (act) act.events.set(desc.key, event);
+      if (desc.kind === 'note' || desc.kind === 'link') touchBoard(desc.boardId, now);
+      next.set(desc.key, makeLedgerBase(desc));
+      continue;
+    }
+    const fields = changedFields(prev.data, curData);
+    const boardMoved = prev.boardId !== desc.boardId && (desc.kind === 'note' || desc.kind === 'link');
+    if (boardMoved) fields.push('__board');
+    if (fields.length) {
+      ref.updatedAt = now;
+      if (!act || !act.events.has(desc.key)) {
+        const action = act && act.kind ? act.kind : actionKindFor(desc.kind, fields, boardMoved);
+        const event = historyEvent(action, (act && act.label) || defaultLabelFor(desc.kind, action, fields), fields, prev.data, now);
+        pushNoteHistory(ref, event);
+        if (act) act.events.set(desc.key, event);
+      }
+      if (desc.kind === 'note' || desc.kind === 'link') touchBoard(desc.boardId, now);
+    }
+    next.set(desc.key, makeLedgerBase(desc));
+  }
+  // Deleted cards and strings go to the deleted list of the board they left.
+  const removedNotes = [];
+  const removedLinks = [];
+  for (const [key, prev] of ledgerBase) {
+    if (seen.has(key)) continue;
+    if (prev.kind === 'note') removedNotes.push(prev);
+    else if (prev.kind === 'link') removedLinks.push(prev);
+  }
+  const linkedKeys = new Set();
+  for (const prev of removedNotes) {
+    const board = boardForId(prev.boardId);
+    if (!board) continue;
+    const links = [];
+    for (const link of removedLinks) {
+      if (link.boardId !== prev.boardId) continue;
+      if (link.data.from !== prev.id && link.data.to !== prev.id) continue;
+      linkedKeys.add(link.key);
+      links.push({
+        ...JSON.parse(JSON.stringify(link.data)),
+        createdAt: link.createdAt || now,
+        updatedAt: link.updatedAt || link.createdAt || now,
+        history: JSON.parse(JSON.stringify(link.history || [])),
+      });
+    }
+    const item = {
+      ...JSON.parse(JSON.stringify(prev.data)),
+      createdAt: prev.createdAt || now,
+      updatedAt: prev.updatedAt || prev.createdAt || now,
+      history: JSON.parse(JSON.stringify(prev.history || [])),
+    };
+    if (isEmptyCardData(item)) continue;
+    if (!Array.isArray(board.deleted)) board.deleted = [];
+    const what = item.class === 'index' ? 'group' : 'card';
+    board.deleted.push({
+      id: uid(),
+      at: now,
+      kind: 'card',
+      label: 'Deleted ' + what + ' · ' + (truncateTitle(contentTitle(item)) || 'Untitled card'),
+      item,
+      links,
+    });
+    if (board.deleted.length > DELETED_MAX) board.deleted.splice(0, board.deleted.length - DELETED_MAX);
+    touchBoard(prev.boardId, now);
+  }
+  for (const prev of removedLinks) {
+    if (linkedKeys.has(prev.key)) continue;
+    const board = boardForId(prev.boardId);
+    if (!board) continue;
+    if (!Array.isArray(board.deleted)) board.deleted = [];
+    const item = {
+      ...JSON.parse(JSON.stringify(prev.data)),
+      createdAt: prev.createdAt || now,
+      updatedAt: prev.updatedAt || prev.createdAt || now,
+      history: JSON.parse(JSON.stringify(prev.history || [])),
+    };
+    board.deleted.push({
+      id: uid(),
+      at: now,
+      kind: 'string',
+      label: 'Deleted string' + (item.no ? ' #' + item.no : ''),
+      item,
+      fromLabel: noteLabelFromBaseOrNow(item.from, currentById),
+      toLabel: noteLabelFromBaseOrNow(item.to, currentById),
+    });
+    if (board.deleted.length > DELETED_MAX) board.deleted.splice(0, board.deleted.length - DELETED_MAX);
+    touchBoard(prev.boardId, now);
+  }
+  // Keep the board stamps in the base current after its cards touched it.
+  for (const [boardId, desc] of boardDescs) {
+    const key = desc.key;
+    if (next.has(key) && boardForId(boardId) === desc.ref) next.set(key, makeLedgerBase(desc));
+  }
+  ledgerBase = next;
 }
 
 /* ----------------------------------------------------------------- lookup */
@@ -2684,9 +3026,26 @@ function sheetHtml(cards) {
   </div>`;
 }
 
-// Every date line on the board, with the card that holds it.
-function calendarDates(cards) {
+function calendarWhen(value) {
+  const at = new Date(value || '');
+  if (!Number.isFinite(at.getTime())) return '';
+  return at.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: '2-digit' }) + ' ' +
+    at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+}
+
+// Activity and date lines on the board. Each item keeps the time it happened,
+// so the calendar can show when a card or string was added, changed or deleted.
+function calendarEvents(cards) {
   const out = [];
+  for (const note of activeNotes()) {
+    if (note.createdAt) out.push({ at: note.createdAt, type: 'added', label: 'Added', title: displayTitle(note), noteId: note.id, color: colorHex(note.color) });
+    if (note.updatedAt && note.updatedAt !== note.createdAt) out.push({ at: note.updatedAt, type: 'changed', label: 'Changed', title: displayTitle(note), noteId: note.id, color: colorHex(note.color) });
+  }
+  for (const link of activeLinks()) {
+    const title = 'String' + (link.no ? ' #' + link.no : '');
+    if (link.createdAt) out.push({ at: link.createdAt, type: 'added', label: 'String added', title, noteId: link.from, color: '#c2410c' });
+    if (link.updatedAt && link.updatedAt !== link.createdAt) out.push({ at: link.updatedAt, type: 'changed', label: 'String changed', title, noteId: link.from, color: '#c2410c' });
+  }
   for (const card of cards) {
     const note = findActiveNote(card.id);
     if (!note || !note.doc) continue;
@@ -2694,10 +3053,15 @@ function calendarDates(cards) {
       if (sec.kind !== 'date') continue;
       const iso = String(sec.text || '').slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
-      out.push({ iso, note });
+      out.push({ at: iso + 'T00:00:00', type: 'date', label: 'Date', title: displayTitle(note), noteId: note.id, color: colorHex(note.color), dateOnly: formatDate(iso) });
     }
   }
-  return out;
+  const board = activeBoard();
+  for (const entry of (board && board.deleted) || []) {
+    const what = entry.kind === 'string' ? 'String deleted' : 'Deleted';
+    out.push({ at: entry.at, type: 'deleted', label: what, title: entry.label || 'Deleted item', color: '#94a3b8', deleted: true });
+  }
+  return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
 function calendarHtml(cards) {
@@ -2707,10 +3071,11 @@ function calendarHtml(cards) {
   const first = new Date(year, month, 1);
   const lead = (first.getDay() + 6) % 7;
   const daysIn = new Date(year, month + 1, 0).getDate();
-  const dates = calendarDates(cards);
+  const dates = calendarEvents(cards);
   const byDay = new Map();
   for (const item of dates) {
-    const at = new Date(item.iso + 'T00:00:00');
+    const at = new Date(item.at);
+    if (!Number.isFinite(at.getTime())) continue;
     if (at.getFullYear() !== year || at.getMonth() !== month) continue;
     if (!byDay.has(at.getDate())) byDay.set(at.getDate(), []);
     byDay.get(at.getDate()).push(item);
@@ -2720,19 +3085,26 @@ function calendarHtml(cards) {
   for (let day = 1; day <= daysIn; day += 1) {
     const hits = byDay.get(day) || [];
     const cls = 'cal-day' + (hits.length ? ' has' : '') + (day === today.getDate() ? ' today' : '');
-    const title = hits.map((item) => truncateTitle(displayTitle(item.note))).join(', ');
-    cells.push(`<button type="button" class="${cls}"${hits.length ? ` data-cal-open="${esc(hits[0].note.id)}"` : ''} title="${esc(title)}"><b>${day}</b>${hits.length ? '<span class="cal-dot"></span>' : ''}</button>`);
+    const title = hits.map((item) => item.label + ' · ' + truncateTitle(item.title)).join(', ');
+    const firstHit = hits[0];
+    const attr = firstHit && !firstHit.deleted && firstHit.noteId ? ` data-cal-open="${esc(firstHit.noteId)}"` : hits.length ? ' data-cal-props="1"' : '';
+    cells.push(`<button type="button" class="${cls}"${attr} title="${esc(title)}"><b>${day}</b>${hits.length ? '<span class="cal-dot"></span>' : ''}</button>`);
   }
   while (cells.length % 7) cells.push('<button type="button" class="cal-day blank" disabled></button>');
   const monthName = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => `<span>${day}</span>`).join('');
-  const list = dates.slice().sort((a, b) => a.iso.localeCompare(b.iso)).map((item) => `
-    <button type="button" class="cal-row" data-cal-open="${esc(item.note.id)}" style="--c:${colorHex(item.note.color)}">
-      <span class="cal-when">${esc(formatDate(item.iso))}</span>
-      <span class="cal-what">${esc(truncateTitle(displayTitle(item.note)))}</span>
-    </button>`).join('');
+  const list = dates.map((item) => {
+    const attr = item.deleted ? ' data-cal-props="1"' : ` data-cal-open="${esc(item.noteId)}"`;
+    const when = item.dateOnly || calendarWhen(item.at);
+    const title = truncateTitle(item.title);
+    return `
+    <button type="button" class="cal-row"${attr} style="--c:${item.color}">
+      <span class="cal-when">${esc(when)}</span>
+      <span class="cal-what"><b>${esc(item.label)}</b> · ${esc(title)}</span>
+    </button>`;
+  }).join('');
   return `<div class="cal-wrap">
-    <div class="cal-head"><b>${esc(monthName)}</b><span>${dates.length ? dates.length + (dates.length === 1 ? ' date' : ' dates') + ' on this board' : 'No date lines yet. Add a Date line to a document.'}</span></div>
+    <div class="cal-head"><b>${esc(monthName)}</b><span>${dates.length ? dates.length + (dates.length === 1 ? ' entry' : ' entries') + ' on this board' : 'No activity or date lines yet.'}</span></div>
     <div class="cal-grid cal-week">${week}</div>
     <div class="cal-grid">${cells.join('')}</div>
     ${list ? `<div class="cal-list">${list}</div>` : ''}
@@ -16848,6 +17220,79 @@ function propPlaceRow(note, holder) {
     + `<button type="button" class="prop-jump" data-prop-order="${esc(holder.id)}">Order</button></div>`;
 }
 
+function formatStamp(value) {
+  const at = new Date(value || '');
+  if (!Number.isFinite(at.getTime())) return 'Not recorded';
+  return at.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+}
+
+function historyActionWords(action) {
+  return ({ created: 'Added', updated: 'Changed', moved: 'Moved', resized: 'Resized', deleted: 'Deleted', restored: 'Restored', reverted: 'Reverted' })[action] || 'Changed';
+}
+
+// The dates and change log of one object. Each saved copy has a button that
+// puts the object back the way it was at that time.
+function propHistoryBlock(obj, kind) {
+  const events = Array.isArray(obj.history) ? obj.history.slice().reverse() : [];
+  const head = `<div class="prop-list-head"><span>History</span><span>${events.length ? events.length + (events.length === 1 ? ' entry' : ' entries') : 'New'}</span></div>`;
+  if (!events.length) return head + '<p class="prop-quiet">No changes recorded yet.</p>';
+  const rows = events.map((event) => {
+    const what = historyActionWords(event.action) + (event.label ? ' · ' + event.label : '');
+    const revert = event.snapshot && (kind === 'note' || kind === 'link')
+      ? `<button type="button" class="prop-jump" data-prop-revert="${esc(event.id)}" data-prop-kind="${esc(kind)}" data-prop-target="${esc(obj.id)}">Restore this version</button>`
+      : '';
+    return `<div class="prop-event"><span class="prop-when">${esc(formatStamp(event.at))}</span><span class="prop-event-what">${esc(what)}</span>${revert}</div>`;
+  }).join('');
+  return head + `<div class="prop-events">${rows}</div>`;
+}
+
+// The cards and strings a board lost. Each one can go back on the board.
+function propDeletedBlock(board) {
+  const entries = Array.isArray(board && board.deleted) ? board.deleted.slice().reverse() : [];
+  const head = `<div class="prop-list-head"><span>Deleted</span><span>${entries.length ? entries.length + (entries.length === 1 ? ' item' : ' items') : 'Empty'}</span></div>`;
+  if (!entries.length) return head + '<p class="prop-quiet">No deleted cards or strings.</p>';
+  const rows = entries.map((entry) => {
+    const what = entry.kind === 'card' ? (entry.item && entry.item.class === 'index' ? 'Group' : 'Card') : 'String';
+    const detail = entry.kind === 'string'
+      ? `${entry.fromLabel || '?'} → ${entry.toLabel || '?'}`
+      : entry.label || '';
+    const changes = entry.kind === 'card' && entry.item && Array.isArray(entry.item.history) && entry.item.history.length
+      ? ` · ${entry.item.history.length} change${entry.item.history.length === 1 ? '' : 's'}`
+      : '';
+    const history = entry.item && Array.isArray(entry.item.history) && entry.item.history.length
+      ? `<button type="button" class="prop-jump" data-prop-deleted-view="${esc(entry.id)}">History</button>`
+      : '';
+    return `<div class="prop-event prop-deleted"><span class="prop-when">${esc(formatStamp(entry.at))}</span><span class="prop-event-what"><b>${esc(what)}</b> · ${esc(detail)}${esc(changes)}</span>${history}<button type="button" class="prop-jump" data-prop-undelete="${esc(entry.id)}">Put back</button></div>`;
+  }).join('');
+  return head + `<div class="prop-events">${rows}</div>`;
+}
+
+// The details of one deleted item, with its old history and a Put back button.
+function propsDeletedEntry(boardId, entryId) {
+  const board = boardForId(boardId);
+  const entry = board && Array.isArray(board.deleted) ? board.deleted.find((item) => item.id === entryId) : null;
+  if (!entry) return;
+  const item = entry.item || {};
+  const back = '<button type="button" class="prop-back" data-prop-back>← All objects</button>';
+  const put = `<div class="prop-order-acts"><button type="button" class="prop-jump" data-prop-undelete="${esc(entry.id)}">Put back</button></div>`;
+  const rows = [];
+  if (entry.kind === 'card') {
+    rows.push(propRow('Title', esc(truncateTitle(item.title || contentTitle(item)) || 'Untitled card')));
+    rows.push(propRow('Kind', esc(item.class === 'index' ? 'Group' : 'Card')));
+    rows.push(propRow('Created', esc(formatStamp(item.createdAt))));
+    rows.push(propRow('Modified', esc(formatStamp(item.updatedAt))));
+    if (entry.links && entry.links.length) rows.push(propRow('Strings', entry.links.length + (entry.links.length === 1 ? ' string' : ' strings')));
+  } else {
+    rows.push(propRow('String', esc('#' + (item.no || '?')) + ' · ' + esc(entry.fromLabel || '?') + ' → ' + esc(entry.toLabel || '?')));
+    rows.push(propRow('Created', esc(formatStamp(item.createdAt))));
+    rows.push(propRow('Modified', esc(formatStamp(item.updatedAt))));
+  }
+  const history = propHistoryBlock(item, 'deleted');
+  propsShell('Deleted ' + (entry.kind === 'card' ? 'card' : 'string'), 'Deleted ' + formatStamp(entry.at) + '. ' + (entry.label || ''), back + put + rows.filter(Boolean).join('') + history);
+}
+
 function propsShell(title, sub, body) {
   const dialog = $('props-dialog');
   if (!dialog) return;
@@ -16881,6 +17326,8 @@ function propsNote(id) {
   const rows = [
     propRow('Kind', esc(noteKindLabel(note))),
     propRow('Number', '#' + (Number(note.num) || 0)),
+    propRow('Created', esc(formatStamp(note.createdAt))),
+    propRow('Modified', esc(formatStamp(note.updatedAt))),
     propRow('Stage', esc(STAGE_LABEL[note.stage] || 'Idea')),
     propRow('Colour', `<span class="prop-dot" style="background:${propsColor(note.color)}"></span> ${esc(note.color || '')}`),
     propRow('Place', `x ${Math.round(note.x)} · y ${Math.round(note.y)} · ${Math.round(note.w)} × ${Math.round(note.h)}`),
@@ -16903,7 +17350,7 @@ function propsNote(id) {
     propRow('Id', `<code>${shortCode(note.id)}</code> · ${esc(note.id)}`),
   ].filter(Boolean).join('');
   const orderPart = note.class === 'index' ? propOrderBlock(note) : propPlaceRow(note, holder);
-  propsShell(displayTitle(note), 'This card, what it holds, and where to change each part.', back + propCardParts(note) + orderPart + rows);
+  propsShell(displayTitle(note), 'This card, what it holds, and where to change each part.', back + propCardParts(note) + orderPart + propHistoryBlock(note, 'note') + rows);
 }
 
 function propsLink(id) {
@@ -16914,6 +17361,8 @@ function propsLink(id) {
   const back = '<button type="button" class="prop-back" data-prop-back>← All objects</button>';
   const rows = [
     propRow('Number', '#' + (Number(link.no) || 0)),
+    propRow('Created', esc(formatStamp(link.createdAt))),
+    propRow('Modified', esc(formatStamp(link.updatedAt))),
     propRow('From', propNoteLink(from)),
     propRow('To', propNoteLink(to)),
     propRow('Direction', link.two ? 'Two-way' : 'One-way'),
@@ -16922,11 +17371,12 @@ function propsLink(id) {
     propRow('Pin', esc((LINK_PINS.find((item) => item.key === normalizePin(link.pin)) || {}).name || 'Little pin')),
     propRow('Id', `<code>${esc(link.id)}</code>`),
   ].join('');
-  propsShell('String #' + (Number(link.no) || 0), 'One string between two cards.', back + rows);
+  propsShell('String #' + (Number(link.no) || 0), 'One string between two cards.', back + propHistoryBlock(link, 'link') + rows);
 }
 
 function propsBoard() {
   const info = activeInfo();
+  const board = activeBoard();
   const notes = activeInfo().notes;
   const cards = notes.filter((note) => note.class === 'note');
   const groups = notes.filter((note) => note.class === 'index');
@@ -16945,6 +17395,8 @@ function propsBoard() {
   }).join('');
   const rows = [
     propRow('Board', esc(info.title)),
+    propRow('Created', esc(formatStamp(board && board.createdAt))),
+    propRow('Modified', esc(formatStamp(board && board.updatedAt))),
     propRow('Board ID', active.kind === 'page' ? `<code>${shortCode(active.pageId)}</code> · ${esc(active.pageId)}` : '<span class="prop-quiet">Inbox</span>'),
     propRow('Place', esc(path || 'Inbox')),
     propRow('Holds', cards.length + ' ideas · ' + groups.length + (groups.length === 1 ? ' group' : ' groups') + ' · ' + links.length + (links.length === 1 ? ' string' : ' strings')),
@@ -16956,13 +17408,168 @@ function propsBoard() {
       : '<span class="prop-quiet">No words</span>'),
   ].join('');
   const head = `<div class="prop-list-head"><span>Object</span><span>${notes.length} on this board</span></div>`;
-  propsShell('Properties', 'Every object on this board.', rows + head + `<div class="prop-list">${list || '<span class="prop-quiet">No objects.</span>'}</div>`);
+  propsShell('Properties', 'Every object on this board.', rows + propDeletedBlock(board) + propHistoryBlock(board, 'board') + head + `<div class="prop-list">${list || '<span class="prop-quiet">No objects.</span>'}</div>`);
+}
+
+function copyObject(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function applyObjectSnapshot(target, snapshot) {
+  const keep = { id: target.id, createdAt: target.createdAt, updatedAt: target.updatedAt, history: target.history };
+  for (const key of Object.keys(target)) {
+    if (key === 'id' || key === 'createdAt' || key === 'updatedAt' || key === 'history') continue;
+    delete target[key];
+  }
+  for (const [key, value] of Object.entries(snapshot || {})) {
+    if (key === 'id' || key === 'createdAt' || key === 'updatedAt' || key === 'history') continue;
+    target[key] = copyObject(value);
+  }
+  target.id = keep.id;
+  target.createdAt = keep.createdAt;
+  target.updatedAt = keep.updatedAt;
+  target.history = keep.history;
+}
+
+function revertNoteVersion(noteId, eventId) {
+  const note = findActiveNote(noteId);
+  if (!note) return;
+  const event = (note.history || []).find((item) => item.id === eventId);
+  if (!event || !event.snapshot) {
+    toast('No saved copy for this change.');
+    return;
+  }
+  mark('Version from ' + formatStamp(event.at), 'reverted');
+  applyObjectSnapshot(note, event.snapshot);
+  persist();
+  renderAll();
+  if ($('props-dialog')?.open) propsNote(note.id);
+  toast('Card restored to the version from ' + formatStamp(event.at) + '.');
+}
+
+function revertLinkVersion(linkId, eventId) {
+  const link = activeLinks().find((item) => item.id === linkId);
+  if (!link) return;
+  const event = (link.history || []).find((item) => item.id === eventId);
+  if (!event || !event.snapshot) {
+    toast('No saved copy for this change.');
+    return;
+  }
+  const snap = event.snapshot;
+  if (!findActiveNote(snap.from) || !findActiveNote(snap.to)) {
+    toast('That version needs both cards on this board.');
+    return;
+  }
+  if (activeLinks().some((item) => item.id !== link.id && item.from === snap.from && item.to === snap.to)) {
+    toast('That string is already on this board.');
+    return;
+  }
+  mark('Version from ' + formatStamp(event.at), 'reverted');
+  applyObjectSnapshot(link, snap);
+  persist();
+  renderAll();
+  if ($('props-dialog')?.open) propsLink(link.id);
+  toast('String restored to the version from ' + formatStamp(event.at) + '.');
+}
+
+function restoreDeletedItem(boardId, entryId) {
+  const board = boardForId(boardId);
+  if (!board || !Array.isArray(board.deleted)) return;
+  const at = board.deleted.findIndex((item) => item.id === entryId);
+  if (at < 0) return;
+  const entry = board.deleted[at];
+  if (entry.kind === 'card' && entry.item) {
+    if (!Array.isArray(board.notes)) board.notes = [];
+    if (board.notes.some((note) => note.id === entry.item.id)) {
+      toast('That card is already on this board.');
+      return;
+    }
+    const copy = copyObject(entry.item);
+    mark('Put back ' + (truncateTitle(copy.title) || 'card'), 'restored');
+    if (copy.parentId && !board.notes.some((note) => note.id === copy.parentId)) copy.parentId = null;
+    if (copy.frameGroup && !board.notes.some((note) => note.id === copy.frameGroup)) copy.frameGroup = null;
+    board.notes.push(copy);
+    let restoredLinks = 0;
+    if (!Array.isArray(board.links)) board.links = [];
+    const ids = new Set(board.notes.map((note) => note.id));
+    const linkIds = new Set(board.links.map((link) => link.id));
+    const pairs = new Set(board.links.map((link) => link.from + '>' + link.to));
+    let nextNo = board.links.reduce((max, link) => Math.max(max, Number(link.no) || 0), 0);
+    for (const raw of entry.links || []) {
+      if (!raw || !ids.has(raw.from) || !ids.has(raw.to) || raw.from === raw.to) continue;
+      if (linkIds.has(raw.id) || pairs.has(raw.from + '>' + raw.to)) continue;
+      const link = copyObject(raw);
+      const taken = new Set(board.links.map((item) => Number(item.no) || 0));
+      if (!link.no || taken.has(Number(link.no))) {
+        nextNo += 1;
+        link.no = nextNo;
+      }
+      board.links.push(link);
+      linkIds.add(link.id);
+      pairs.add(link.from + '>' + link.to);
+      restoredLinks += 1;
+    }
+    board.deleted.splice(at, 1);
+    if (board === activeBoard()) {
+      sel = copy.id;
+      selected = new Set([copy.id]);
+    }
+    persist();
+    renderAll();
+    if ($('props-dialog')?.open) propsBoard();
+    toast('Card put back.' + (restoredLinks ? ' ' + restoredLinks + ' string' + (restoredLinks === 1 ? '' : 's') + ' put back too.' : ''));
+    return;
+  }
+  if (entry.kind === 'string' && entry.item) {
+    const item = entry.item;
+    if (!Array.isArray(board.links)) board.links = [];
+    const ids = new Set((board.notes || []).map((note) => note.id));
+    if (!ids.has(item.from) || !ids.has(item.to)) {
+      toast('Put its cards back first.');
+      return;
+    }
+    if (board.links.some((link) => link.id === item.id || (link.from === item.from && link.to === item.to))) {
+      board.deleted.splice(at, 1);
+      persist();
+      renderAll();
+      if ($('props-dialog')?.open) propsBoard();
+      toast('That string is already on this board.');
+      return;
+    }
+    mark('Put back string' + (item.no ? ' #' + item.no : ''), 'restored');
+    const copy = copyObject(item);
+    const taken = new Set(board.links.map((link) => Number(link.no) || 0));
+    if (!copy.no || taken.has(Number(copy.no))) copy.no = board.links.reduce((max, link) => Math.max(max, Number(link.no) || 0), 0) + 1;
+    board.links.push(copy);
+    board.deleted.splice(at, 1);
+    persist();
+    renderAll();
+    if ($('props-dialog')?.open) propsBoard();
+    toast('String put back.');
+  }
 }
 
 const propsDialogEl = $('props-dialog');
 propsDialogEl?.addEventListener('click', (event) => {
   if (event.target.closest('[data-prop-back]')) {
     propsBoard();
+    return;
+  }
+  const revertBtn = event.target.closest('[data-prop-revert]');
+  if (revertBtn) {
+    if (revertBtn.dataset.propKind === 'note') revertNoteVersion(revertBtn.dataset.propTarget, revertBtn.dataset.propRevert);
+    else revertLinkVersion(revertBtn.dataset.propTarget, revertBtn.dataset.propRevert);
+    return;
+  }
+  const deletedView = event.target.closest('[data-prop-deleted-view]');
+  if (deletedView) {
+    if (activeBoard()) propsDeletedEntry(active.kind === 'page' ? active.pageId : 'inbox', deletedView.dataset.propDeletedView);
+    return;
+  }
+  const undeleteBtn = event.target.closest('[data-prop-undelete]');
+  if (undeleteBtn) {
+    const board = activeBoard();
+    if (board) restoreDeletedItem(active.kind === 'page' ? active.pageId : 'inbox', undeleteBtn.dataset.propUndelete);
     return;
   }
   const noteBtn = event.target.closest('[data-prop-note]');
@@ -17026,6 +17633,9 @@ function agentCard(note) {
     todos: cleanTodos(note.todos),
     loose: note.loose || null,
     rested: Boolean(note.restedAt),
+    createdAt: note.createdAt || null,
+    updatedAt: note.updatedAt || null,
+    history: Array.isArray(note.history) ? JSON.parse(JSON.stringify(note.history)) : [],
   };
 }
 
@@ -17046,6 +17656,7 @@ function agentTreeRows() {
 function agentSnapshot() {
   const info = activeInfo();
   const page = activePage();
+  const currentBoard = page || data.inbox || {};
   const notes = activeNotes();
   const links = activeLinks();
   const cards = notes.filter((note) => note.class === 'note');
@@ -17077,8 +17688,18 @@ function agentSnapshot() {
       ink: inkStrokes().length,
     },
     board: page
-      ? { id: page.id, name: info.title }
-      : { id: null, name: 'Inbox' },
+      ? {
+        id: page.id, name: info.title,
+        createdAt: page.createdAt || null, updatedAt: page.updatedAt || null,
+        history: Array.isArray(page.history) ? JSON.parse(JSON.stringify(page.history)) : [],
+        deleted: Array.isArray(page.deleted) ? JSON.parse(JSON.stringify(page.deleted)) : [],
+      }
+      : {
+        id: null, name: 'Inbox',
+        createdAt: currentBoard.createdAt || null, updatedAt: currentBoard.updatedAt || null,
+        history: Array.isArray(currentBoard.history) ? JSON.parse(JSON.stringify(currentBoard.history)) : [],
+        deleted: Array.isArray(currentBoard.deleted) ? JSON.parse(JSON.stringify(currentBoard.deleted)) : [],
+      },
     cards: notes.map(agentCard),
     links: links.map((link) => ({
       id: link.id,
@@ -17091,6 +17712,9 @@ function agentSnapshot() {
       pin: normalizePin(link.pin),
       kind: link.kind,
       dir: link.dir,
+      createdAt: link.createdAt || null,
+      updatedAt: link.updatedAt || null,
+      history: Array.isArray(link.history) ? JSON.parse(JSON.stringify(link.history)) : [],
     })),
     inferredTree: agentTreeRows(),
     overrides: {
@@ -17384,6 +18008,8 @@ function exportCopy() {
 function loadExampleWork() {
   if (!confirm('Load the example work? It replaces the copy in this browser. Export first if you want to keep your work.')) return;
   mark();
+  ledgerBase = null;
+  activeAction = null;
   data = sample();
   expanded = new Set();
   outlineCollapsed = new Set();
@@ -17400,7 +18026,9 @@ function loadExampleWork() {
   sel = null;
   selected.clear();
   view = { x: 70, y: 70, z: 1 };
+  stampMissingObjects();
   persist();
+  resetLedger();
   renderAll();
   fitSoon();
   toast('Example work loaded.');
@@ -17446,6 +18074,8 @@ fileInput.addEventListener('change', async () => {
     }
     if (!confirm('Open this copy? It replaces what is in this browser now.')) return;
     mark();
+    ledgerBase = null;
+    activeAction = null;
     data = normalize(incoming, { sample, cleanLinks });
     expanded = new Set();
     outlineCollapsed = new Set();
@@ -17459,7 +18089,9 @@ fileInput.addEventListener('change', async () => {
     selected.clear();
     viewParent = null;
     indexStack = [];
+    stampMissingObjects();
     persist();
+    resetLedger();
     renderAll();
     fitSoon();
     toast('The copy is open.');
@@ -17771,6 +18403,8 @@ function undo() {
   redoStack.push(JSON.stringify({ data, active }));
   redoNames.push(undoneName);
   const prev = JSON.parse(undoStack.pop());
+  ledgerBase = null;
+  activeAction = null;
   data = normalize(prev.data, { sample, cleanLinks });
   active = prev.active;
   ensureActive();
@@ -17779,6 +18413,7 @@ function undo() {
   selected.clear();
   boardSel.clear();
   persist();
+  resetLedger();
   renderAll();
 }
 
@@ -17792,6 +18427,8 @@ function redo() {
   undoStack.push(JSON.stringify({ data, active }));
   undoNames.push(redoneName);
   const next = JSON.parse(redoStack.pop());
+  ledgerBase = null;
+  activeAction = null;
   data = normalize(next.data, { sample, cleanLinks });
   active = next.active;
   ensureActive();
@@ -17800,6 +18437,7 @@ function redo() {
   selected.clear();
   boardSel.clear();
   persist();
+  resetLedger();
   renderAll();
 }
 
@@ -18429,6 +19067,13 @@ sectionViewEl.addEventListener('click', (event) => {
     sheetSort = { key, dir: sheetSort.key === key ? -sheetSort.dir : 1 };
     persist();
     renderSection();
+    return;
+  }
+  const calProps = event.target.closest('[data-cal-props]');
+  if (calProps) {
+    sectionView = null;
+    renderAll();
+    openProperties({ kind: 'board' });
     return;
   }
   const calHit = event.target.closest('[data-cal-open]');
