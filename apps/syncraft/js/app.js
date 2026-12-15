@@ -2,12 +2,12 @@
 // Notes, pages and boards live in this browser only. Export makes a copy.
 
 import { loadFromIDB, clearIDB } from './core/storage.js?v=2';
-import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=3';
+import { openStore, loadStore, saveStore, flushStore, storeSize, storeReady, biggestPages, setStoreError } from './core/sql-store.js?v=4';
 import { mapBook } from './core/book-map.js?v=16';
 import { readPdf } from './core/pdf-book.js?v=9';
 import { syncConfig, pullBoard, pushBoard } from './core/sync.js?v=1';
 import { boardTree as boardTreeOf, boardBranch, boardChildren, boardRows, fixBoardParents } from './boards.js?v=1';
-import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments, isoTime, cleanHistory, HISTORY_MAX, HISTORY_SNAPSHOT_MAX, DELETED_MAX } from './model.js?v=31';
+import { esc, STAGE_LABEL, normalize, truncateTitle, uid, number, isColor, contentTitle, firstLine, htmlText, cleanAnchor, cleanTags, cleanTodos, cleanStage, cleanTree, cleanLinks as cleanLinksOf, sectionsFromText, inlineParts, wordText, COLORS, NOTE_HEX, COLOR_HEX_RE, LINK_COLORS, LINK_WEIGHTS, LINK_PINS, normalizePin, INLINE_COLORS, CAPTURE_TYPES, CAPTURE_FORM, FORM_NAMES, CHART_TYPES, DOC_KINDS, TODOS_MAX, STAGES, LIST_ITEMS_MAX, DOC_SECTIONS_MAX, NOTE_TEXT_MAX, cleanAttachments, isoTime, cleanHistory, HISTORY_MAX, HISTORY_SNAPSHOT_MAX, DELETED_MAX } from './model.js?v=32';
 import { LADDER, RUNGS, rungText, moveFolder, moveBinder, shiftShelf, setShelfColor, setShelfNote, shelfRows } from './library.js?v=1';
 import { renderNote, chartSeries, chartSvg, shortCode, picturePlace } from './cards.js?v=44';
 import { LINK_SPOTS, flowMap, cleanSpot, spotPoint, nearestSpot, rectOf } from './strings.js?v=3';
@@ -139,6 +139,7 @@ let simpleView = false;
 let tagFilter = '';
 let wordFilter = '';
 let tagsClosed = false;
+let deletedClosed = false;
 let savedZoom = 0;
 let zoomSaveTimer = 0;
 
@@ -1179,6 +1180,7 @@ function applySaved(saved) {
     if (typeof saved.ui.word === 'string') wordFilter = saved.ui.word.slice(0, 40);
     if (tagFilter) wordFilter = '';
     tagsClosed = saved.ui.tagsClosed === true;
+    deletedClosed = saved.ui.deletedClosed === true;
     if (typeof saved.ui.lastSection === 'string') lastSection = saved.ui.lastSection;
     if (Number.isFinite(saved.ui.zoom) && saved.ui.zoom >= 0.3 && saved.ui.zoom <= 2.4) savedZoom = saved.ui.zoom;
     if (TIDY_GAPS.includes(saved.ui.tidyGap)) tidyGap = saved.ui.tidyGap;
@@ -1329,6 +1331,7 @@ function persist() {
       tag: tagFilter,
       word: wordFilter,
       tagsClosed,
+      deletedClosed,
       lastSection,
       zoom: Math.round(view.z * 1000) / 1000,
       tidyGap,
@@ -2025,6 +2028,45 @@ $('tag-toggle')?.addEventListener('click', () => {
   applyTagsClosed();
 });
 
+function applyDeletedClosed() {
+  const panel = $('deleted-panel');
+  const toggle = $('deleted-toggle');
+  if (!panel || !toggle) return;
+  panel.classList.toggle('closed', deletedClosed);
+  toggle.setAttribute('aria-expanded', deletedClosed ? 'false' : 'true');
+  toggle.title = deletedClosed ? 'Show deleted items' : 'Hide deleted items';
+}
+
+// The shelves, binders, folders and boards that left the library. Each one
+// waits here with all it held, so Put back brings the whole branch back.
+function renderDeletedPanel() {
+  const panel = $('deleted-panel');
+  const el = $('deleted-panel-body');
+  if (!panel || !el) return;
+  const entries = Array.isArray(data.deleted) ? data.deleted.slice().reverse() : [];
+  panel.hidden = !entries.length;
+  applyDeletedClosed();
+  const label = $('deleted-toggle-label');
+  if (label) label.textContent = 'Deleted' + (entries.length ? ' · ' + entries.length : '');
+  if (!entries.length) {
+    el.innerHTML = '';
+    return;
+  }
+  const rows = entries.map((entry) => {
+    const what = ORG_DELETE_NAME[entry.kind] || 'Item';
+    const name = truncateTitle((entry.item && entry.item.name) || '') || 'Untitled';
+    const history = entry.item && Array.isArray(entry.item.history) && entry.item.history.length
+      ? `<button type="button" class="deleted-act" data-org-deleted-view="${esc(entry.id)}">History</button>`
+      : '';
+    return `<div class="deleted-row">
+      <span class="deleted-name"><b>${esc(what)}</b> · ${esc(name)}</span>
+      <span class="deleted-when">${esc(formatStamp(entry.at))}</span>
+      <span class="deleted-acts">${history}<button type="button" class="deleted-act put" data-org-undelete="${esc(entry.id)}">Put back</button></span>
+    </div>`;
+  }).join('');
+  el.innerHTML = `<div class="deleted-rows">${rows}</div>`;
+}
+
 // The board that most of the open list lives on. A list in a form holds cards
 // from many boards, so Whiteboard goes to the board that holds the most of them.
 function sectionBoard() {
@@ -2244,6 +2286,7 @@ function renderAll() {
   renderLinkPanel();
   renderTodoPanel();
   renderTagPanel();
+  renderDeletedPanel();
   renderRail();
   renderTabs();
   renderCats();
@@ -7492,16 +7535,124 @@ async function renameThing(kind, thing) {
   renderAll();
 }
 
+const ORG_DELETE_NAME = { shelf: 'Shelf', binder: 'Binder', folder: 'Folder', board: 'Board' };
+
+// Keep a deleted shelf, binder, folder or board with all it holds, so the
+// library can put the whole branch back.
+function archiveOrgItem(kind, item, extra = {}) {
+  if (!item || !item.id) return;
+  if (!Array.isArray(data.deleted)) data.deleted = [];
+  const copy = copyObject(item);
+  const name = truncateTitle(copy.name) || ORG_DELETE_NAME[kind] || 'Item';
+  data.deleted.push({
+    id: uid(),
+    at: nowIso(),
+    kind,
+    label: 'Deleted ' + kind + ' · ' + name,
+    item: copy,
+    ...extra,
+  });
+  if (data.deleted.length > DELETED_MAX) data.deleted.splice(0, data.deleted.length - DELETED_MAX);
+}
+
+// Put one deleted shelf, binder, folder or board back where it sat. A folder
+// needs its binder, and a board needs its folder. A loose binder or a board
+// whose parent is gone comes back at the top of its list.
+function restoreOrgDeleted(entryId) {
+  const list = Array.isArray(data.deleted) ? data.deleted : [];
+  const at = list.findIndex((item) => item.id === entryId);
+  if (at < 0) return;
+  const entry = list[at];
+  const item = entry.item;
+  if (!item || !item.id) return;
+  const putAt = (arr, index) => {
+    const pos = Math.max(0, Math.min(Number.isInteger(index) ? index : arr.length, arr.length));
+    arr.splice(pos, 0, item);
+  };
+  let extra = '';
+  if (entry.kind === 'shelf') {
+    if (data.binders.some((b) => b.id === item.id)) {
+      toast('That shelf is already in the library.');
+      return;
+    }
+    mark('Put back shelf ' + (item.name || ''), 'restored');
+    putAt(data.binders, entry.index);
+    let attached = 0;
+    for (const nbId of entry.binderIds || []) {
+      const nb = data.notebooks.find((n) => n.id === nbId);
+      if (nb && !nb.binderId) {
+        nb.binderId = item.id;
+        attached += 1;
+      }
+    }
+    if (attached) extra = ' ' + attached + ' binder' + (attached === 1 ? '' : 's') + ' moved back on it.';
+    expanded.add('binder:' + item.id);
+  } else if (entry.kind === 'binder') {
+    if (data.notebooks.some((n) => n.id === item.id)) {
+      toast('That binder is already in the library.');
+      return;
+    }
+    mark('Put back binder ' + (item.name || ''), 'restored');
+    if (item.binderId && !data.binders.some((b) => b.id === item.binderId)) item.binderId = null;
+    putAt(data.notebooks, entry.index);
+    expanded.add('nb:' + item.id);
+  } else if (entry.kind === 'folder') {
+    if (data.notebooks.some((n) => (n.sections || []).some((s) => s.id === item.id))) {
+      toast('That folder is already in the library.');
+      return;
+    }
+    const book = data.notebooks.find((n) => n.id === entry.notebookId);
+    if (!book) {
+      toast('Put its binder back first.');
+      return;
+    }
+    mark('Put back folder ' + (item.name || ''), 'restored');
+    if (!Array.isArray(book.sections)) book.sections = [];
+    putAt(book.sections, entry.index);
+    expanded.add('nb:' + book.id);
+    expanded.add('sec:' + item.id);
+  } else if (entry.kind === 'board') {
+    if (findPage(item.id)) {
+      toast('That board is already in the library.');
+      return;
+    }
+    const book = data.notebooks.find((n) => n.id === entry.notebookId);
+    const section = book && (book.sections || []).find((s) => s.id === entry.sectionId);
+    if (!book || !section) {
+      toast('Put its folder back first.');
+      return;
+    }
+    mark('Put back board ' + (item.name || ''), 'restored');
+    if (!Array.isArray(section.pages)) section.pages = [];
+    if (item.parentId && !findPage(item.parentId)) item.parentId = null;
+    putAt(section.pages, entry.index);
+    fixBoardParents(data);
+    expanded.add('nb:' + book.id);
+    expanded.add('sec:' + section.id);
+  } else {
+    return;
+  }
+  list.splice(at, 1);
+  persist();
+  renderAll();
+  toast((ORG_DELETE_NAME[entry.kind] || 'Item') + ' put back.' + extra);
+}
+
 function deleteBinder(id) {
   const binder = data.binders.find((b) => b.id === id);
   if (!binder) return;
   if (!confirm(`Delete the shelf “${binder.name}”? Its binders stay, but become loose.`)) return;
   mark();
+  archiveOrgItem('shelf', binder, {
+    index: data.binders.findIndex((b) => b.id === id),
+    binderIds: data.notebooks.filter((nb) => nb.binderId === id).map((nb) => nb.id),
+  });
   for (const nb of data.notebooks) if (nb.binderId === id) nb.binderId = null;
   data.binders = data.binders.filter((b) => b.id !== id);
   expanded.delete('binder:' + id);
   persist();
   renderAll();
+  toast('Shelf deleted. Put back from the Deleted panel.');
 }
 
 function deleteNotebook(id) {
@@ -7509,6 +7660,10 @@ function deleteNotebook(id) {
   if (!notebook) return;
   if (!confirm(`Delete the binder “${notebook.name}” and every page in it?`)) return;
   mark();
+  archiveOrgItem('binder', notebook, {
+    index: data.notebooks.findIndex((n) => n.id === id),
+    binderId: notebook.binderId || null,
+  });
   data.notebooks = data.notebooks.filter((n) => n.id !== id);
   fixBoardParents(data);
   if (active.kind === 'page' && notebook.sections.some((s) => s.pages.some((p) => p.id === active.pageId))) {
@@ -7520,14 +7675,20 @@ function deleteNotebook(id) {
   }
   persist();
   renderAll();
+  toast('Binder deleted. Put back from the Deleted panel.');
 }
 
 function deleteSection(id) {
   const section = findSection(id);
   if (!section) return;
   const notebook = data.notebooks.find((n) => n.sections.some((s) => s.id === id));
+  if (!notebook) return;
   if (!confirm(`Delete the folder “${section.name}” and its pages?`)) return;
   mark();
+  archiveOrgItem('folder', section, {
+    notebookId: notebook.id,
+    index: notebook.sections.findIndex((s) => s.id === id),
+  });
   notebook.sections = notebook.sections.filter((s) => s.id !== id);
   fixBoardParents(data);
   if (active.kind === 'page' && section.pages.some((p) => p.id === active.pageId)) {
@@ -7539,6 +7700,7 @@ function deleteSection(id) {
   }
   persist();
   renderAll();
+  toast('Folder deleted. Put back from the Deleted panel.');
 }
 
 // Delete one board, or many. A board with sub-boards asks one question: keep
@@ -7581,6 +7743,12 @@ async function deleteBoards(ids) {
       doomed.add(id);
     }
   }
+  for (const id of doomed) {
+    const hit = findPage(id);
+    if (!hit) continue;
+    const index = hit.section.pages.findIndex((page) => page.id === id);
+    archiveOrgItem('board', hit.page, { notebookId: hit.notebook.id, sectionId: hit.section.id, index });
+  }
   for (const notebook of data.notebooks) {
     for (const section of notebook.sections) section.pages = section.pages.filter((page) => !doomed.has(page.id));
   }
@@ -7598,7 +7766,7 @@ async function deleteBoards(ids) {
   fixBoardParents(data);
   persist();
   renderAll();
-  toast(doomed.size === 1 ? 'Board deleted. Undo brings it back.' : doomed.size + ' boards deleted. Undo brings them back.');
+  toast(doomed.size === 1 ? 'Board deleted. Put back from the Deleted panel.' : doomed.size + ' boards deleted. Put back from the Deleted panel.');
 }
 
 /* ------------------------------------------------------------------ board */
@@ -14247,6 +14415,22 @@ $('tag-filter')?.addEventListener('click', (event) => {
   setBoardFilter('', '');
 });
 
+$('deleted-panel')?.addEventListener('click', (event) => {
+  if (event.target.closest('#deleted-toggle')) {
+    deletedClosed = !deletedClosed;
+    persist();
+    applyDeletedClosed();
+    return;
+  }
+  const putBtn = event.target.closest('[data-org-undelete]');
+  if (putBtn) {
+    restoreOrgDeleted(putBtn.dataset.orgUndelete);
+    return;
+  }
+  const historyBtn = event.target.closest('[data-org-deleted-view]');
+  if (historyBtn) propsOrgDeletedEntry(historyBtn.dataset.orgDeletedView);
+});
+
 $('tag-panel')?.addEventListener('click', (event) => {
   const tagEl = event.target.closest('[data-tag]');
   if (tagEl) {
@@ -17293,6 +17477,34 @@ function propsDeletedEntry(boardId, entryId) {
   propsShell('Deleted ' + (entry.kind === 'card' ? 'card' : 'string'), 'Deleted ' + formatStamp(entry.at) + '. ' + (entry.label || ''), back + put + rows.filter(Boolean).join('') + history);
 }
 
+// One deleted shelf, binder, folder or board: what it holds and its old history.
+function propsOrgDeletedEntry(entryId) {
+  const entry = Array.isArray(data.deleted) ? data.deleted.find((item) => item.id === entryId) : null;
+  if (!entry || !entry.item) return;
+  const item = entry.item;
+  const what = ORG_DELETE_NAME[entry.kind] || 'Item';
+  const close = '<button type="button" class="prop-back" data-prop-close>← Close</button>';
+  const put = `<div class="prop-order-acts"><button type="button" class="prop-jump" data-org-undelete="${esc(entry.id)}">Put back</button></div>`;
+  const countCards = (pages) => pages.reduce((sum, page) => sum + (page.notes || []).length, 0);
+  const rows = [];
+  rows.push(propRow('Name', esc(truncateTitle(item.name) || 'Untitled')));
+  rows.push(propRow('Kind', esc(what)));
+  rows.push(propRow('Created', esc(formatStamp(item.createdAt))));
+  rows.push(propRow('Modified', esc(formatStamp(item.updatedAt))));
+  if (entry.kind === 'board') {
+    rows.push(propRow('Holds', esc(plural((item.notes || []).length, 'card') + ' · ' + plural((item.links || []).length, 'string'))));
+  } else if (entry.kind === 'folder') {
+    const pages = item.pages || [];
+    rows.push(propRow('Holds', esc(plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'))));
+  } else if (entry.kind === 'binder') {
+    const sections = item.sections || [];
+    const pages = sections.flatMap((section) => section.pages || []);
+    rows.push(propRow('Holds', esc(plural(sections.length, 'folder') + ' · ' + plural(pages.length, 'board') + ' · ' + plural(countCards(pages), 'card'))));
+  }
+  const history = propHistoryBlock(item, 'deleted');
+  propsShell('Deleted ' + what.toLowerCase(), 'Deleted ' + formatStamp(entry.at) + '. ' + (entry.label || ''), close + put + rows.filter(Boolean).join('') + history);
+}
+
 function propsShell(title, sub, body) {
   const dialog = $('props-dialog');
   if (!dialog) return;
@@ -17555,6 +17767,16 @@ propsDialogEl?.addEventListener('click', (event) => {
     propsBoard();
     return;
   }
+  if (event.target.closest('[data-prop-close]')) {
+    propsDialogEl.close();
+    return;
+  }
+  const orgPut = event.target.closest('[data-org-undelete]');
+  if (orgPut) {
+    restoreOrgDeleted(orgPut.dataset.orgUndelete);
+    propsDialogEl.close();
+    return;
+  }
   const revertBtn = event.target.closest('[data-prop-revert]');
   if (revertBtn) {
     if (revertBtn.dataset.propKind === 'note') revertNoteVersion(revertBtn.dataset.propTarget, revertBtn.dataset.propRevert);
@@ -17667,6 +17889,7 @@ function agentSnapshot() {
     savedAt: Number((load() || {}).savedAt) || null,
     tags: tagTally().map(({ tag, count }) => ({ tag, count })),
     keywords: wordTally().map(([word, count]) => ({ word, count })),
+    libraryDeleted: Array.isArray(data.deleted) ? JSON.parse(JSON.stringify(data.deleted)) : [],
     view: {
       kind: active.kind,
       pageId: active.pageId || null,

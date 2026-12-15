@@ -470,6 +470,39 @@ test('deleted cards and strings stay on the board with their history', () => {
   assert.equal(page.deleted[1].fromLabel, 'A');
 });
 
+test('deleted shelves, binders, folders and boards wait in the library list', () => {
+  const at = '2026-12-15T08:00:00.000Z';
+  const raw = {
+    binders: [],
+    notebooks: [],
+    inbox: { notes: [] },
+    deleted: [
+      { id: 'd1', at, kind: 'shelf', label: 'Deleted shelf · Old shelf', index: 2, binderIds: ['nb1'], item: { id: 'b1', name: 'Old shelf', color: '#ffd166', note: 'Top', createdAt: at, updatedAt: at, history: [{ id: 'h1', at, action: 'created', label: 'Shelf' }] } },
+      { id: 'd2', at, kind: 'binder', label: 'Deleted binder · Book', index: 1, binderId: 'b-x', item: { id: 'nb1', name: 'Book', binderId: 'b-x', sections: [{ id: 's1', name: 'Part', pages: [{ id: 'p1', name: 'Board', notes: [{ id: 'c1', class: 'note', title: 'Gone', text: 'Words' }], links: [] }] }] } },
+      { id: 'd3', at, kind: 'folder', label: 'Deleted folder · Part', notebookId: 'nb1', index: 0, item: { id: 's1', name: 'Part', pages: [] } },
+      { id: 'd4', at, kind: 'board', label: 'Deleted board · Board', notebookId: 'nb1', sectionId: 's1', index: 0, item: { id: 'p1', name: 'Board', parentId: 'p0', notes: [{ id: 'c1', class: 'note', title: 'Card', text: 'One' }], links: [] } },
+      { id: 'd5', at, kind: 'unknown', item: { id: 'x' } },
+    ],
+  };
+  const saved = normalize(raw, { sample: () => null, cleanLinks: (links) => links || [] });
+  assert.equal(saved.deleted.length, 4);
+  assert.equal(saved.deleted[0].kind, 'shelf');
+  assert.equal(saved.deleted[0].index, 2);
+  assert.equal(saved.deleted[0].item.history[0].label, 'Shelf');
+  assert.deepEqual(saved.deleted[0].binderIds, ['nb1']);
+  assert.equal(saved.deleted[1].item.sections[0].pages[0].notes[0].title, 'Gone');
+  assert.equal(saved.deleted[1].binderId, 'b-x');
+  assert.equal(saved.deleted[2].notebookId, 'nb1');
+  assert.equal(saved.deleted[3].sectionId, 's1');
+  assert.equal(saved.deleted[3].item.parentId, 'p0');
+  assert.equal(saved.deleted[3].item.notes.length, 1);
+  assert.ok(saved.deleted[3].item.createdAt);
+  const many = { binders: [], notebooks: [], inbox: { notes: [] }, deleted: Array.from({ length: 85 }, (_, i) => ({ id: 'x' + i, at, kind: 'shelf', item: { id: 'b' + i, name: 'Shelf ' + i } })) };
+  const capped = normalize(many, { sample: () => null, cleanLinks: (links) => links || [] });
+  assert.equal(capped.deleted.length, 80);
+  assert.equal(capped.deleted[0].id, 'x5');
+});
+
 test('history keeps the newest rows and drops a copy that is too big', () => {
   const many = Array.from({ length: HISTORY_MAX + 5 }, (_, i) => ({
     at: '2026-12-15T06:00:00.000Z', action: 'updated', label: 'Change ' + i,

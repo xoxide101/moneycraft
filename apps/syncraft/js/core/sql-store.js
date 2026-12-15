@@ -159,7 +159,7 @@ export function loadStore() {
   try {
     const meta = new Map(rows('SELECT key, value FROM meta').map((row) => [row.key, row.value]));
     if (meta.get('format') !== APP_FORMAT) return null;
-    const data = { binders: [], notebooks: [], inbox: { notes: [], ink: [], frames: [], links: [] } };
+    const data = { binders: [], notebooks: [], deleted: [], inbox: { notes: [], ink: [], frames: [], links: [], deleted: [], createdAt: '', updatedAt: '', history: [] } };
     for (const row of rows('SELECT json FROM binders ORDER BY sort')) data.binders.push(JSON.parse(row.json));
     for (const book of rows('SELECT id, json FROM notebooks ORDER BY sort')) {
       const notebook = JSON.parse(book.json);
@@ -174,6 +174,14 @@ export function loadStore() {
     }
     for (const row of rows('SELECT key, json FROM inbox')) {
       if (Object.prototype.hasOwnProperty.call(data.inbox, row.key)) data.inbox[row.key] = JSON.parse(row.json);
+    }
+    if (meta.has('deleted')) {
+      try {
+        const deleted = JSON.parse(meta.get('deleted'));
+        if (Array.isArray(deleted)) data.deleted = deleted;
+      } catch (e) {
+        data.deleted = [];
+      }
     }
     return {
       format: APP_FORMAT,
@@ -226,6 +234,11 @@ function writeNow() {
     run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['format', APP_FORMAT]);
     run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['version', '1']);
     run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['savedAt', String(Number(doc.savedAt) || Date.now())]);
+    const deletedValue = JSON.stringify(Array.isArray(doc.data && doc.data.deleted) ? doc.data.deleted : []);
+    if (written.get('meta:deleted') !== deletedValue) {
+      run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ['deleted', deletedValue]);
+      written.set('meta:deleted', deletedValue);
+    }
 
     const binderRows = new Map();
     binders.forEach((binder, at) => binderRows.set(String(binder.id), JSON.stringify(binder)));
@@ -267,8 +280,9 @@ function writeNow() {
     });
 
     const inbox = (doc.data && doc.data.inbox) || {};
-    for (const key of ['notes', 'ink', 'frames', 'links']) {
-      const value = JSON.stringify(Array.isArray(inbox[key]) ? inbox[key] : []);
+    for (const key of ['notes', 'ink', 'frames', 'links', 'deleted', 'createdAt', 'updatedAt', 'history']) {
+      const empty = key === 'createdAt' || key === 'updatedAt' ? '' : [];
+      const value = JSON.stringify(inbox[key] === undefined ? empty : inbox[key]);
       if (written.get(`inbox:${key}`) === value) continue;
       run('INSERT OR REPLACE INTO inbox (key, json) VALUES (?, ?)', [key, value]);
       written.set(`inbox:${key}`, value);

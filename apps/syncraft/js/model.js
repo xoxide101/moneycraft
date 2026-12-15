@@ -229,64 +229,119 @@ export function truncateTitle(value) {
   return [...text].slice(0, TITLE_MAX - 1).join('').trimEnd() + '…';
 }
 
+function cleanShelf(raw, now) {
+  return {
+    id: String(raw.id),
+    name: truncateTitle(raw.name),
+    color: /^#[0-9a-f]{6}$/i.test(String(raw.color)) ? raw.color : '#ffd166',
+    note: truncateTitle(raw.note),
+    ...stampFields(raw, now),
+  };
+}
+
+function cleanPage(raw, now, cleanLinks) {
+  const notes = cleanNotes(raw.notes);
+  return {
+    id: String(raw.id),
+    name: truncateTitle(raw.name),
+    ...stampFields(raw, now),
+    parentId: raw.parentId ? String(raw.parentId) : null,
+    notes,
+    ink: cleanInk(raw.ink),
+    links: cleanLinks ? cleanLinks(raw.links, notes) : [],
+    tree: cleanTree(raw.tree),
+    frames: cleanFrames(raw.frames, notes),
+    deleted: cleanDeleted(raw.deleted),
+    // The book a page came from, so a newer export finds it again.
+    trillium: raw.trillium && raw.trillium.noteId
+      ? {
+        noteId: String(raw.trillium.noteId).slice(0, 32),
+        app: 'trillium',
+        version: String(raw.trillium.version || '').slice(0, 16),
+        title: String(raw.trillium.title || '').slice(0, 200),
+      }
+      : undefined,
+  };
+}
+
+function cleanSection(raw, now, cleanLinks) {
+  return {
+    id: String(raw.id),
+    name: truncateTitle(raw.name),
+    ...stampFields(raw, now),
+    pages: (Array.isArray(raw.pages) ? raw.pages : [])
+      .filter((p) => p && p.id && p.name)
+      .map((p) => cleanPage(p, now, cleanLinks)),
+  };
+}
+
+function cleanNotebook(raw, now, cleanLinks) {
+  return {
+    id: String(raw.id),
+    name: truncateTitle(raw.name),
+    color: /^#[0-9a-f]{6}$/i.test(String(raw.color)) ? raw.color : '#6fb3ff',
+    binderId: raw.binderId ? String(raw.binderId) : null,
+    ...stampFields(raw, now),
+    sections: (Array.isArray(raw.sections) ? raw.sections : [])
+      .filter((s) => s && s.id && s.name)
+      .map((s) => cleanSection(s, now, cleanLinks)),
+  };
+}
+
+// A deleted shelf, binder, folder or board waits in the library's deleted list
+// with everything inside it, so Put back restores the whole branch.
+export function cleanOrgDeleted(raw, now = new Date().toISOString(), cleanLinks = null) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const entry of raw.slice(-DELETED_MAX)) {
+    if (!entry || typeof entry !== 'object' || !entry.id) continue;
+    const at = isoTime(entry.at, '');
+    if (!at) continue;
+    const kind = String(entry.kind || '');
+    if (!['shelf', 'binder', 'folder', 'board'].includes(kind)) continue;
+    const source = entry.item;
+    if (!source || typeof source !== 'object' || !source.id) continue;
+    const item = kind === 'shelf' ? cleanShelf(source, now)
+      : kind === 'binder' ? cleanNotebook(source, now, cleanLinks)
+        : kind === 'folder' ? cleanSection(source, now, cleanLinks)
+          : cleanPage(source, now, cleanLinks);
+    const row = {
+      id: String(entry.id).slice(0, 64),
+      at,
+      kind,
+      label: String(entry.label || 'Deleted item').slice(0, 160),
+      item,
+      index: Number.isFinite(Number(entry.index)) ? Math.max(0, Math.floor(Number(entry.index))) : 0,
+    };
+    if (kind === 'shelf') row.binderIds = Array.isArray(entry.binderIds) ? entry.binderIds.map(String).slice(0, 200) : [];
+    if (kind === 'binder') row.binderId = entry.binderId ? String(entry.binderId) : null;
+    if (kind === 'folder') row.notebookId = String(entry.notebookId || '');
+    if (kind === 'board') {
+      row.notebookId = String(entry.notebookId || '');
+      row.sectionId = String(entry.sectionId || '');
+    }
+    out.push(row);
+  }
+  return out;
+}
+
 export function normalize(raw, deps) {
   const makeSample = (deps && deps.sample) || null;
   const cleanLinks = (deps && deps.cleanLinks) || null;
-  const out = { binders: [], notebooks: [], inbox: { notes: [] } };
-  if (!raw || typeof raw !== 'object') return makeSample ? makeSample() : { binders: [], notebooks: [], inbox: { notes: [] } };
+  const out = { binders: [], notebooks: [], inbox: { notes: [] }, deleted: [] };
+  if (!raw || typeof raw !== 'object') return makeSample ? makeSample() : { binders: [], notebooks: [], inbox: { notes: [] }, deleted: [] };
   const now = new Date().toISOString();
   out.binders = (Array.isArray(raw.binders) ? raw.binders : [])
     .filter((b) => b && b.id && b.name)
-    .map((b) => ({
-      id: String(b.id),
-      name: truncateTitle(b.name),
-      color: /^#[0-9a-f]{6}$/i.test(String(b.color)) ? b.color : '#ffd166',
-      note: truncateTitle(b.note),
-      ...stampFields(b, now),
-    }));
+    .map((b) => cleanShelf(b, now));
   const binderIds = new Set(out.binders.map((b) => b.id));
   out.notebooks = (Array.isArray(raw.notebooks) ? raw.notebooks : [])
     .filter((n) => n && n.id && n.name)
-    .map((n) => ({
-      id: String(n.id),
-      name: truncateTitle(n.name),
-      color: /^#[0-9a-f]{6}$/i.test(String(n.color)) ? n.color : '#6fb3ff',
-      binderId: binderIds.has(n.binderId) ? n.binderId : null,
-      ...stampFields(n, now),
-      sections: (Array.isArray(n.sections) ? n.sections : [])
-        .filter((s) => s && s.id && s.name)
-        .map((s) => ({
-          id: String(s.id),
-          name: truncateTitle(s.name),
-          ...stampFields(s, now),
-          pages: (Array.isArray(s.pages) ? s.pages : [])
-            .filter((p) => p && p.id && p.name)
-            .map((p) => {
-              const notes = cleanNotes(p.notes);
-              return {
-                id: String(p.id),
-                name: truncateTitle(p.name),
-                ...stampFields(p, now),
-                parentId: p.parentId ? String(p.parentId) : null,
-                notes,
-                ink: cleanInk(p.ink),
-                links: cleanLinks ? cleanLinks(p.links, notes) : [],
-                tree: cleanTree(p.tree),
-                frames: cleanFrames(p.frames, notes),
-                deleted: cleanDeleted(p.deleted),
-                // The book a page came from, so a newer export finds it again.
-                trillium: p.trillium && p.trillium.noteId
-                  ? {
-                    noteId: String(p.trillium.noteId).slice(0, 32),
-                    app: 'trillium',
-                    version: String(p.trillium.version || '').slice(0, 16),
-                    title: String(p.trillium.title || '').slice(0, 200),
-                  }
-                  : undefined,
-              };
-            }),
-        })),
-    }));
+    .map((n) => {
+      const book = cleanNotebook(n, now, cleanLinks);
+      if (book.binderId && !binderIds.has(book.binderId)) book.binderId = null;
+      return book;
+    });
   out.inbox.notes = cleanNotes(raw.inbox && raw.inbox.notes);
   out.inbox.ink = cleanInk(raw.inbox && raw.inbox.ink);
   out.inbox.frames = cleanFrames(raw.inbox && raw.inbox.frames, out.inbox.notes);
@@ -294,6 +349,7 @@ export function normalize(raw, deps) {
   Object.assign(out.inbox, stampFields(raw.inbox || {}, now), {
     deleted: cleanDeleted(raw.inbox && raw.inbox.deleted),
   });
+  out.deleted = cleanOrgDeleted(raw.deleted, now, cleanLinks);
       if (!out.notebooks.length) {
     out.binders = [];
   }
